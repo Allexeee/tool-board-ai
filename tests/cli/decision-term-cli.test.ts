@@ -70,6 +70,10 @@ test('term add/list/show через CLI', (t) => {
   const shown = json(dir, ['term', 'show', 'забег'])
   assert.equal(shown.definition, 'сессия работы агента')
 
+  const refused = run(dir, ['command', 'add', 'RUN', 'начать забег', '--as', 'developer'])
+  assert.equal(refused.code, 3)
+  assert.match(refused.err, /command list/)
+
   const commands = json(dir, ['command', 'list'])
   assert.ok(commands.some((item: { command: string }) => item.command === 'Ран'))
 

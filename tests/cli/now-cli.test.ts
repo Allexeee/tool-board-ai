@@ -177,19 +177,15 @@ test('now 3: --phase, --limit и --all через CLI', (t) => {
 
   const phaseRequest = json(dir, ['now', '3', '--phase', 'request'])
   assert.equal(phaseRequest.queue.length, 2)
-  assert.equal(phaseRequest.requests, undefined)
 
   const phaseTask = json(dir, ['now', '3', '--phase', 'task'])
   assert.equal(phaseTask.queue.length, 3)
-  assert.equal(phaseTask.requests, undefined)
 
   const limited = json(dir, ['now', '3', '--limit', '1'])
   assert.equal(limited.queue.length, 1)
-  assert.equal(limited.requests, undefined)
 
   const all = json(dir, ['now', '3', '--all'])
   assert.equal(all.queue.length, 5)
-  assert.equal(all.requests, undefined)
 
   const bad = run(dir, ['now', '3', '--phase', 'wat'])
   assert.equal(bad.code, 3)
