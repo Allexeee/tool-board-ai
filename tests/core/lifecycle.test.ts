@@ -436,7 +436,7 @@ test('cancel отменяет карточку: держатель или вла
   assert.equal(byOwner.waiveDeps, false)
 })
 
-test('reopen: агент возвращает review и acceptance, done — только владелец', (t) => {
+test('reopen: review/acceptance — агент, done — владелец или defect', (t) => {
   const { db } = board(t)
   const review = seedCard(db, {
     phase: 'task',
