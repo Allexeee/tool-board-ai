@@ -576,7 +576,7 @@ export default async function command(args: ParsedArgs) {
       card,
       noDecisions
         ? `${card.id} в очереди сразу: решений владельца нет`
-        : `${card.id} ждёт подтверждения владельца: ${card.title}`,
+        : `${card.id} ТРЕБУЕТ ПОДТВЕРЖДЕНИЯ: ${card.title}`,
     )
     return 0
   }

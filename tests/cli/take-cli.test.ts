@@ -94,7 +94,7 @@ test('finish печатает «ждёт финального ревью»', (t)
 
   const finished = run(root, ['finish', cardId, '--as', 'developer', '--summary', 'готово'])
   assert.equal(finished.code, 0, finished.err)
-  assert.match(finished.out, /ждёт финального ревью/)
+  assert.match(finished.out, /Ждёт финального ревью/)
 })
 
 test('finish без --as и --summary отказывает', (t) => {

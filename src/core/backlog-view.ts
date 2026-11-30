@@ -5,7 +5,7 @@ import { STATUS_LABEL } from './status-labels.ts'
 const ROW_COLORS: Array<{ status: string; color: string }> = [
   { status: 'new', color: '#7dd3fc' },
   { status: 'shaping', color: '#7dd3fc' },
-  { status: 'approval', color: '#60a5fa' },
+  { status: 'approval', color: '#f472b6' },
   { status: 'waiting', color: '#94a3b8' },
   { status: 'ready', color: '#34d399' },
   { status: 'booked', color: '#34d399' },

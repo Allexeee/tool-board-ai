@@ -62,17 +62,17 @@ test('renderBacklog: статусы, группы, отложенные и го�
 
   assert.match(md, /## Задачи для владельца/)
   assert.match(md, /## Задачи для dev/)
-  assert.match(md, /ждёт подтверждения владельцем/)
-  assert.match(md, /ждёт другие карточки/)
+  assert.match(md, /ТРЕБУЕТ ПОДТВЕРЖДЕНИЯ/)
+  assert.match(md, /Ждёт другие карточки/)
   assert.match(md, /\| Ждёт \|.*ждёт: /)
-  assert.match(md, /в работе/)
-  assert.match(md, /ждёт финального ревью/)
-  assert.match(md, /заблокирована/)
+  assert.match(md, /В работе/)
+  assert.match(md, /Ждёт финального ревью/)
+  assert.match(md, /Заблокирована/)
   assert.match(md, /## Отложенные/)
   assert.match(md, /позже/)
   assert.match(md, /## Готово за последние 12 часов/)
   assert.match(md, /Готово/)
-  assert.doesNotMatch(md, /отменена/)
+  assert.doesNotMatch(md, /Отменена/)
 })
 
 test('бэклог показывает демона в ID', (t) => {
@@ -122,12 +122,12 @@ test('renderBacklog: приёмка — в начале задач владел�
   const owner = data.skills.find((section) => section.skill === 'owner')
   assert.ok(owner)
   assert.equal(owner.rows[0].id, acceptance.id)
-  assert.equal(owner.rows[0].status, 'требует приёмки владельцем')
+  assert.equal(owner.rows[0].status, 'ТРЕБУЕТ ПРИЕМКИ')
   assert.equal(data.skills.some((section) => section.rows.some((row) => row.id === acceptance.id && section.skill !== 'owner')), false)
 
   const md = renderBacklog(board.db)
   assert.doesNotMatch(md, /## Ждут приёмки/)
-  assert.match(md, /требует приёмки владельцем/)
+  assert.match(md, /ТРЕБУЕТ ПРИЕМКИ/)
 })
 
 test('renderBacklog: идеи — отдельная таблица в конце, не в отложенных', (t) => {
