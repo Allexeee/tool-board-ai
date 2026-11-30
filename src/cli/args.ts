@@ -53,6 +53,8 @@ export interface ParsedArgs {
   sub: string | null
   flags: Record<string, FlagValue>
   positionals: string[]
+  /** Хвост после `board review shell` без разбора флагов: аргументы уходят wrapper'у как есть. */
+  raw?: string[]
 }
 
 export function parseArgs(argv: string[]): ParsedArgs {
@@ -60,6 +62,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
   const positionals: string[] = []
   let command = ''
   let sub: string | null = null
+  let raw: string[] | undefined
 
   const setFlag = (name: string, value: string | boolean) => {
     const prev = flags[name]
@@ -110,6 +113,13 @@ export function parseArgs(argv: string[]): ParsedArgs {
 
     if (sub === null && COMMANDS_WITH_SUB.has(command) && positionals.length === 0) {
       sub = token
+      // `review shell` — граница CLI: дальше аргументы принадлежат git/доске,
+      // а не парсеру доски. Иначе --stat/--json съедаются как флаги board.
+      if (command === 'review' && sub === 'shell') {
+        raw = argv.slice(i + 1)
+        if (raw[0] === '--') raw = raw.slice(1)
+        break
+      }
       continue
     }
 
@@ -122,7 +132,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
     throw new UserError(3, 'не указана команда')
   }
 
-  return { command, sub, flags, positionals }
+  return { command, sub, flags, positionals, ...(raw ? { raw } : {}) }
 }
 
 export function stringFlag(args: ParsedArgs, name: string): string | undefined {

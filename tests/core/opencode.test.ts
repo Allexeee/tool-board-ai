@@ -71,6 +71,7 @@ test('аудитор: read-only и чек-лист', () => {
   assert.match(source, /оркестратор/)
   assert.match(source, /resource: "board review shell\*"/)
   assert.match(source, /resource: "board_\*"/)
+  assert.match(source, /action: "board_\*"/)
   assert.match(source, /resource: "\*"\n    effect: deny/)
 })
 
@@ -529,6 +530,31 @@ test('writeOpenCodeFiles обновляет сгенерированные фа�
   assert.match(readFileSync(plugin, 'utf8'), /board_setup/)
 })
 
+test('refresh переписывает устаревшие агенты ревьюера и аудитора', () => {
+  const root = tmp()
+  mkdirSync(join(root, '.opencode', 'agents'), { recursive: true })
+  for (const name of ['board-reviewer', 'auditor']) {
+    writeFileSync(
+      join(root, '.opencode', 'agents', `${name}.md`),
+      '---\npermissions:\n  - action: shell\n    resource: "git diff*"\n    effect: allow\n---\nстарый агент\n',
+      'utf8',
+    )
+  }
+
+  const result = writeOpenCodeFiles(root, {
+    refresh: true,
+    settings: { ...DEFAULT_SETTINGS, reviewer: { model: 'acme/main' } },
+  })
+  assert.ok(result.updated.some((path) => path.includes('agents/board-reviewer.md')))
+  assert.ok(result.updated.some((path) => path.includes('agents/auditor.md')))
+  for (const name of ['board-reviewer', 'auditor']) {
+    const agent = readFileSync(join(root, '.opencode', 'agents', `${name}.md`), 'utf8')
+    assert.match(agent, /resource: "board review shell\*"/, name)
+    assert.match(agent, /action: "board_\*"/, name)
+    assert.doesNotMatch(agent, /resource: "git diff\*"/, name)
+  }
+})
+
 test('существующий AGENTS.md сохраняется, блок board добавляется', () => {
   const root = tmp()
   writeOpenCodeFiles(root)
@@ -707,6 +733,7 @@ test('ревьюер: shell deny * до allowlist', () => {
   assert.ok(allowDiff > denyAll, 'deny * идёт до allowlist')
   assert.match(source, /resource: "board review shell\*"/)
   assert.match(source, /resource: "board_\*"/)
+  assert.match(source, /action: "board_\*"/)
 })
 
 test('board-work: целевые тесты на карточке, полный прогон перед релизом', () => {

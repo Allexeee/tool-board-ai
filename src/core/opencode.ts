@@ -54,6 +54,7 @@ export const AGENTS_BLOCK = [
   '- В отчёте не пиши «suite»: «все тесты прошли» или «полный прогон тестов».',
   '- Пользователю не показывай команды, флаги и внутренние параметры доски: только простой язык. Команды выполняй сам и пересказывай результат по-человечески.',
   '- Ревьюер не гоняет тесты и не пишет в доску; его shell — только `board review shell git …` и `board review shell board …`, прямые git/board запрещены; итоги и вердикт записывает оркестратор.',
+  '- Независимость ревью: ревьюер не держатель и не прошлый держатель карточки; только в self-режиме забега держатель пишет собственный вердикт.',
   '- Ревьюеры-субагенты работают на default-варианте `reviewer.model`; режимы задаёт `/setup`.',
   '- После `board init` сразу покажи мастер окном выбора: «Оставить умолчания / Поменять / Не сейчас». Умолчания — `board setup --defaults`; недостающих исполнителей и области — `board executor add` / `board group add`.',
   '- Коммит делаешь сам в ветке карточки; мерж в `dev` делает `finish`. `main` меняется только `release` владельцем.',
@@ -1406,6 +1407,8 @@ export function reviewerAgentSource(model: string): string {
     '  - action: shell\n    resource: "*"\n    effect: deny',
     ...shellAllow.map((resource) => `  - action: shell\n    resource: "${resource}"\n    effect: allow`),
     '  - action: tool\n    resource: "board_*"\n    effect: deny',
+    // Плагинные tool-ы могут проверяться как action = имя инструмента.
+    '  - action: "board_*"\n    resource: "*"\n    effect: deny',
   ].join('\n')
 
   return `---
@@ -1441,6 +1444,8 @@ export function auditorAgentSource(model: string): string {
     '  - action: shell\n    resource: "*"\n    effect: deny',
     ...shellAllow.map((resource) => `  - action: shell\n    resource: "${resource}"\n    effect: allow`),
     '  - action: tool\n    resource: "board_*"\n    effect: deny',
+    // Плагинные tool-ы могут проверяться как action = имя инструмента.
+    '  - action: "board_*"\n    resource: "*"\n    effect: deny',
   ].join('\n')
 
   return `---
