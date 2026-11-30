@@ -553,7 +553,7 @@ export function submitVerdict(
       ).run(card.holder, at, card.id)
 
       // Переоткрытая карточка остаётся на своём месте в очереди.
-      if (card.skill !== OWNER && card.position === null) insertIntoQueue(db, card.id)
+      if (card.skill !== OWNER && card.position === null) insertIntoQueue(db, card.id, { bubble: true })
 
       for (const finding of findings) {
         if (finding.severity === 'critical') {

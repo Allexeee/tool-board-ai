@@ -331,7 +331,7 @@ export function rejectCard(
        approved_at = null, needs_confirmation = 1, spec_rev = spec_rev + 1,
        updated_at = ? where id = ?`,
     ).run(at, card.id)
-    if (card.position === null) insertIntoQueue(db, card.id)
+    if (card.position === null) insertIntoQueue(db, card.id, { bubble: true })
 
     // Причина отказа остаётся в обсуждении, как требует §10.1.
     comment(db, { cardId: card.id, author: actor, text: reason })
@@ -391,7 +391,7 @@ export function amendCard(
          shaped_at = ?, updated_at = ? where id = ?`,
       ).run(actor, leaseUntil, at, at, card.id)
       // Возвращённый в разбор запрос остаётся на своём месте в общей очереди.
-      if (card.position === null) insertIntoQueue(db, card.id)
+      if (card.position === null) insertIntoQueue(db, card.id, { bubble: true })
     }
 
     comment(db, {
@@ -745,7 +745,7 @@ export function reopenCard(
     ).run(status, card.holder, saved, at, card.id)
 
     // Owner-карточка не встаёт в очередь: её закрывает и переоткрывает владелец.
-    if (card.skill !== OWNER && saved === null) insertIntoQueue(db, card.id)
+    if (card.skill !== OWNER && saved === null) insertIntoQueue(db, card.id, { bubble: true })
 
     refreshReadiness(db)
     revalidateDependents(db, card.id)
@@ -1388,7 +1388,7 @@ export function rejectAcceptance(
         `update cards set status = 'ready', holder = null, run_id = null, lease_until = null,
          done_at = null, note = ?, updated_at = ? where id = ?`,
       ).run(reason, at, card.id)
-      if (card.position === null) insertIntoQueue(db, card.id)
+      if (card.position === null) insertIntoQueue(db, card.id, { bubble: true })
     }
 
     refreshReadiness(db)
