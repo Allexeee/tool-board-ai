@@ -45,6 +45,65 @@ function repoBoard(t: { after: (fn: () => void) => void }): { root: string; db: 
   return { root: repo.root, db }
 }
 
+test('бюджет ревью: 7 находок можно, 8 — ошибка', (t) => {
+  const { db } = board(t)
+  const findings = Array.from({ length: 8 }, (_, index) => ({
+    severity: 'other' as const,
+    text: `находка ${index + 1}`,
+  }))
+
+  const eight = seedCard(db, { phase: 'task', status: 'review' })
+  assert.throws(
+    () =>
+      submitVerdict(db, {
+        cardId: eight.id,
+        reviewer: 'reviewer-1',
+        verdict: 'done',
+        planCompliance: 'done',
+        findings,
+      }),
+    /не больше 7 находок/,
+  )
+
+  const seven = seedCard(db, { phase: 'task', status: 'review' })
+  const result = submitVerdict(db, {
+    cardId: seven.id,
+    reviewer: 'reviewer-1',
+    verdict: 'done',
+    planCompliance: 'done',
+    findings: findings.slice(0, 7),
+  })
+  assert.equal(result.findings.length, 7)
+
+  const cards = Array.from({ length: 8 }, (_, index) => {
+    const card = seedCard(db, { phase: 'task', status: 'done' })
+    return { id: card.id, title: card.title, commit: `commit-${index + 1}` }
+  })
+  const packageFindings = cards.map((card, index) => ({
+    ...findings[index],
+    cardId: card.id,
+  }))
+  assert.throws(
+    () =>
+      submitPackage(db, {
+        actor: 'developer',
+        reviewer: 'reviewer-1',
+        verdict: 'done',
+        cards,
+        findings: packageFindings,
+      }),
+    /не больше 7 находок/,
+  )
+  const pkg = submitPackage(db, {
+    actor: 'developer',
+    reviewer: 'reviewer-1',
+    verdict: 'done',
+    cards: cards.slice(0, 7),
+    findings: packageFindings.slice(0, 7),
+  })
+  assert.equal(pkg.findings.length, 7)
+})
+
 test('reopen с критической находкой: карточка ждёт, находка блокирует release', (t) => {
   const { root, db } = repoBoard(t)
   const card = seedCard(db, { phase: 'task', status: 'review', needsMerge: true })
