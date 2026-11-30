@@ -28,7 +28,7 @@ const HELP = `board — доска карточек для людей и аге�
   group list|add|rename     области проекта (префиксы карточек)
   card add|list|show|edit  карточки
   card shape|submit|spec-review|approve|amend|reject|verdict
-  card done|cancel|reopen|defer|resume
+  card done|cancel|reopen|freeze|unfreeze|defer|resume
   card scope add <ID> <path>
   card step add|done|remove|list
   card ref add|remove|list
@@ -40,7 +40,7 @@ const HELP = `board — доска карточек для людей и аге�
   decision add|list|supersede|obsolete
   term add|list|show
   command list
-  review list|package|finding|submit|waive
+  review list|package|finding|submit|waive|shell
   acceptance rule add|list|remove / check   правила приёмки владельцем
   idea add|list|edit|drop   идеи: карточки вне очереди, мержа и ревью
   tag add|list|rename|remove  реестр тегов карточек
@@ -54,7 +54,7 @@ const HELP = `board — доска карточек для людей и аге�
   --on-instruction "..."  формулировка поручения владельца для owner-действий
   --scope <path>          файлы, которые карточке разрешено менять
   --acceptance "..."      критерий приёмки (можно несколько)
-  --tag <tag>             тег карточки: new, improve, review
+  --tag <tag>             тег карточки из реестра (board tag list; можно несколько)
   --review / --no-review  обязательное ревью после finish
   --importance 1..5       важность
   --urgency 1..5          срочность
