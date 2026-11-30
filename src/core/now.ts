@@ -150,7 +150,7 @@ function computeHeader(db: DatabaseSync): NowHeader {
   return { doneToday, devAhead, lastDone }
 }
 
-/** Вкладка владельцу §11.2: на утверждении, owner-карточки в ready, открытые вопросы. */
+/** Вкладка владельцу §11.2: подтверждение, owner-карточки в ready, открытые вопросы. */
 function ownerView(
   db: DatabaseSync,
 ): Pick<
@@ -385,7 +385,7 @@ const STATUS_COLORS: Partial<Record<CardStatus, ColorName>> = {
   acceptance: 'yellow',
   blocked: 'yellow',
   deferred: 'gray',
-  approval: 'yellow',
+  approval: 'blue',
   done: 'green',
   cancelled: 'gray',
 }

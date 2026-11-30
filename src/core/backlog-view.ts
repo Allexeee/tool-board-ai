@@ -82,7 +82,7 @@ td.reason .clamp2 { max-width: 28ch; }
 .deferred details:not([open]) > table { display: none; }
 tr.status-new { --row: #7dd3fc; }
 tr.status-shaping { --row: #7dd3fc; }
-tr.status-approval { --row: #f59e0b; }
+tr.status-approval { --row: #60a5fa; }
 tr.status-waiting { --row: #94a3b8; }
 tr.status-ready { --row: #34d399; }
 tr.status-booked { --row: #34d399; }
