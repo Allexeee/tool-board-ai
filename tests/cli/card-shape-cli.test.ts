@@ -117,7 +117,7 @@ test('submit --no-decisions ставит карточку в очередь бе
 
   const submitted = run(dir, ['card', 'submit', 'UI-1', '--as', 'developer', '--no-decisions'])
   assert.equal(submitted.code, 0, submitted.err)
-  assert.match(submitted.out, /без утверждения/)
+  assert.match(submitted.out, /в очереди сразу/)
 
   const db = openDb(join(dir, '.board', 'board.db'))
   try {

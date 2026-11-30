@@ -156,7 +156,7 @@ test('now 3: фильтры по группе, статусу, навыку и �
   assert.deepEqual(mine.queue!.map((card) => card.id), [blocked.id])
 })
 
-test('now 0: утвердить, задачи владельца и открытые вопросы', (t) => {
+test('now 0: подтвердить, задачи владельца и открытые вопросы', (t) => {
   const { db, root } = board(t)
 
   const approval = seedCard(db, { phase: 'task', status: 'approval', skill: 'dev', importance: 3, urgency: 2 })
