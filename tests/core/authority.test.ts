@@ -151,6 +151,34 @@ test('ревьюер не ревьюит свою карточку', (t) => {
       }),
     /независим/,
   )
+
+  // Записанный режим self разрешает держателю собственный вердикт.
+  const selfCard = seedCard(db, { phase: 'task', status: 'review', holder: 'developer' })
+  const selfVerdict = submitVerdict(db, {
+    cardId: selfCard.id,
+    reviewer: 'developer',
+    actor: 'developer',
+    verdict: 'done',
+    planCompliance: 'done',
+    mode: 'self',
+  })
+  assert.equal(selfVerdict.card.status, 'done')
+
+  // previousHolder тоже блокирует независимого ревьюера.
+  const handed = seedCard(db, { phase: 'task', status: 'review' })
+  db.prepare("update cards set previous_holder = 'developer' where id = ?").run(handed.id)
+  assert.throws(
+    () =>
+      submitVerdict(db, {
+        cardId: handed.id,
+        reviewer: 'developer',
+        actor: 'developer',
+        verdict: 'done',
+        planCompliance: 'done',
+        mode: 'subagent',
+      }),
+    /независим/,
+  )
 })
 
 test('вердикт и пакет с ревьюером owner требуют поручения', (t) => {

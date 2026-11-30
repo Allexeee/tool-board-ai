@@ -482,7 +482,14 @@ export function submitVerdict(
     const card = requireCard(db, input.cardId)
     const reviewer = requiredText(input.reviewer, 'нужен ревьюер')
     const actor = requiredText(input.actor ?? input.reviewer, 'нужен исполнитель вердикта')
-    if (reviewer !== OWNER && (card.holder === reviewer || card.previousHolder === reviewer)) {
+    // self-ревью — записанный режим забега, а не свободный флаг: держатель
+    // может записать вердикт только когда забег явно идёт в режиме self.
+    const selfReview = input.mode === 'self'
+    if (
+      reviewer !== OWNER &&
+      !selfReview &&
+      (card.holder === reviewer || card.previousHolder === reviewer)
+    ) {
       throw new UserError(
         3,
         `карточку ${card.id} вёл ${reviewer}: нужен независимый ревьюер`,

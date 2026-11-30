@@ -64,7 +64,13 @@ const GIT_FLAGS = new Set([
   '--name-status',
   '--no-color',
   '--no-ext-diff',
+  '--no-textconv',
   '--oneline',
+  '--patch',
+  '--unified',
+  '-U',
+  '--find-renames',
+  '-M',
 ])
 const BOARD_FLAGS: Record<string, Set<string>> = {
   'card show': new Set(['--json', '--events', '--limit']),
@@ -83,13 +89,25 @@ const BOARD_FLAGS: Record<string, Set<string>> = {
   'run list': new Set(['--json']),
   now: new Set(['--json', '--mine', '--all']),
 }
+const SAFE_DIFF_FLAGS = ['--no-ext-diff', '--no-textconv']
+const MAX_OUTPUT = 64 * 1024 * 1024
 
+/** Проверка опций: `--limit=5` сверяется по имени, значение не интерпретируется. */
 function allowedFlags(args: string[], allowed: Set<string>): void {
   for (const arg of args) {
-    if (arg.startsWith('-') && !allowed.has(arg)) {
-      throw new UserError(3, `review shell: опция ${arg} запрещена`)
+    if (!arg.startsWith('-')) continue
+    const name = arg.includes('=') ? arg.slice(0, arg.indexOf('=')) : arg
+    if (!allowed.has(name)) {
+      throw new UserError(3, `review shell: опция ${name} запрещена`)
     }
   }
+}
+
+function writeFailure(error: unknown): number {
+  const failed = error as { stdout?: string; stderr?: string; status?: number }
+  if (failed.stdout) process.stdout.write(failed.stdout)
+  if (failed.stderr) process.stderr.write(failed.stderr)
+  return failed.status ?? 1
 }
 
 function reviewShell(root: string, positionals: string[]): number {
@@ -100,19 +118,21 @@ function reviewShell(root: string, positionals: string[]): number {
       throw new UserError(3, 'review shell: git diff|log|show|rev-parse|merge-base')
     }
     allowedFlags(rest.slice(1), GIT_FLAGS)
+    // Репозиторный diff.external/textconv исполняет чужой код: отключаем всегда,
+    // даже если исполнитель прописал его в .git/config перед ревью.
+    const safe = sub === 'diff' || sub === 'log' || sub === 'show' ? SAFE_DIFF_FLAGS : []
     try {
-      const output = execFileSync('git', rest, {
+      const output = execFileSync('git', [sub, ...safe, ...rest.slice(1)], {
         cwd: root,
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'pipe'],
+        maxBuffer: MAX_OUTPUT,
+        windowsHide: true,
       })
       if (output) process.stdout.write(output)
       return 0
     } catch (error) {
-      const failed = error as { stdout?: string; stderr?: string; status?: number }
-      if (failed.stdout) process.stdout.write(failed.stdout)
-      if (failed.stderr) process.stderr.write(failed.stderr)
-      return failed.status ?? 1
+      return writeFailure(error)
     }
   }
 
@@ -129,15 +149,14 @@ function reviewShell(root: string, positionals: string[]): number {
         cwd: root,
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'pipe'],
-        env: { ...process.env, BOARD_DELEGATED: '1', BOARD_ALLOW_GLOBAL: '1' },
+        maxBuffer: MAX_OUTPUT,
+        windowsHide: true,
+        env: { ...process.env, BOARD_DELEGATED: '1' },
       })
       if (output) process.stdout.write(output)
       return 0
     } catch (error) {
-      const failed = error as { stdout?: string; stderr?: string; status?: number }
-      if (failed.stdout) process.stdout.write(failed.stdout)
-      if (failed.stderr) process.stderr.write(failed.stderr)
-      return failed.status ?? 1
+      return writeFailure(error)
     }
   }
 
@@ -348,7 +367,7 @@ export default async function command(args: ParsedArgs) {
     if (args.sub === 'finding') return finding(args)
     if (args.sub === 'submit') return submit(args)
     if (args.sub === 'waive') return waive(args)
-    if (args.sub === 'shell') return reviewShell(project.root, args.positionals)
+    if (args.sub === 'shell') return reviewShell(project.root, args.raw ?? args.positionals)
     throw new UserError(3, 'использование: board review list|package|finding|submit|waive|shell')
   } finally {
     db.close()
