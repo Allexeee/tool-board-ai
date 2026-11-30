@@ -1,4 +1,5 @@
-import { STATUS_LABEL, type BacklogData, type BacklogRow } from './backlog.ts'
+import type { BacklogData, BacklogRow } from './backlog.ts'
+import { STATUS_LABEL } from './status-labels.ts'
 
 /** Цвета строк и легенды: один источник, чтобы расшифровка не расходилась с таблицей. */
 const ROW_COLORS: Array<{ status: string; color: string }> = [

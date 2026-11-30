@@ -4,26 +4,12 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isIdeaCard, listCards } from './cards.ts'
 import { isSatisfied, listDeps } from './deps.ts'
+import { STATUS_LABEL } from './status-labels.ts'
 import { readSettings, type BoardSettings } from './settings.ts'
 import { renderBacklogPage } from './backlog-view.ts'
 import type { Card, CardStatus } from './types.ts'
 
-/** Человеческие статусы */
-export const STATUS_LABEL: Record<CardStatus, string> = {
-  new: 'новый запрос',
-  shaping: 'разбор',
-  approval: 'ждёт подтверждения владельцем',
-  waiting: 'ждёт другие карточки',
-  ready: 'в очереди',
-  booked: 'забронирована',
-  in_progress: 'в работе',
-  review: 'ждёт финального ревью',
-  acceptance: 'требует приёмки владельцем',
-  blocked: 'заблокирована',
-  deferred: 'отложена',
-  done: 'готово',
-  cancelled: 'отменена',
-}
+export { STATUS_LABEL } from './status-labels.ts'
 
 const HIDDEN: CardStatus[] = ['cancelled', 'deferred', 'done']
 
