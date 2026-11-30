@@ -360,7 +360,7 @@ const VIEW_TITLES: Record<NowViewKind, string> = {
 const STATUS_WORDS: Record<CardStatus, string> = {
   new: 'новая',
   shaping: 'разбор',
-  approval: 'на утверждении',
+  approval: 'ждёт подтверждения владельца',
   waiting: 'ждёт',
   ready: 'в очереди',
   booked: 'забронирована',
@@ -504,7 +504,7 @@ function renderOpen(lines: string[], data: NowView, painter: Painter): void {
 
 function renderOwner(lines: string[], data: NowView, painter: Painter): void {
   if (data.approvals && data.approvals.length > 0) {
-    lines.push(`УТВЕРДИТЬ (${data.approvals.length})`)
+    lines.push(`ПОДТВЕРДИТЕ (${data.approvals.length})`)
     for (const card of data.approvals) {
       lines.push(
         `  ${card.id.padEnd(7)} ${card.title}  ${card.skill ?? ''}  ` +

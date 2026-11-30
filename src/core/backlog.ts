@@ -12,7 +12,7 @@ import type { Card, CardStatus } from './types.ts'
 export const STATUS_LABEL: Record<CardStatus, string> = {
   new: 'новый запрос',
   shaping: 'разбор',
-  approval: 'ждёт утверждения владельцем',
+  approval: 'ждёт подтверждения владельцем',
   waiting: 'ждёт другие карточки',
   ready: 'в очереди',
   booked: 'забронирована',
@@ -243,7 +243,7 @@ export function renderBacklog(db: DatabaseSync, reference: Date = new Date()): s
     '# Бэклог',
     '',
     '> Файл собран из `.board/board.db`. Не редактируйте вручную: изменения перезапишутся.',
-    '> Пересобрать: `board backlog`. «Ждёт утверждения владельцем» — нужен ваш ответ по spec.',
+    '> Пересобрать: `board backlog`. «Ждёт подтверждения владельцем» — нужен ваш ответ по spec.',
     '',
   ]
 

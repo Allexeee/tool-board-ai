@@ -62,7 +62,7 @@ test('renderBacklog: статусы, группы, отложенные и го�
 
   assert.match(md, /## Задачи для владельца/)
   assert.match(md, /## Задачи для dev/)
-  assert.match(md, /ждёт утверждения владельцем/)
+  assert.match(md, /ждёт подтверждения владельцем/)
   assert.match(md, /ждёт другие карточки/)
   assert.match(md, /\| Ждёт \|.*ждёт: /)
   assert.match(md, /в работе/)
