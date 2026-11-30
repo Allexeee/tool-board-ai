@@ -904,6 +904,9 @@ export function freezeCard(
   if (card.status === 'frozen') {
     throw new UserError(3, `карточка ${card.id} уже заморожена`)
   }
+  if (card.phase !== 'task') {
+    throw new UserError(3, `заморозить можно только задачу, а ${card.id} — ${card.phase}`)
+  }
   if (!FREEZABLE.includes(card.status)) {
     throw new UserError(
       3,
@@ -935,19 +938,17 @@ export function freezeCard(
       if (fresh.status !== card.status) {
         throw new UserError(3, `карточка ${fresh.id} уже изменилась: ${fresh.status}`)
       }
-      if (fresh.runId) {
-        db.prepare("update run_cards set status = 'dropped' where run_id = ? and card_id = ?").run(
-          fresh.runId,
-          fresh.id,
-        )
-      }
+      db.prepare(
+        `update run_cards set status = 'dropped'
+         where card_id = ? and status not in ('done', 'reviewed', 'dropped')`,
+      ).run(fresh.id)
 
       const at = nowIso()
       db.prepare(
         `update cards set status = 'frozen', holder = null, run_id = null, lease_until = null,
-         position = null, saved_position = null, previous_holder = ?,
+         position = null, saved_position = null, note = ?, previous_holder = ?,
          reverted_at = ?, revert_commit = ?, in_dev = 0, updated_at = ? where id = ?`,
-      ).run(fresh.holder ?? fresh.previousHolder, revertedAt, revertCommit, at, fresh.id)
+      ).run(reason, fresh.holder ?? fresh.previousHolder, revertedAt, revertCommit, at, fresh.id)
 
       refreshReadiness(db)
       revalidateDependents(db, fresh.id)
