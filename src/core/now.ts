@@ -345,7 +345,7 @@ const STATUS_COLORS: Partial<Record<CardStatus, ColorName>> = {
   acceptance: 'yellow',
   blocked: 'yellow',
   deferred: 'gray',
-  approval: 'blue',
+  approval: 'pink',
   done: 'green',
   cancelled: 'gray',
 }

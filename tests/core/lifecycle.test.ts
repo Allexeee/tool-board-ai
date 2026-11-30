@@ -865,6 +865,8 @@ test('reopen из done встаёт в конец без дубля позици
   const { db } = board(t)
   seedExecutor(db, { id: 'developer', skills: ['dev'] })
   const first = seedCard(db, { phase: 'task', status: 'ready', position: 1 })
+  seedCard(db, { phase: 'task', status: 'ready', position: 2 })
+  seedCard(db, { phase: 'task', status: 'ready', position: 3 })
   const oldDone = seedCard(db, {
     phase: 'task',
     status: 'done',
@@ -872,13 +874,13 @@ test('reopen из done встаёт в конец без дубля позици
     importance: 5,
     urgency: 5,
   })
-  const last = seedCard(db, { phase: 'task', status: 'ready', position: 3 })
+  const last = seedCard(db, { phase: 'task', status: 'ready', position: 4 })
 
   const reopened = reopenCard(db, { id: oldDone.id, actor: 'owner', reason: 'вернуть' })
 
-  assert.equal(reopened.position, 3)
+  assert.equal(reopened.position, 5)
   assert.equal(getCard(db, first.id)!.position, 1)
-  assert.equal(getCard(db, last.id)!.position, 2)
+  assert.equal(getCard(db, last.id)!.position, 4)
 })
 
 test('подтверждение: submit ставит флаг, approve снимает', (t) => {
