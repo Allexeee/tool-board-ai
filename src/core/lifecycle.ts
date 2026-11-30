@@ -6,6 +6,8 @@ import { tx } from './db.ts'
 import { addDep, isSatisfied, listDeps, refreshReadiness } from './deps.ts'
 import { comment, openQuestions } from './discussion.ts'
 import { appendEvent } from './events.ts'
+import type { Basis } from './events.ts'
+import { ownerBasis } from './authority.ts'
 import { getExecutor } from './executors.ts'
 import { withFileLock } from './lock.ts'
 import { listSteps } from './steps.ts'
@@ -240,6 +242,7 @@ export function submitCard(
         before: card,
         after: updated,
         note: 'авто: решений владельца нет',
+        basis: { kind: 'standing-rule', text: 'решений владельца нет' },
       })
       return updated
     }
@@ -267,12 +270,12 @@ export function submitCard(
  */
 export function approveCard(
   db: DatabaseSync,
-  input: { id: string; actor: string; requiredSpecReview?: SpecReviewGate },
+  input: { id: string; actor: string; requiredSpecReview?: SpecReviewGate; basis?: Basis | null },
 ): Card {
   return tx(db, () => {
     const card = requireCard(db, input.id)
     const actor = requireActor(input.actor)
-    if (actor !== OWNER) throw new UserError(3, 'утверждать карточку может только владелец')
+    const basis = ownerBasis(actor, input.basis, 'утверждение карточки')
     if (card.status !== 'approval') {
       throw new UserError(3, `карточка ${card.id} не в approval: ${card.status}`)
     }
@@ -305,6 +308,7 @@ export function approveCard(
       subject: card.id,
       before: card,
       after: updated,
+      basis,
     })
     return updated
   })
@@ -313,12 +317,12 @@ export function approveCard(
 /** Отказ владельца: карточка возвращается в `new`, содержимое сохраняется. */
 export function rejectCard(
   db: DatabaseSync,
-  input: { id: string; actor: string; reason: string },
+  input: { id: string; actor: string; reason: string; basis?: Basis | null },
 ): Card {
   return tx(db, () => {
     const card = requireCard(db, input.id)
     const actor = requireActor(input.actor)
-    if (actor !== OWNER) throw new UserError(3, 'отклонять карточку может только владелец')
+    const basis = ownerBasis(actor, input.basis, 'отклонение карточки')
     if (card.status !== 'approval') {
       throw new UserError(3, `карточка ${card.id} не в approval: ${card.status}`)
     }
@@ -343,6 +347,7 @@ export function rejectCard(
       before: card,
       after: updated,
       note: reason,
+      basis,
     })
     return updated
   })
@@ -418,12 +423,12 @@ export function amendCard(
  */
 export function ownerDone(
   db: DatabaseSync,
-  input: { id: string; actor: string; summary: string },
+  input: { id: string; actor: string; summary: string; basis?: Basis | null },
 ): Card {
   return tx(db, () => {
     const card = requireCard(db, input.id)
     const actor = requireActor(input.actor)
-    if (actor !== OWNER) throw new UserError(3, 'owner-карточку закрывает только владелец')
+    const basis = ownerBasis(actor, input.basis, 'закрытие owner-карточки')
     if (card.skill !== OWNER) {
       throw new UserError(3, `карточка ${card.id} — не owner-карточка: её закрывает finish`)
     }
@@ -446,6 +451,7 @@ export function ownerDone(
       subject: card.id,
       before: card,
       after: updated,
+      basis,
     })
     return updated
   })
@@ -654,19 +660,23 @@ export function addScope(
  */
 export function cancelCard(
   db: DatabaseSync,
-  input: { id: string; actor: string; reason: string; waiveDeps?: boolean; root?: string },
+  input: {
+    id: string
+    actor: string
+    reason: string
+    waiveDeps?: boolean
+    root?: string
+    basis?: Basis | null
+  },
 ): Card {
   return tx(db, () => {
     const card = requireCard(db, input.id)
     const actor = requireActor(input.actor)
     const reason = requireReason(input.reason)
 
-    if (actor !== OWNER && actor !== card.holder) {
-      throw new UserError(
-        3,
-        `отменить карточку ${card.id} может владелец или держатель (сейчас: ${card.holder ?? '—'})`,
-      )
-    }
+    // Свою карточку держатель отменяет сам; любую чужую — только владелец
+    // или агент по его поручению.
+    const basis = card.holder === actor ? null : ownerBasis(actor, input.basis, 'отмена чужой карточки')
     if (card.status === 'cancelled') {
       throw new UserError(3, `карточка ${card.id} уже отменена`)
     }
@@ -705,6 +715,7 @@ export function cancelCard(
       before: card,
       after: updated,
       note: reason,
+      basis,
     })
     return updated
   })
@@ -718,18 +729,18 @@ export function cancelCard(
  */
 export function reopenCard(
   db: DatabaseSync,
-  input: { id: string; actor: string; reason: string },
+  input: { id: string; actor: string; reason: string; basis?: Basis | null },
 ): Card {
   return tx(db, () => {
     const card = requireCard(db, input.id)
     const actor = requireActor(input.actor)
     const reason = requireReason(input.reason)
-    if (actor !== OWNER && card.status === 'done') {
-      throw new UserError(3, 'завершённую карточку переоткрывает только владелец')
-    }
     if (!REOPENABLE.includes(card.status)) {
       throw new UserError(3, `карточку ${card.id} в статусе ${card.status} нельзя переоткрыть`)
     }
+    const basis = card.status === 'done'
+      ? ownerBasis(actor, input.basis, 'переоткрытие завершённой карточки')
+      : null
 
     const ready = listDeps(db, card.id).every((dep) => isSatisfied(db, dep))
     const status = ready ? 'ready' : 'waiting'
@@ -757,6 +768,7 @@ export function reopenCard(
       before: card,
       after: updated,
       note: reason,
+      basis,
     })
     return updated
   })
@@ -1040,6 +1052,7 @@ function takeRequest(
     before: card,
     after: authorized,
     note: `забег ${run.id}: approve пропущен по правилу запроса в забеге`,
+    basis: { kind: 'standing-rule', text: `правило запроса в забеге ${run.id}` },
   })
   return authorized
 }
@@ -1131,6 +1144,9 @@ export interface FinishInput {
   noMerge?: boolean
   mergeCommit?: string
   forceReview?: boolean
+  /** Владелец снимает ревью при сдаче; нужна формулировка поручения. */
+  noReview?: boolean
+  basis?: Basis | null
 }
 
 /**
@@ -1145,6 +1161,7 @@ interface FinishPlan {
   summary: string
   mergeCommit: string | null
   inDev: boolean
+  waiver: Basis | null
 }
 
 /**
@@ -1155,6 +1172,7 @@ function prepareFinish(db: DatabaseSync, input: FinishInput): FinishPlan {
   const card = requireCard(db, input.id)
   const actor = requireActor(input.actor)
   const summary = requireSummary(input.summary)
+  const waiver = input.noReview ? ownerBasis(actor, input.basis, 'сдача без ревью') : null
   const { dev } = resolveBranches(input.root)
 
   if (card.holder !== actor) {
@@ -1241,7 +1259,7 @@ function prepareFinish(db: DatabaseSync, input: FinishInput): FinishPlan {
     })
   }
 
-  return { card, actor, summary, mergeCommit, inDev }
+  return { card, actor, summary, mergeCommit, inDev, waiver }
 }
 
 export function finishCard(db: DatabaseSync, input: FinishInput): Card {
@@ -1263,7 +1281,8 @@ export function finishCard(db: DatabaseSync, input: FinishInput): Card {
       readSettings(input.root),
     )
     const status =
-      current.reviewRequired || input.forceReview === true
+      (current.reviewRequired && plan.waiver === null) ||
+      (input.forceReview === true && plan.waiver === null)
         ? 'review'
         : statusCard.ownerAcceptance
           ? 'acceptance'
@@ -1288,6 +1307,15 @@ export function finishCard(db: DatabaseSync, input: FinishInput): Card {
     refreshReadiness(db)
 
     const updated = getCard(db, current.id)!
+    if (plan.waiver !== null) {
+      appendEvent(db, {
+        type: 'card.review_waived',
+        actor: plan.actor,
+        subject: current.id,
+        note: `сдача без ревью: ${plan.summary}`,
+        basis: plan.waiver,
+      })
+    }
     appendEvent(db, {
       type: 'card.finished',
       actor: plan.actor,
@@ -1305,10 +1333,11 @@ export function finishCard(db: DatabaseSync, input: FinishInput): Card {
  */
 export function acceptCard(
   db: DatabaseSync,
-  input: { id: string; actor: string; note?: string },
+  input: { id: string; actor: string; note?: string; basis?: Basis | null },
 ): Card {
   return tx(db, () => {
-    if (input.actor !== OWNER) throw new UserError(3, 'приёмка — команда владельца')
+    const actor = requireActor(input.actor)
+    const basis = ownerBasis(actor, input.basis, 'приёмка карточки')
     const card = requireCard(db, input.id)
     if (card.status !== 'acceptance') {
       throw new UserError(3, `карточка ${card.id} не ждёт приёмки: ${card.status}`)
@@ -1336,6 +1365,7 @@ export function acceptCard(
       before: card,
       after: updated,
       note: note ?? undefined,
+      basis,
     })
     return updated
   })
@@ -1347,10 +1377,11 @@ export function acceptCard(
  */
 export function rejectAcceptance(
   db: DatabaseSync,
-  input: { id: string; actor: string; reason: string },
+  input: { id: string; actor: string; reason: string; basis?: Basis | null },
 ): Card {
   return tx(db, () => {
-    if (input.actor !== OWNER) throw new UserError(3, 'отклонение приёмки — команда владельца')
+    const actor = requireActor(input.actor)
+    const basis = ownerBasis(actor, input.basis, 'отклонение приёмки')
     const card = requireCard(db, input.id)
     if (card.status !== 'acceptance') {
       throw new UserError(3, `карточка ${card.id} не ждёт приёмки: ${card.status}`)
@@ -1399,6 +1430,7 @@ export function rejectAcceptance(
       before: card,
       after: updated,
       note: reason,
+      basis,
     })
     return updated
   })

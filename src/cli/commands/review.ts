@@ -20,6 +20,7 @@ import { getRun } from '../../core/runs.ts'
 import { listSteps, type Step } from '../../core/steps.ts'
 import type { Card, Severity } from '../../core/types.ts'
 import { stringFlag, type ParsedArgs } from '../args.ts'
+import { actorFlag, instructionFlag } from '../authority.ts'
 import { UserError } from '../errors.ts'
 import { ok } from '../output.ts'
 
@@ -129,7 +130,9 @@ export default async function command(args: ParsedArgs) {
 
     const created = addFinding(db, {
       cardId,
-      reviewer: stringFlag(args, 'reviewer') ?? stringFlag(args, 'as') ?? 'owner',
+      reviewer:
+        stringFlag(args, 'reviewer') ??
+        actorFlag(args, 'board review finding UI-1 --reviewer <ревьюер>'),
       severity,
       text,
     })
@@ -151,6 +154,7 @@ export default async function command(args: ParsedArgs) {
     }
     const reviewer = stringFlag(args, 'reviewer') ?? stringFlag(args, 'as')
     if (!reviewer) throw new UserError(3, 'нужен --reviewer <id> ревьюера')
+    const actor = stringFlag(args, 'as') ?? reviewer
 
     const planCompliance = stringFlag(args, 'plan')
     if (planCompliance !== 'done' && planCompliance !== 'failed') {
@@ -176,6 +180,8 @@ export default async function command(args: ParsedArgs) {
     const result = submitVerdict(db, {
       cardId,
       reviewer,
+      actor,
+      basis: instructionFlag(args),
       verdict,
       note: stringFlag(args, 'note') ?? '',
       findings,
@@ -194,13 +200,14 @@ export default async function command(args: ParsedArgs) {
   const waive = (args: ParsedArgs): number => {
     const cardId = args.positionals[0]
     if (!cardId) {
-      throw new UserError(3, 'использование: board review waive UI-1 --reason «...» --as owner')
+      throw new UserError(3, 'использование: board review waive UI-1 --reason «...» --as <исполнитель> --on-instruction «…»')
     }
     const reason = stringFlag(args, 'reason')
     if (!reason) throw new UserError(3, 'нужен --reason «почему без ревью»')
     const card = waiveReview(db, {
       cardId,
-      actor: stringFlag(args, 'as') ?? 'owner',
+      actor: actorFlag(args, 'board review waive UI-1 --as <исполнитель> --on-instruction «…»'),
+      basis: instructionFlag(args),
       reason,
     })
     ok(card, `${cardId}: ревью waive — ${reason}`)
@@ -225,6 +232,7 @@ export default async function command(args: ParsedArgs) {
     const findings = findingsPath ? parseFindings(findingsPath) : []
     const result = submitPackage(db, {
       actor: reviewer,
+      basis: instructionFlag(args),
       verdict,
       note: stringFlag(args, 'note') ?? '',
       since,

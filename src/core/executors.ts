@@ -2,6 +2,8 @@
 import { UserError } from '../cli/errors.ts'
 import { tx } from './db.ts'
 import { appendEvent } from './events.ts'
+import type { Basis } from './events.ts'
+import { ownerBasis } from './authority.ts'
 import type { Executor, ExecutorKind } from './types.ts'
 
 export interface NewExecutorInput {
@@ -9,11 +11,18 @@ export interface NewExecutorInput {
   kind: ExecutorKind
   skills: string[]
   runSize?: number
+  actor?: string
+  basis?: Basis | null
 }
 
 export interface ExecutorPatch {
   skills?: string[]
   runSize?: number
+}
+
+export interface ExecutorAuthority {
+  actor?: string
+  basis?: Basis | null
 }
 
 /** Исполнители заводятся владельцем: отдельного --as у команд нет. */
@@ -82,6 +91,8 @@ export function addExecutor(db: DatabaseSync, input: NewExecutorInput): Executor
   return tx(db, () => {
     const id = normalizeId(input.id)
     if (getExecutor(db, id)) throw new UserError(3, `исполнитель ${id} уже есть`)
+    const actor = input.actor ?? OWNER
+    const basis = actor === OWNER ? { kind: 'owner' as const } : ownerBasis(actor, input.basis, 'добавление исполнителя')
 
     const executor: Executor = {
       id,
@@ -98,9 +109,10 @@ export function addExecutor(db: DatabaseSync, input: NewExecutorInput): Executor
 
     appendEvent(db, {
       type: 'executor.added',
-      actor: OWNER,
+      actor,
       subject: executor.id,
       after: executor,
+      basis,
     })
 
     return executor
@@ -119,11 +131,13 @@ export function listExecutors(db: DatabaseSync): Executor[] {
 
 export function updateExecutor(
   db: DatabaseSync,
-  input: { id: string; patch: ExecutorPatch },
+  input: { id: string; patch: ExecutorPatch; actor?: string; basis?: Basis | null },
 ): Executor {
   return tx(db, () => {
     const executor = getExecutor(db, input.id)
     if (!executor) throw new UserError(3, `исполнитель ${input.id} не найден`)
+    const actor = input.actor ?? OWNER
+    const basis = actor === OWNER ? { kind: 'owner' as const } : ownerBasis(actor, input.basis, 'изменение исполнителя')
 
     const sets: string[] = []
     const params: (string | number)[] = []
@@ -144,21 +158,28 @@ export function updateExecutor(
     const updated = getExecutor(db, executor.id)!
     appendEvent(db, {
       type: 'executor.updated',
-      actor: OWNER,
+      actor,
       subject: executor.id,
       before: executor,
       after: updated,
+      basis,
     })
     return updated
   })
 }
 
 /** Владелец неудаляем; исполнителя с карточками на руках сначала освобождают. */
-export function removeExecutor(db: DatabaseSync, id: string): Executor {
+export function removeExecutor(
+  db: DatabaseSync,
+  id: string,
+  authority: ExecutorAuthority = {},
+): Executor {
   return tx(db, () => {
     const executor = getExecutor(db, id)
     if (!executor) throw new UserError(3, `исполнитель ${id} не найден`)
     if (executor.id === OWNER) throw new UserError(3, 'владельца owner удалить нельзя')
+    const actor = authority.actor ?? OWNER
+    const basis = actor === OWNER ? { kind: 'owner' as const } : ownerBasis(actor, authority.basis, 'удаление исполнителя')
 
     const held = db
       .prepare('select count(*) as n from cards where holder = ?')
@@ -170,9 +191,10 @@ export function removeExecutor(db: DatabaseSync, id: string): Executor {
     db.prepare('delete from executors where id = ?').run(executor.id)
     appendEvent(db, {
       type: 'executor.removed',
-      actor: OWNER,
+      actor,
       subject: executor.id,
       before: executor,
+      basis,
     })
 
     return executor

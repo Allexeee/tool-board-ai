@@ -2,6 +2,7 @@ import { openDb } from '../../core/db.ts'
 import { addGroup, listGroups, renameGroup } from '../../core/groups.ts'
 import { findProject } from '../../core/project.ts'
 import { boolFlag, stringFlag, type ParsedArgs } from '../args.ts'
+import { actorFlag } from '../authority.ts'
 import { UserError } from '../errors.ts'
 import { ok } from '../output.ts'
 
@@ -24,7 +25,7 @@ export default async function command(args: ParsedArgs) {
       const group = addGroup(db, {
         prefix,
         name: stringFlag(args, 'name'),
-        actor: stringFlag(args, 'as') ?? 'owner',
+        actor: actorFlag(args, USAGE),
       })
       ok(group, `${group.prefix} добавлен${group.name ? ': ' + group.name : ''}`)
       return 0
@@ -38,7 +39,7 @@ export default async function command(args: ParsedArgs) {
         next,
         merge: boolFlag(args, 'merge'),
         name: stringFlag(args, 'name'),
-        actor: stringFlag(args, 'as') ?? 'owner',
+        actor: actorFlag(args, USAGE),
         dryRun: boolFlag(args, 'dry-run'),
       })
       const lines = [

@@ -11,6 +11,7 @@ description: Доска: забег — «Ран», состав, порядок
 2. `board run next --as <исполнитель>` — следующая карточка забега.
 3. `board run end --as <исполнитель> [--review|--no-review]` — закрыть забег; если `reviewMode` не `none`, запусти `/review`. Карточки в `acceptance` считаются сданными: забег закрывается, `run next` их не выдаёт.
 4. `board run add <ID>`, `board run drop <ID>` — состав забега.
+5. `board run release RUN-1 --reason "..."` — ручное снятие забега; это owner-действие, нужно поручение владельца.
 
 ## Ран
 

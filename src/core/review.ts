@@ -5,6 +5,8 @@ import { nowIso } from './clock.ts'
 import { tx } from './db.ts'
 import { addDep, refreshReadiness } from './deps.ts'
 import { appendEvent, listEvents } from './events.ts'
+import type { Basis } from './events.ts'
+import { ownerBasis } from './authority.ts'
 import { bubbleAfterLeave, insertIntoQueue } from './queue.ts'
 import { listSteps } from './steps.ts'
 import { isAncestor, refreshMergeState } from './git.ts'
@@ -162,6 +164,7 @@ export function collectPackage(
 
 export interface SubmitPackageInput {
   actor: string
+  basis?: Basis | null
   verdict: 'done' | 'reopen'
   note?: string | null
   since?: string | null
@@ -186,6 +189,7 @@ export function submitPackage(db: DatabaseSync, input: SubmitPackageInput): Revi
       )
     }
   }
+  const basis = input.actor === OWNER ? ownerBasis(input.actor, input.basis, 'пакет ревью') : null
 
   return tx(db, () => {
     const at = nowIso()
@@ -229,6 +233,7 @@ export function submitPackage(db: DatabaseSync, input: SubmitPackageInput): Revi
       actor: input.actor,
       subject: `package/${id}`,
       note: input.note ?? undefined,
+      basis,
       after: {
         verdict: input.verdict,
         cards: input.cards.map((card) => card.id),
@@ -257,13 +262,11 @@ export function submitPackage(db: DatabaseSync, input: SubmitPackageInput): Revi
 /** Явный отказ владельца от ревью старой карточки: событие с причиной. */
 export function waiveReview(
   db: DatabaseSync,
-  input: { cardId: string; actor: string; reason: string },
+  input: { cardId: string; actor: string; reason: string; basis?: Basis | null },
 ): Card {
   return tx(db, () => {
     const card = requireCard(db, input.cardId)
-    if (input.actor !== OWNER) {
-      throw new UserError(3, 'waiver ревью — решение владельца: --as owner')
-    }
+    const basis = ownerBasis(input.actor, input.basis, 'waiver ревью')
     const reason = requiredText(input.reason, 'нужна причина waiver')
     const existing = listEvents(db, card.id).some(
       (event) => event.type === 'card.review_waived',
@@ -276,6 +279,7 @@ export function waiveReview(
       subject: card.id,
       note: reason,
       after: { cardId: card.id },
+      basis,
     })
     return getCard(db, card.id)!
   })
@@ -284,6 +288,9 @@ export function waiveReview(
 export interface SubmitVerdictInput {
   cardId: string
   reviewer: string
+  /** Кто фактически отправил вердикт; по умолчанию — ревьюер. */
+  actor?: string
+  basis?: Basis | null
   verdict: 'done' | 'reopen'
   note?: string
   findings?: FindingInput[]
@@ -455,6 +462,8 @@ export function submitVerdict(
   return tx(db, () => {
     const card = requireCard(db, input.cardId)
     const reviewer = requiredText(input.reviewer, 'нужен ревьюер')
+    const actor = requiredText(input.actor ?? input.reviewer, 'нужен исполнитель вердикта')
+    const basis = reviewer === OWNER ? ownerBasis(actor, input.basis, 'вердикт владельца') : null
     const verdict = input.verdict
     if (verdict !== 'done' && verdict !== 'reopen') {
       throw new UserError(3, `verdict — done или reopen, а не «${verdict}»`)
@@ -568,11 +577,12 @@ export function submitVerdict(
     const updated = getCard(db, card.id)!
     appendEvent(db, {
       type: `review.${verdict}`,
-      actor: reviewer,
+      actor,
       subject: card.id,
       before: card,
       after: updated,
       note: note ?? undefined,
+      basis,
     })
     return { card: updated, findings }
   })

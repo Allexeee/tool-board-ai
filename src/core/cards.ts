@@ -379,15 +379,21 @@ export function editCard(
 
     const actor = requiredText(input.actor, 'нужен автор изменения')
     const patch = input.patch
+    if (patch.reviewRequired !== undefined && card.approvedAt !== null) {
+      throw new UserError(
+        3,
+        `менять флаг ревью (review_required) карточки ${card.id} после approve можно только через amend и повторное утверждение`,
+      )
+    }
     if (
-      patch.reviewRequired !== undefined &&
-      card.status !== 'new' &&
-      card.status !== 'shaping' &&
-      actor !== OWNER_SKILL
+      card.approvedAt !== null &&
+      (patch.needsMerge !== undefined ||
+        patch.ownerAcceptance !== undefined ||
+        patch.ownerAcceptanceManual !== undefined)
     ) {
       throw new UserError(
         3,
-        `менять review_required карточки ${card.id} после approve может только владелец`,
+        `флаги мержа и приёмки карточки ${card.id} после approve меняются через amend и повторное утверждение`,
       )
     }
     const touchesSpec =

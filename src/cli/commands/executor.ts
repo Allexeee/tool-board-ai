@@ -9,6 +9,7 @@ import {
 import { findProject } from '../../core/project.ts'
 import type { Executor, ExecutorKind } from '../../core/types.ts'
 import { numberFlag, stringFlag, stringsFlag, type ParsedArgs } from '../args.ts'
+import { authorityFlags } from '../authority.ts'
 import { UserError } from '../errors.ts'
 import { ok } from '../output.ts'
 
@@ -19,13 +20,19 @@ export default async function command(args: ParsedArgs) {
 
   const add = (args: ParsedArgs): number => {
     const id = args.positionals[0]
-    if (!id) throw new UserError(3, 'использование: board executor add developer --kind agent --skills dev')
+    if (!id) throw new UserError(3, 'использование: board executor add developer --kind agent --skills dev --as <исполнитель> --on-instruction «…»')
 
+    const { actor, basis } = authorityFlags(
+      args,
+      'board executor add developer --kind agent --skills dev --as <исполнитель> --on-instruction «…»',
+    )
     const executor = addExecutor(db, {
       id,
       kind: (stringFlag(args, 'kind') ?? 'agent') as ExecutorKind,
       skills: splitSkills(args),
       runSize: numberFlag(args, 'run-size'),
+      actor,
+      basis,
     })
     ok(executor, `${executor.id} добавлен: ${executor.skills.join(', ')} · забег до ${executor.runSize}`)
     return 0
@@ -39,7 +46,7 @@ export default async function command(args: ParsedArgs) {
 
   const edit = (args: ParsedArgs): number => {
     const id = args.positionals[0]
-    if (!id) throw new UserError(3, 'использование: board executor edit developer --skills dev,frontend')
+    if (!id) throw new UserError(3, 'использование: board executor edit developer --skills dev,frontend --as <исполнитель> --on-instruction «…»')
 
     const patch: ExecutorPatch = {}
     if (args.flags['skills'] !== undefined) patch.skills = splitSkills(args)
@@ -50,16 +57,24 @@ export default async function command(args: ParsedArgs) {
       throw new UserError(3, 'нечего менять: укажите --skills и/или --run-size')
     }
 
-    const executor = updateExecutor(db, { id, patch })
+    const { actor, basis } = authorityFlags(
+      args,
+      'board executor edit developer --skills dev --as <исполнитель> --on-instruction «…»',
+    )
+    const executor = updateExecutor(db, { id, patch, actor, basis })
     ok(executor, `${executor.id} изменён: ${executor.skills.join(', ')} · забег до ${executor.runSize}`)
     return 0
   }
 
   const remove = (args: ParsedArgs): number => {
     const id = args.positionals[0]
-    if (!id) throw new UserError(3, 'использование: board executor remove developer')
+    if (!id) throw new UserError(3, 'использование: board executor remove developer --as <исполнитель> --on-instruction «…»')
 
-    const executor = removeExecutor(db, id)
+    const { actor, basis } = authorityFlags(
+      args,
+      'board executor remove developer --as <исполнитель> --on-instruction «…»',
+    )
+    const executor = removeExecutor(db, id, { actor, basis })
     ok({ id: executor.id }, `${executor.id} удалён`)
     return 0
   }

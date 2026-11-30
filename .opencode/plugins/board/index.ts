@@ -161,6 +161,7 @@ function cardArgs(input) {
     flag(args, 'reason', input.reason)
     flag(args, 'note', input.note)
     flag(args, 'as', input.as)
+    flag(args, 'on-instruction', input.instruction)
     return args
   }
   if (a === 'step' || a === 'ref' || a === 'dep' || a === 'scope') {
@@ -207,6 +208,7 @@ function cardArgs(input) {
     flag(args, 'note', input.note)
     flag(args, 'skill', input.skill)
     flag(args, 'as', input.as)
+    flag(args, 'on-instruction', input.instruction)
   } else if (a === 'list') {
     flag(args, 'phase', input.phase)
     flag(args, 'status', input.status)
@@ -234,6 +236,7 @@ function cardArgs(input) {
     if (input.clear_tags) args.push('--clear-tags')
     flag(args, 'note', input.note)
     flag(args, 'as', input.as)
+    flag(args, 'on-instruction', input.instruction)
   } else if (a === 'defer' || a === 'resume') {
     if (input.id) args.push(input.id)
     if (a === 'defer') flag(args, 'note', input.note)
@@ -258,11 +261,13 @@ function cardArgs(input) {
     if (a === 'done') flag(args, 'summary', input.summary)
     if (a === 'reopen') flag(args, 'reason', input.reason)
     flag(args, 'as', input.as)
+    flag(args, 'on-instruction', input.instruction)
   } else if (a === 'reject' || a === 'cancel') {
     if (input.id) args.push(input.id)
     flag(args, 'reason', input.reason)
     if (input.waive_dependents) args.push('--waive-dependents')
     flag(args, 'as', input.as)
+    flag(args, 'on-instruction', input.instruction)
   } else if (a === 'verdict') {
     if (input.id) args.push(input.id)
     flag(args, 'plan', input.plan)
@@ -272,6 +277,7 @@ function cardArgs(input) {
     flag(args, 'mode', input.mode)
     flag(args, 'note', input.note)
     flag(args, 'as', input.as)
+    flag(args, 'on-instruction', input.instruction)
   }
   return args
 }
@@ -302,6 +308,7 @@ function runArgs(input) {
     if (input.id) args.push(input.id)
     flag(args, 'reason', input.reason)
     flag(args, 'as', input.as)
+    flag(args, 'on-instruction', input.instruction)
   }
   return args
 }
@@ -405,6 +412,7 @@ function reviewArgs(input) {
     flag(args, 'note', input.note)
     flag(args, 'reviewer', input.reviewer)
     flag(args, 'findings', input.findings)
+    flag(args, 'on-instruction', input.instruction)
   } else if (a === 'finding') {
     if (input.id) args.push(input.id)
     flag(args, 'severity', input.severity)
@@ -414,6 +422,7 @@ function reviewArgs(input) {
     if (input.id) args.push(input.id)
     flag(args, 'reason', input.reason)
     flag(args, 'as', input.as)
+    flag(args, 'on-instruction', input.instruction)
   } else if (a === 'package') {
     flag(args, 'since', input.since)
     flag(args, 'verdict', input.verdict)
@@ -421,6 +430,7 @@ function reviewArgs(input) {
     flag(args, 'reviewer', input.reviewer)
     flag(args, 'findings', input.findings)
     flag(args, 'as', input.as)
+    flag(args, 'on-instruction', input.instruction)
   }
   return args
 }
@@ -560,6 +570,10 @@ export default Plugin.define({
           note: { type: 'string' },
           from: { type: 'string' },
           as: { type: 'string' },
+          instruction: {
+            type: 'string',
+            description: 'Поручение владельца для owner-действия: его формулировка',
+          },
           importance: { type: 'number' },
           urgency: { type: 'number' },
           needs_merge: { type: 'boolean' },
@@ -582,8 +596,36 @@ export default Plugin.define({
           status: { type: 'string' },
         }, ['action']),
         execute: (input, context) => {
-          if (input.action === 'approve' && input.as !== 'owner') {
-            return { content: 'approve — только владелец: укажите as: owner', isError: true }
+          const readOnly =
+            input.action === 'list' ||
+            input.action === 'show' ||
+            (['step', 'ref', 'dep'].includes(input.action) && input.sub === 'list')
+          if (!readOnly && !input.as) {
+            return { content: 'нужен as: <исполнитель>', isError: true }
+          }
+          if (!readOnly && input.as === 'owner') {
+            return {
+              content: 'плагин не действует от имени владельца: укажите исполнителя и поручение',
+              isError: true,
+            }
+          }
+          const ownerActions = ['approve', 'reject', 'accept', 'done']
+          if (ownerActions.includes(input.action) && !input.instruction) {
+            return {
+              content: 'нужно поручение владельца: передайте instruction с его формулировкой',
+              isError: true,
+            }
+          }
+          if (
+            (input.action === 'add' || input.action === 'edit') &&
+            input.review === false &&
+            input.needs_merge !== false &&
+            !input.instruction
+          ) {
+            return {
+              content: 'снятие ревью — действие владельца: передайте instruction с его формулировкой',
+              isError: true,
+            }
           }
           if (['step', 'ref', 'dep', 'scope'].includes(input.action) && !input.sub) {
             return { content: 'нужен sub: add|done|remove|list', isError: true }
@@ -633,8 +675,26 @@ export default Plugin.define({
             description: 'Не указывайте, чтобы взять настройку доски; true/false перекрывают её для этого забега',
           },
           as: { type: 'string' },
+          instruction: {
+            type: 'string',
+            description: 'Поручение владельца для снятия забега',
+          },
         }, ['action']),
         execute: (input, context) => {
+          if (input.action === 'release') {
+            if (!input.as || input.as === 'owner') {
+              return {
+                content: 'снятие забега — действие владельца: укажите исполнителя и поручение',
+                isError: true,
+              }
+            }
+            if (!input.instruction) {
+              return {
+                content: 'нужно поручение владельца: передайте instruction с его формулировкой',
+                isError: true,
+              }
+            }
+          }
           const result = call(ctx, runArgs(input), context)
           if (input.action === 'list') {
             return withJson(result, (value) => (Array.isArray(value) ? value.map(runRow) : value))
@@ -685,13 +745,25 @@ export default Plugin.define({
 
       editor.add({
         name: 'release',
-        description: 'Релиз: dev в main, только владелец',
-        input: schema({ as: { type: 'string' } }),
+        description: 'Релиз: dev в main, по поручению владельца',
+        input: schema({
+          as: { type: 'string', description: 'Исполнитель, который выпускает релиз' },
+          instruction: { type: 'string', description: 'Формулировка поручения владельца' },
+        }, ['as', 'instruction']),
         execute: (input, context) => {
-          if (input.as !== 'owner') {
-            return { content: 'release — только владелец: укажите as: owner', isError: true }
+          if (input.as === 'owner') {
+            return {
+              content: 'плагин не действует от имени владельца: укажите исполнителя и поручение',
+              isError: true,
+            }
           }
-          return call(ctx, ['release', '--as', 'owner'], context)
+          return call(ctx, [
+            'release',
+            '--as',
+            input.as,
+            '--on-instruction',
+            input.instruction,
+          ], context)
         },
       })
 
@@ -713,9 +785,31 @@ export default Plugin.define({
       editor.add({
         name: 'finish',
         description: 'Сдать карточку с отчётом',
-        input: schema({ id: { type: 'string' }, summary: { type: 'string' }, as: { type: 'string' } }, ['id', 'summary']),
-        execute: (input, context) =>
-          call(ctx, ['finish', input.id, '--summary', input.summary, ...(input.as ? ['--as', input.as] : [])], context),
+        input: schema({
+          id: { type: 'string' },
+          summary: { type: 'string' },
+          as: { type: 'string' },
+          no_review: { type: 'boolean', description: 'Сдать без ревью по поручению владельца' },
+          instruction: { type: 'string', description: 'Формулировка поручения владельца' },
+        }, ['id', 'summary', 'as']),
+        execute: (input, context) => {
+          if (input.as === 'owner') {
+            return {
+              content: 'плагин не действует от имени владельца: укажите исполнителя и поручение',
+              isError: true,
+            }
+          }
+          if (input.no_review && !input.instruction) {
+            return {
+              content: 'сдача без ревью — действие владельца: передайте instruction с его формулировкой',
+              isError: true,
+            }
+          }
+          const args = ['finish', input.id, '--summary', input.summary, '--as', input.as]
+          if (input.no_review) args.push('--no-review')
+          if (input.instruction) args.push('--on-instruction', input.instruction)
+          return call(ctx, args, context)
+        },
       })
 
       editor.add({
@@ -787,9 +881,43 @@ export default Plugin.define({
           reason: { type: 'string' },
           since: { type: 'string' },
           as: { type: 'string' },
+          instruction: {
+            type: 'string',
+            description: 'Поручение владельца для waive или вердикта от его имени',
+          },
           mode: { type: 'string' },
         }, ['action']),
-        execute: (input, context) => call(ctx, reviewArgs(input), context),
+        execute: (input, context) => {
+          if (
+            ['submit', 'finding', 'waive', 'package'].includes(input.action) &&
+            input.as === 'owner'
+          ) {
+            return {
+              content: 'плагин не действует от имени владельца: укажите исполнителя и поручение',
+              isError: true,
+            }
+          }
+          if (input.action === 'waive') {
+            if (!input.as) return { content: 'нужен as: <исполнитель>', isError: true }
+            if (!input.instruction) {
+              return {
+                content: 'снятие ревью — действие владельца: передайте instruction с его формулировкой',
+                isError: true,
+              }
+            }
+          }
+          if (
+            (input.action === 'submit' || input.action === 'package') &&
+            input.reviewer === 'owner' &&
+            !input.instruction
+          ) {
+            return {
+              content: 'вердикт от имени владельца требует instruction с его формулировкой',
+              isError: true,
+            }
+          }
+          return call(ctx, reviewArgs(input), context)
+        },
       })
 
       editor.add({

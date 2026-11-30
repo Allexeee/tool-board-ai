@@ -21,11 +21,15 @@ interface Result {
   err: string
 }
 
-function run(dir: string, args: string[]): Result {
+function run(
+  dir: string,
+  args: string[],
+  env: Record<string, string | undefined> = {},
+): Result {
   const result = spawnSync(process.execPath, [bin, ...args], {
     cwd: dir,
     encoding: 'utf8',
-    env: { ...process.env, BOARD_ALLOW_GLOBAL: '1' },
+    env: { ...process.env, BOARD_ALLOW_GLOBAL: '1', ...env },
     windowsHide: true,
   })
   return { code: result.status, out: result.stdout ?? '', err: result.stderr ?? '' }
@@ -102,7 +106,7 @@ test('finish без --as и --summary отказывает', (t) => {
   run(root, ['run', 'start', '--as', 'developer', '--cards', cardId])
   json(root, ['take', cardId, '--as', 'developer'])
 
-  const noActor = run(root, ['finish', cardId])
+  const noActor = run(root, ['finish', cardId], { BOARD_ACTOR: '' })
   assert.equal(noActor.code, 3)
   assert.match(noActor.err, /--as/)
 

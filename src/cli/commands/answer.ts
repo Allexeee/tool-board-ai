@@ -4,6 +4,7 @@ import { openDb } from '../../core/db.ts'
 import { findProject } from '../../core/project.ts'
 import { resumeAfterAnswer } from '../../core/lifecycle.ts'
 import { numberFlag, stringFlag, type ParsedArgs } from '../args.ts'
+import { actorFlag } from '../authority.ts'
 import { UserError } from '../errors.ts'
 import { ok } from '../output.ts'
 
@@ -16,10 +17,10 @@ export default async function command(args: ParsedArgs) {
     const cardId = args.positionals[0]
     const text = args.positionals.slice(1).join(' ')
     if (!cardId || !text) {
-      throw new UserError(3, 'использование: board answer UI-1 "ответ" --as owner')
+      throw new UserError(3, 'использование: board answer UI-1 "ответ" --as <исполнитель>')
     }
 
-    const actor = stringFlag(args, 'as') ?? 'owner'
+    const actor = actorFlag(args, 'board answer UI-1 "ответ" --as <исполнитель>')
     const reply = answer(db, {
       cardId,
       actor,

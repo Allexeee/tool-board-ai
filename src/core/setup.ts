@@ -86,7 +86,13 @@ export function applySetupDefaults(db: DatabaseSync, root: string): SetupDefault
 
   let executorCreated = false
   if (!getExecutor(db, 'developer')) {
-    addExecutor(db, { id: 'developer', kind: 'agent', skills: ['dev'] })
+    addExecutor(db, {
+      id: 'developer',
+      kind: 'agent',
+      skills: ['dev'],
+      actor: 'system',
+      basis: { kind: 'standing-rule', text: 'setup: исполнитель по умолчанию' },
+    })
     executorCreated = true
   }
 

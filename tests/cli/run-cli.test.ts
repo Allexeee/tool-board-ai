@@ -293,11 +293,13 @@ test('run release снимает забег и требует причину', (
   const { root, db, cards } = project(t)
   json(root, ['run', 'start', '--as', 'developer', '--cards', cards[0].id])
 
-  const noReason = run(root, ['run', 'release', 'RUN-1'])
+  const noReason = run(root, ['run', 'release', 'RUN-1', '--as', 'owner'])
   assert.equal(noReason.code, 3)
   assert.match(noReason.err, /причина/)
 
-  const released = json(root, ['run', 'release', 'RUN-1', '--reason', 'агент умер']) as {
+  const released = json(root, [
+    'run', 'release', 'RUN-1', '--as', 'owner', '--reason', 'агент умер',
+  ]) as {
     status: string
     note: string
   }
@@ -305,7 +307,7 @@ test('run release снимает забег и требует причину', (
   assert.equal(released.note, 'агент умер')
   assert.equal(getCard(db, cards[0].id)!.status, 'ready')
 
-  const again = run(root, ['run', 'release', 'RUN-1', '--reason', 'ещё раз'])
+  const again = run(root, ['run', 'release', 'RUN-1', '--as', 'owner', '--reason', 'ещё раз'])
   assert.equal(again.code, 3)
   assert.match(again.err, /не активен/)
 })

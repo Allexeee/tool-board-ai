@@ -10,6 +10,7 @@ import {
 } from '../../core/decisions.ts'
 import { findProject } from '../../core/project.ts'
 import { stringFlag, type ParsedArgs } from '../args.ts'
+import { actorFlag } from '../authority.ts'
 import { UserError } from '../errors.ts'
 import { ok } from '../output.ts'
 
@@ -41,7 +42,7 @@ export default async function command(args: ParsedArgs) {
       cardId,
       kind: kind as DecisionKind,
       text,
-      author: stringFlag(args, 'as') ?? 'owner',
+      author: actorFlag(args, 'board decision add [UI-1] «текст» --as <исполнитель>'),
     })
     renderDecisions(db, project.docsDir)
     ok(decision, `${decision.id} ${decision.kind}: ${decision.text}`)
@@ -64,7 +65,7 @@ export default async function command(args: ParsedArgs) {
       id,
       by,
       reason: stringFlag(args, 'reason') ?? '',
-      actor: stringFlag(args, 'as') ?? 'owner',
+      actor: actorFlag(args),
     })
     renderDecisions(db, project.docsDir)
     ok(decision, `${decision.id} отменено, заменено ${decision.supersededBy}`)
@@ -78,7 +79,7 @@ export default async function command(args: ParsedArgs) {
     const decision = obsoleteDecision(db, {
       id,
       reason: stringFlag(args, 'reason') ?? '',
-      actor: stringFlag(args, 'as') ?? 'owner',
+      actor: actorFlag(args),
     })
     renderDecisions(db, project.docsDir)
     ok(decision, `${decision.id} неактуально`)
