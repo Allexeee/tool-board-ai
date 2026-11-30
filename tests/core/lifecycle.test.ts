@@ -865,7 +865,13 @@ test('reopen из done встаёт в конец без дубля позици
   const { db } = board(t)
   seedExecutor(db, { id: 'developer', skills: ['dev'] })
   const first = seedCard(db, { phase: 'task', status: 'ready', position: 1 })
-  const oldDone = seedCard(db, { phase: 'task', status: 'done', position: 2 })
+  const oldDone = seedCard(db, {
+    phase: 'task',
+    status: 'done',
+    position: 2,
+    importance: 5,
+    urgency: 5,
+  })
   const last = seedCard(db, { phase: 'task', status: 'ready', position: 3 })
 
   const reopened = reopenCard(db, { id: oldDone.id, actor: 'owner', reason: 'вернуть' })
