@@ -169,6 +169,7 @@ test('now 0: утвердить, задачи владельца и открыт
   const data = nowData(db, { view: 0, executorId: 'owner', root })
 
   assert.deepEqual(data.approvals!.map((card) => card.id), [approval.id])
+  assert.match(stripAnsi(renderNow(data)), /ПОДТВЕРДИТЕ \(1\)/)
   assert.deepEqual(data.ownerCards!.map((card) => card.id).sort(), [ownerCard.id, ownerWaiting.id].sort())
   assert.equal(data.questions!.length, 2)
   assert.ok(data.questions!.every((question) => question.status === 'open'))
