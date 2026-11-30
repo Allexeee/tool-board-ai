@@ -214,6 +214,35 @@ test('база v14 сливает позиции запросов и задач'
   assert.equal(mkt.position, 1)
 })
 
+test('база v16 убирает blocked из позиций и перенумеровывает', () => {
+  const db = new DatabaseSync(':memory:')
+  db.exec(`create table meta (key text primary key, value text not null);
+    create table cards (
+      id text primary key, phase text, status text, skill text,
+      position integer, created_at text
+    );
+    insert into meta values ('schemaVersion', '16');
+    insert into cards values ('DEV-1', 'task', 'ready', 'dev', 1, '2026-01-01');
+    insert into cards values ('DEV-B', 'task', 'blocked', 'dev', 2, '2026-01-02');
+    insert into cards values ('DEV-2', 'task', 'ready', 'dev', 3, '2026-01-03');`)
+
+  assert.equal(migrate(db), 17)
+  assert.equal(
+    (db.prepare("select position from cards where id = 'DEV-B'").get() as { position: number | null })
+      .position,
+    null,
+  )
+  const dev = (
+    db
+      .prepare("select id, position from cards where status != 'blocked' order by position")
+      .all() as Array<{ id: string; position: number }>
+  ).map((row) => ({ id: row.id, position: row.position }))
+  assert.deepEqual(dev, [
+    { id: 'DEV-1', position: 1 },
+    { id: 'DEV-2', position: 2 },
+  ])
+})
+
 test('база v13 получает bubbles=0', () => {
   const db = new DatabaseSync(':memory:')
   db.exec(`create table meta (key text primary key, value text not null);

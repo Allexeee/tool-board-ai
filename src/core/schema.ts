@@ -316,9 +316,20 @@ const MIGRATE_V15_TO_V16 = `
 alter table cards add column needs_confirmation integer not null default 0;
 `
 
-/** v16 → v17: blocked не занимает место в очереди. */
+/** v16 → v17: blocked не занимает место в очереди, остальные перенумерованы. */
 const MIGRATE_V16_TO_V17 = `
 update cards set position = null where status = 'blocked';
+with ranked as (
+  select id, row_number() over (
+    partition by coalesce(nullif(trim(skill), ''), 'executors')
+    order by position, case phase when 'request' then 0 else 1 end, created_at, id
+  ) as rn
+  from cards
+  where position is not null
+    and status in ('new', 'shaping', 'waiting', 'ready', 'booked', 'in_progress', 'review', 'approval', 'acceptance')
+)
+update cards set position = (select rn from ranked where ranked.id = cards.id)
+where id in (select id from ranked);
 `
 
 /** Наполняет реестр служебными тегами и тегами существующих карточек. */
