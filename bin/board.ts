@@ -89,9 +89,9 @@ const COMMAND_HELP: Record<string, string> = {
   'group rename':
     'board group rename <OLD> <NEW> [--merge] [--name <название>] [--dry-run] [--as <id>]',
   'review submit':
-    'board review submit <ID> --plan done|failed [--acceptance done|failed] --verdict done|reopen --reviewer <id> --note "..."',
+    'board review submit <ID> --plan done|failed [--acceptance done|failed] --verdict done|reopen --reviewer <id> --as <id> --note "..."',
   'review package':
-    'board review package [--since <ref>] [--verdict done|reopen --reviewer <id> --note "..." --findings findings.json]',
+    'board review package [--since <ref>] [--verdict done|reopen --reviewer <id> --as <id> --note "..." --findings findings.json]',
   'review waive': 'board review waive <ID> --as <id> --on-instruction "..." --reason "..."',
   'idea add': 'board idea add "текст" [--title "..."] [--as <id>]',
   'idea list': 'board idea list [--json]',

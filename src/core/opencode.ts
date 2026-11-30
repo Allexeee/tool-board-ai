@@ -240,7 +240,7 @@ description: Доска: забег — «Ран», состав, порядок
 
 Бюджет прохода: critical и регрессии этого diff — всегда и сразу; important — сразу после прохода, без ожидания следующего рана; other — один сборник \`review notes: <пакет>\` в deferred. Больше 7 находок на проход не перечисляй. Повторный проход — только дельта: исправлены ли находки и нет ли регрессий, новых он не ищет и полный прогон тестов не перезапускает.
 
-Ревьюер только читает: карточек не создаёт. Итоги прохода — \`board run note <RUN> --text "..." --as <ревьюер>\` (или \`board review submit <ID> --plan done --verdict done --reviewer <ревьюер> --note "ИТОГИ: ..."\` для одиночной карточки), в карточке — вердикт и ссылка \`board card ref add <ID> --kind review --value <RUN> --title "итоги прохода"\`. Оформляет находки агент: critical и important — через \`review finding\` и сразу чинит; critical блокирует release; other — в сборник.
+Ревьюер только читает: карточек не создаёт. Итоги прохода — \`board run note <RUN> --text "..." --as <ревьюер>\` (или \`board review submit <ID> --plan done --verdict done --reviewer <ревьюер> --as <ревьюер> --note "ИТОГИ: ..."\` для одиночной карточки), в карточке — вердикт и ссылка \`board card ref add <ID> --kind review --value <RUN> --title "итоги прохода"\`. Оформляет находки агент: critical и important — через \`review finding\` и сразу чинит; critical блокирует release; other — в сборник.
 `
 
 export const SKILL_NOW_SOURCE = `---
@@ -1284,8 +1284,8 @@ subagent: false
 3. Итоги прохода — один блок: покрытые карточки, вердикты, находки с severity
    и рангом important (не больше 7 находок).
    - для забега: \`board run note <RUN> --text "..." --as <ревьюер>\`;
-   - для одиночной карточки: \`board review submit <ID> --plan done --acceptance done|failed --verdict done --reviewer <ревьюер> --note "ИТОГИ: ..."\`.
-4. Вердикт по каждой: \`board review submit <ID> --plan done|failed --acceptance done|failed --verdict done|reopen --reviewer <ревьюер> --note "итоги: <RUN или ID>"\`.
+   - для одиночной карточки: \`board review submit <ID> --plan done --acceptance done|failed --verdict done --reviewer <ревьюер> --as <ревьюер> --note "ИТОГИ: ..."\`.
+4. Вердикт по каждой: \`board review submit <ID> --plan done|failed --acceptance done|failed --verdict done|reopen --reviewer <ревьюер> --as <ревьюер> --note "итоги: <RUN или ID>"\`.
    Critical или регрессия этого diff — \`reopen\`; \`plan failed\` или \`acceptance failed\` требуют \`reopen\` (или решения владельца).
 5. В карточке — ссылка: \`board card ref add <ID> --kind review --value <RUN> --title "итоги прохода"\`.
 6. Бюджет прохода: critical и регрессии — всегда и сразу, блокируют release;
@@ -1294,7 +1294,7 @@ subagent: false
    тестов не перезапускает.
 7. Если карточек нет — сообщи, что ревьюить нечего.
 8. В чат — итоги одной строкой: «Ревьюер закончил работу. Ревью обнаружило n критичных находок и n важных.» Дальше — что устраняешь сразу. Находки в чате не перечисляй: они в \`run note\` и карточке.
-9. Перед релизом пакет done-карточек собирает \`board review package\`; проход записывается \`--verdict done|reopen --reviewer <ревьюер>\`. Находки — \`--findings findings.json\`; у каждой обязательный \`cardId\` из состава пакета.
+9. Перед релизом пакет done-карточек собирает \`board review package\`; проход записывается \`--verdict done|reopen --reviewer <ревьюер> --as <ревьюер>\`. Находки — \`--findings findings.json\`; у каждой обязательный \`cardId\` из состава пакета.
 `
 
 export const SPEC_REVIEW_COMMAND_SOURCE = `---
@@ -1377,11 +1377,11 @@ ${permissions}
 
 Проверяй acceptance, plan и код. Итоги прохода пиши одним блоком:
 - для забега — \`board run note <RUN> --text "..." --as <твой id>\`;
-- для одиночной карточки — \`board review submit <ID> --plan done --acceptance done|failed --verdict done --reviewer <твой id> --note "ИТОГИ: ..."\`.
+- для одиночной карточки — \`board review submit <ID> --plan done --acceptance done|failed --verdict done --reviewer <твой id> --as <твой id> --note "ИТОГИ: ..."\`.
 В блоке: покрытые карточки, вердикты, находки с severity и рангом important.
 Больше 7 находок на проход не перечисляй — выбирай важнейшие.
 
-Вердикт по карточке: \`board review submit <ID> --plan done|failed --acceptance done|failed --verdict done|reopen --reviewer <твой id> --note "итоги: <RUN или ID>"\`. Critical или регрессия из этого diff — \`reopen\`; acceptance failed при verdict done отклоняется.
+Вердикт по карточке: \`board review submit <ID> --plan done|failed --acceptance done|failed --verdict done|reopen --reviewer <твой id> --as <твой id> --note "итоги: <RUN или ID>"\`. Critical или регрессия из этого diff — \`reopen\`; acceptance failed при verdict done отклоняется.
 В карточке оставь ссылку: \`board card ref add <ID> --kind review --value <RUN> --title "итоги прохода"\`.
 `
 }

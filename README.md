@@ -199,7 +199,7 @@ board run note RUN-1 --text "итоги прохода" --as reviewer
 
 ```bash
 board run note RUN-1 --text "ИТОГИ: покрытые карточки, вердикты, находки" --as reviewer
-board review submit UI-1 --plan done --verdict done --note "итоги: RUN-1" --reviewer reviewer
+board review submit UI-1 --plan done --verdict done --note "итоги: RUN-1" --reviewer reviewer --as reviewer
 board card ref add UI-1 --kind review --value RUN-1 --title "итоги прохода"
 ```
 
@@ -210,7 +210,7 @@ board card ref add UI-1 --kind review --value RUN-1 --title "итоги прох
 ```bash
 board review package                       # состав: ID, заголовок, merge-коммит
 board review package --since <ref>         # другая база вместо main
-board review package --verdict done --reviewer reviewer --note "ИТОГИ: ..."
+board review package --verdict done --reviewer reviewer --as reviewer --note "ИТОГИ: ..."
 ```
 
 Проход пишется одной записью `review.package`: карточки, коммиты, вердикт, находки. Пакет собирает карточки, чьи коммиты ещё не покрыты проходом с `done`; `release` требует, чтобы все коммиты релиза были покрыты. Отказ владельца — `release --no-review --reason "..."` с событием `release.review_waived`.

@@ -103,6 +103,7 @@ test('spec → plan → run review → findings → fix run', (t) => {
       '--plan', 'done',
       '--verdict', 'done',
       '--reviewer', 'review',
+      '--as', 'review',
     ])
     assert.equal(submitted.card.status, 'done')
   }
