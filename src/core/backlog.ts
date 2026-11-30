@@ -98,7 +98,7 @@ function noteFor(db: DatabaseSync, card: Card): string {
     const deps = listDeps(db, card.id)
     return deps.length > 0 ? `ждёт: ${deps.join(', ')}` : ''
   }
-  if (card.status === 'blocked' || card.status === 'deferred') {
+  if (card.status === 'blocked' || card.status === 'deferred' || card.status === 'frozen') {
     return cell(card.note ?? '')
   }
   return ''
