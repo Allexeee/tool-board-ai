@@ -64,6 +64,60 @@ test('addTerm добавляет строку, дубликат предупре
   assert.ok(listOwnerCommands(board.root).some((item) => item.command === 'Ран'))
 })
 
+test('миграция сохраняет проектные термины и посторонний текст', (t) => {
+  const board = makeBoard()
+  t.after(board.close)
+  const path = join(board.root, 'docs', 'board', 'terminology.md')
+  writeFileSync(
+    path,
+    [
+      '# Терминология проекта',
+      '',
+      '## Термины',
+      '',
+      '| Термин | Значение | Пример | Автор | Дата |',
+      '|---|---|---|---|---|',
+      '| Критерий приёмки | Проверяемое утверждение, по которому принимается результат. | «Вход работает» | owner | 2026-01-01 |',
+      '| Клиент | Тот, кто пользуется продуктом. | «Клиент А» | owner | 2026-01-02 |',
+      '',
+      '## Соглашения',
+      '',
+      'Наши правила.',
+      '',
+      '## Команды владельца',
+      '',
+      '| Команда | Что делает агент |',
+      '|---|---|',
+      '| Старое | Удалить. |',
+      '',
+    ].join('\n'),
+  )
+
+  ensureTerminology(board.root)
+  const text = readFileSync(path, 'utf8')
+  assert.match(text, /# Терминология проекта/)
+  assert.match(text, /Клиент/)
+  assert.match(text, /## Соглашения/)
+  assert.match(text, /Наши правила/)
+  assert.doesNotMatch(text, /Критерий приёмки/)
+  assert.doesNotMatch(text, /## Команды владельца/)
+
+  ensureTerminology(board.root)
+  assert.equal(readFileSync(path, 'utf8'), text)
+})
+
+test('showTerm находит термин доски, addTerm не трогает досковый файл', (t) => {
+  const board = makeBoard()
+  t.after(board.close)
+  const boardPath = join(board.root, 'docs', 'board', 'board-terminology.md')
+  const before = readFileSync(boardPath, 'utf8')
+
+  assert.equal(showTerm(board.root, 'Очередь')?.definition.includes('порядок'), true)
+  addTerm(board.root, { term: 'Клиент', definition: 'Пользователь', author: 'owner' })
+
+  assert.equal(readFileSync(boardPath, 'utf8'), before)
+})
+
 test('addTerm сохраняет чужие строки файла', (t) => {
   const board = makeBoard()
   t.after(board.close)

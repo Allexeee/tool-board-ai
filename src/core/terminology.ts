@@ -131,8 +131,6 @@ const OWNER_COMMANDS: Array<{ command: string; action: string }> = [
   { command: 'Выпустить', action: 'Мержит dev в main и ставит тег версии.' },
 ]
 
-const BOARD_TERM_NAMES = new Set(BOARD_TERMS.map((item) => item.term))
-
 function boardInitial(): string {
   const termRows = BOARD_TERMS.map(
     (item) => `| ${escapeCell(item.term)} | ${escapeCell(item.definition)} | ${escapeCell(item.example)} |`,
@@ -186,26 +184,38 @@ export function ensureTerminology(root: string): void {
   writeFileSync(boardDocPath(root), boardInitial(), 'utf8')
 }
 
-/** Убирает из проектного файла известные термины доски и старый раздел команд. */
+/** Убирает из проектного файла только досковые строки и старый раздел команд. */
 function migrateProjectTerminology(root: string): void {
   const path = docPath(root)
   const text = readFileSync(path, 'utf8')
-  const rows = tableRows(text, TERMS_SECTION)
-  const hasBoardTerms = rows.some((cells) => BOARD_TERM_NAMES.has(cells[0] ?? ''))
-  const hasCommands = text.includes(COMMANDS_SECTION)
-  if (!hasBoardTerms && !hasCommands) return
-  const projectRows = rows.filter((cells) => !BOARD_TERM_NAMES.has(cells[0] ?? ''))
-  const lines = [
-    '# Терминология',
-    '',
-    TERMS_SECTION,
-    '',
-    TERMS_HEADER,
-    TERMS_SEPARATOR,
-    ...projectRows.map((cells) => `| ${cells.map(escapeCell).join(' | ')} |`),
-    '',
-  ]
-  writeFileSync(path, lines.join('\n'), 'utf8')
+  const definitions = new Map(BOARD_TERMS.map((item) => [item.term, item.definition]))
+  const eol = text.includes('\r\n') ? '\r\n' : '\n'
+  const lines = text.split(/\r?\n/)
+  const kept: string[] = []
+  let section = ''
+  let skipping = false
+  for (const line of lines) {
+    const trimmed = line.trim()
+    if (/^##\s/.test(trimmed)) {
+      section = trimmed
+      if (trimmed === COMMANDS_SECTION) {
+        skipping = true
+        continue
+      }
+      skipping = false
+      kept.push(line)
+      continue
+    }
+    if (skipping) continue
+    if (section === TERMS_SECTION && trimmed.startsWith('|')) {
+      const cells = trimmed.split('|').slice(1, -1).map((cell) => cell.trim())
+      const [term, definition] = cells
+      if (term && definitions.get(term) === definition) continue
+    }
+    kept.push(line)
+  }
+  const next = kept.join(eol).replace(/\n{3,}/g, '\n\n').replace(/\s+$/, '') + '\n'
+  if (next !== text) writeFileSync(path, next, 'utf8')
 }
 
 function readText(root: string): string {
@@ -314,8 +324,8 @@ export function addTerm(
   if (!definition) throw new UserError(3, 'нужно значение термина')
   if (!author) throw new UserError(3, 'нужен автор термина')
 
-  ensureTerminology(root)
   return withFileLock(lockPath(root), () => {
+    ensureTerminology(root)
     const text = readText(root)
     const duplicate = tableRows(text, TERMS_SECTION).some((cells) => cells[0] === term)
     const cells = [term, definition, input.example?.trim() ?? '', author, nowIso().slice(0, 10)]
@@ -336,6 +346,7 @@ export function listTerms(root: string): Term[] {
 }
 
 export function showTerm(root: string, term: string): Term | null {
+  ensureTerminology(root)
   const project = listTerms(root).find((item) => item.term === term)
   if (project) return project
   const board = tableRows(readBoardText(root), TERMS_SECTION).find(
