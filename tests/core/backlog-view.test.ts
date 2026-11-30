@@ -17,8 +17,8 @@ test('buildBacklog: группы по навыку и человеческие �
     data.skills.map((section) => section.label),
     ['владельца', 'dev'],
   )
-  assert.equal(data.skills[1].rows[0].status, 'в очереди')
-  assert.equal(data.skills[0].rows[0].status, 'разбор')
+  assert.equal(data.skills[1].rows[0].status, 'В очереди')
+  assert.equal(data.skills[0].rows[0].status, 'Разбор')
 })
 
 test('renderBacklogPage: цвета статусов и легенда в конце', (t) => {
@@ -33,9 +33,9 @@ test('renderBacklogPage: цвета статусов и легенда в кон
   assert.match(html, /<h2>Цвета<\/h2>/)
   assert.match(html, /class="swatch"/)
   assert.match(html, /\.legend ul \{[^}]*flex-direction: column/)
-  assert.match(html, /в очереди/)
-  assert.match(html, /ждёт финального ревью/)
-  assert.match(html, /требует приёмки владельцем/)
+  assert.match(html, /В очереди/)
+  assert.match(html, /Ждёт финального ревью/)
+  assert.match(html, /ТРЕБУЕТ ПРИЕМКИ/)
   assert.match(html, /class="status-ready"/)
   assert.match(html, /class="status-review"/)
   assert.match(html, /class="status-acceptance"/)
@@ -145,7 +145,7 @@ test('renderBacklogPage: автообновление, кнопка и круп�
   assert.match(html, /<html lang="ru">/)
   assert.match(html, /--bg: #0f0f10/)
   assert.match(html, /font: 16px\/1\.6/)
-  assert.match(html, /в очереди/)
+  assert.match(html, /В очереди/)
   assert.match(html, /location\.reload\(\)/)
   assert.match(html, /sessionStorage/)
   assert.match(html, /setInterval\(/)

@@ -358,19 +358,19 @@ const VIEW_TITLES: Record<NowViewKind, string> = {
 }
 
 const STATUS_WORDS: Record<CardStatus, string> = {
-  new: 'новая',
-  shaping: 'разбор',
-  approval: 'ждёт подтверждения владельца',
-  waiting: 'ждёт',
-  ready: 'в очереди',
-  booked: 'забронирована',
-  in_progress: 'в работе',
-  blocked: 'заблокирована',
-  deferred: 'отложена',
-  review: 'ждёт финального ревью',
-  acceptance: 'ожидает приёмки',
-  done: 'сделано',
-  cancelled: 'отменена',
+  new: 'Новая',
+  shaping: 'Разбор',
+  approval: 'ТРЕБУЕТ ПОДТВЕРЖДЕНИЯ',
+  waiting: 'Ждёт',
+  ready: 'В очереди',
+  booked: 'Забронирована',
+  in_progress: 'В работе',
+  blocked: 'Заблокирована',
+  deferred: 'Отложена',
+  review: 'Ждёт финального ревью',
+  acceptance: 'ТРЕБУЕТ ПРИЕМКИ',
+  done: 'Сделано',
+  cancelled: 'Отменена',
 }
 
 /** Цвет статуса: спокойные — серые, живые — цветные, проблема — жёлтая. */

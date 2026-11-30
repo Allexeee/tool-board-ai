@@ -384,7 +384,7 @@ test('now показывает «ждёт финального ревью» у �
   })
 
   const view = nowData(db, { view: 1, executorId: 'developer' })
-  assert.match(stripAnsi(renderNow(view)), /ждёт финального ревью/)
+  assert.match(stripAnsi(renderNow(view)), /Ждёт финального ревью/)
 })
 
 test('now 3: owner после --bottom идёт последним в своей очереди', (t) => {
@@ -438,7 +438,7 @@ test('now 1: карточка на приёмке видна агенту-дер
 
   const view = nowData(db, { view: 1, executorId: 'developer' })
   assert.ok((view.cards ?? []).some((item) => item.id === card.id))
-  assert.match(stripAnsi(renderNow(view)), /ожидает приёмки/)
+  assert.match(stripAnsi(renderNow(view)), /ТРЕБУЕТ ПРИЕМКИ/)
 })
 
 test('now 1: ревью и приёмка идут после очереди', (t) => {

@@ -39,7 +39,7 @@ test('board backlog собирает md по пути из настроек', (t
 
   const md = readFileSync(path, 'utf8')
   assert.match(md, /Страница/)
-  assert.match(md, /новый запрос/)
+  assert.match(md, /Новый запрос/)
   assert.match(md, /Не редактируйте вручную/)
 })
 
