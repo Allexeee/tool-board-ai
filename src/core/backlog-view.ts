@@ -74,6 +74,15 @@ td { padding: 12px 16px; border-bottom: 1px solid var(--line); vertical-align: t
 tr:last-child td { border-bottom: none; }
 td.id { font-family: "IBM Plex Mono", "SF Mono", Consolas, monospace; font-size: 20px; color: var(--text); white-space: nowrap; }
 td.status { white-space: nowrap; }
+tr.status-approval td.status,
+tr.status-acceptance td.status {
+  font-size: 17px;
+  font-weight: 700;
+}
+tr.status-approval td:not(.status),
+tr.status-acceptance td:not(.status) {
+  opacity: 0.75;
+}
 td.note { color: var(--muted); }
 td.reason { color: var(--muted); width: 28ch; }
 td.reason .clamp2 { max-width: 28ch; }
