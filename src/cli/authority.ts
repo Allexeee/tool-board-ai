@@ -4,7 +4,10 @@ import { UserError } from './errors.ts'
 
 /** Актор обязателен: команды, которые пишут журнал, не подставляют владельца. */
 export function actorFlag(args: ParsedArgs, usage?: string): string {
-  const actor = stringFlag(args, 'as')?.trim() || process.env.BOARD_ACTOR?.trim()
+  const configured = process.env.BOARD_ACTOR?.trim()
+  // Владельца нельзя назначить окружением: только явный --as owner.
+  const fallback = configured && configured !== 'owner' ? configured : undefined
+  const actor = stringFlag(args, 'as')?.trim() || fallback
   if (!actor) {
     throw new UserError(
       3,

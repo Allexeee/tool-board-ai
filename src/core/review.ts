@@ -164,6 +164,8 @@ export function collectPackage(
 
 export interface SubmitPackageInput {
   actor: string
+  /** Кто выполнял ревью; по умолчанию — актор. */
+  reviewer?: string
   basis?: Basis | null
   verdict: 'done' | 'reopen'
   note?: string | null
@@ -189,7 +191,11 @@ export function submitPackage(db: DatabaseSync, input: SubmitPackageInput): Revi
       )
     }
   }
-  const basis = input.actor === OWNER ? ownerBasis(input.actor, input.basis, 'пакет ревью') : null
+  const basis =
+    (input.reviewer?.trim() || input.actor) === OWNER
+      ? ownerBasis(input.actor, input.basis, 'пакет ревью')
+      : null
+  const reviewer = input.reviewer?.trim() || input.actor
 
   return tx(db, () => {
     const at = nowIso()
@@ -200,14 +206,14 @@ export function submitPackage(db: DatabaseSync, input: SubmitPackageInput): Revi
     for (const item of input.findings ?? []) {
       const finding = addFinding(db, {
         cardId: item.cardId!,
-        reviewer: input.actor,
+        reviewer,
         severity: item.severity,
         text: item.text,
         skill: item.skill,
         scope: item.scope,
       })
       if (finding.severity === 'critical') {
-        addDep(db, item.cardId!, finding.id, input.actor, 'критическая находка пакетного ревью')
+        addDep(db, item.cardId!, finding.id, reviewer, 'критическая находка пакетного ревью')
       }
       findings.push({ ...item, findingId: finding.id })
     }
@@ -219,7 +225,7 @@ export function submitPackage(db: DatabaseSync, input: SubmitPackageInput): Revi
       )
       .run(
         at,
-        input.actor,
+        reviewer,
         input.since ?? null,
         input.verdict,
         input.note ?? null,
@@ -235,6 +241,7 @@ export function submitPackage(db: DatabaseSync, input: SubmitPackageInput): Revi
       note: input.note ?? undefined,
       basis,
       after: {
+        reviewer,
         verdict: input.verdict,
         cards: input.cards.map((card) => card.id),
         commits,
@@ -248,7 +255,7 @@ export function submitPackage(db: DatabaseSync, input: SubmitPackageInput): Revi
     return {
       id,
       at,
-      actor: input.actor,
+      actor: reviewer,
       since: input.since ?? null,
       verdict: input.verdict,
       note: input.note ?? null,

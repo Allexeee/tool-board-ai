@@ -137,7 +137,7 @@ board card add --group UI --title "Форма входа" --skill dev --as devel
 - Разбирающий заполняет **spec** (`body`): проблему/why, результат, non-goals, ограничения, риски и **критерии приёмки** (`acceptance`). План (`steps`) здесь не пишется.
 - **Spec review** (если включён): `/spec-review` или `card spec-review UI-1 --as developer --mode self|subagent --verdict done`.
 - **Scope** задаётся здесь же: `card edit UI-1 --scope 'src/**' --scope 'tests/**'`.
-- **На подтверждение**: `card submit UI-1 --as developer`. Владелец подтверждает **spec**: `card approve UI-1`; агент — по поручению: `card approve UI-1 --as developer --on-instruction "владелец сказал: утверждай"` или `card reject UI-1 --reason "..."`.
+- **На подтверждение**: `card submit UI-1 --as developer`. Владелец подтверждает **spec**: `card approve UI-1 --as owner`; агент — по поручению: `card approve UI-1 --as developer --on-instruction "владелец сказал: утверждай"` или `card reject UI-1 --reason "..."`.
 - После approve менять spec/acceptance/scope нельзя; изменение — `card amend UI-1 --as developer --reason "..."`, затем повторный review и approve.
 - `card reopen` — команда владельца; агент может вернуть в работу `review` или `acceptance` с причиной, если владелец просит правки; `done` — только владелец или агент по его поручению.
 
@@ -158,7 +158,9 @@ board card accept UI-1 --as developer --on-instruction "владелец ска�
 board release --as developer --on-instruction "владелец сказал: выпускай"
 ```
 
-В плагине то же основание передаётся полем `instruction`. В журнале и `card show --events` видно: «по поручению владельца: …», «постоянное правило: …», «своё решение» или «владелец». Неявного владельца по умолчанию нет: без `--as` (или настроенного `BOARD_ACTOR`) команда, которая пишет журнал, завершается ошибкой.
+В плагине то же основание передаётся полем `instruction`. В журнале и `card show --events` видно: «по поручению владельца: …», «постоянное правило: …», «своё решение» или «владелец». Неявного владельца по умолчанию нет: без `--as` (или настроенного `BOARD_ACTOR`) команда, которая пишет журнал, завершается ошибкой. `BOARD_ACTOR` не подставляет `owner`: владельца нужно назвать явно.
+
+Постоянные правила, которые уже объявлены настройками: запрос в забеге, `submit --no-decisions`, профиль ревью (`review.profile`) и исполнитель по умолчанию при setup. Новых правил в этой модели нет.
 
 Запись основания — декларация агента, а не криптографическое доказательство. Её ценность в том, что действие нельзя сделать молча и владелец видит его в журнале.
 
@@ -240,7 +242,7 @@ HTML-бэклог оформлен как панель OpenCode: `board backlog 
 board acceptance rule add visual --include-tag ui --include-path "src/components/**" --exclude-tag no-acceptance
 board acceptance rule list
 board acceptance check CORE-1
-board card accept CORE-1 [--note "..."]
+board card accept CORE-1 --as owner [--note "..."]
 board card accept CORE-1 --reject --reason "кнопка не та" --as owner
 ```
 

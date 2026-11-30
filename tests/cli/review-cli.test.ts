@@ -127,6 +127,7 @@ test('второй review reopen через CLI требует владельц�
     '--verdict', 'reopen',
     '--note', 'решение',
     '--reviewer', 'owner',
+    '--as', 'owner',
   ])
   assert.equal(owner.code, 0, owner.err)
 })

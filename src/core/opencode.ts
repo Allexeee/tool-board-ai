@@ -671,6 +671,7 @@ function reviewArgs(input) {
     flag(args, 'note', input.note)
     flag(args, 'reviewer', input.reviewer)
     flag(args, 'findings', input.findings)
+    flag(args, 'as', input.as)
     flag(args, 'on-instruction', input.instruction)
   } else if (a === 'finding') {
     if (input.id) args.push(input.id)
@@ -1164,6 +1165,12 @@ export default Plugin.define({
                 isError: true,
               }
             }
+          }
+          if (
+            ['submit', 'finding', 'package'].includes(input.action) &&
+            !input.as
+          ) {
+            return { content: 'нужен as: <исполнитель>', isError: true }
           }
           if (
             (input.action === 'submit' || input.action === 'package') &&

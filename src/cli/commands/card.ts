@@ -134,72 +134,72 @@ export default async function command(args: ParsedArgs) {
       throw new UserError(3, 'срочность — целое число от 1 до 5')
     }
 
-    const card = createCard(db, {
-      group,
-      title,
-      body: stringFlag(args, 'spec') ?? stringFlag(args, 'body'),
-      acceptance: stringsFlag(args, 'acceptance'),
-      tags: assertKnownTags(db, stringsFlag(args, 'tag')),
-      skill,
-      author: actorFlag(args, 'board card add <P> <title> --skill dev --as <исполнитель>'),
-      needsMerge: settings.git ? undefined : false,
-    })
-    const patch: CardPatch = {}
-    if (importance !== undefined) patch.importance = importance
-    if (urgency !== undefined) patch.urgency = urgency
-    const scope = stringsFlag(args, 'scope')
-    if (scope.length > 0) patch.scope = scope
-    const reviewFlag = switchFlag(args, 'review', 'no-review')
-    const needsMergeFlag = switchFlag(args, 'needs-merge', 'no-needs-merge')
-    const acceptanceFlag = switchFlag(args, 'owner-acceptance', 'no-owner-acceptance')
-    if (acceptanceFlag !== undefined) {
-      patch.ownerAcceptance = acceptanceFlag
-      patch.ownerAcceptanceManual = true
-    }
-    const effectiveNeedsMerge = needsMergeFlag ?? (skill !== 'owner' && settings.git)
-    const profile = resolveReviewProfile(settings, reviewContext)
-    const reviewDefault =
-      profile.profile.card === 'always'
-        ? true
-        : profile.profile.card === 'never'
-          ? false
-          : effectiveNeedsMerge
-    let waiverReason: string | null = null
-    let waiverBasis: Basis | undefined
-    if (reviewFlag === undefined) {
-      if (reviewDefault) patch.reviewRequired = true
-      else if (profile.profile.card === 'never' && effectiveNeedsMerge) {
-        waiverReason = `профиль ${profile.name}`
-        waiverBasis = { kind: 'standing-rule', text: waiverReason }
+    const actor = actorFlag(args, 'board card add <P> <title> --skill dev --as <исполнитель>')
+    const created = tx(db, () => {
+      const card = createCard(db, {
+        group,
+        title,
+        body: stringFlag(args, 'spec') ?? stringFlag(args, 'body'),
+        acceptance: stringsFlag(args, 'acceptance'),
+        tags: assertKnownTags(db, stringsFlag(args, 'tag')),
+        skill,
+        author: actor,
+        needsMerge: settings.git ? undefined : false,
+      })
+      const patch: CardPatch = {}
+      if (importance !== undefined) patch.importance = importance
+      if (urgency !== undefined) patch.urgency = urgency
+      const scope = stringsFlag(args, 'scope')
+      if (scope.length > 0) patch.scope = scope
+      const reviewFlag = switchFlag(args, 'review', 'no-review')
+      const needsMergeFlag = switchFlag(args, 'needs-merge', 'no-needs-merge')
+      const acceptanceFlag = switchFlag(args, 'owner-acceptance', 'no-owner-acceptance')
+      if (acceptanceFlag !== undefined) {
+        patch.ownerAcceptance = acceptanceFlag
+        patch.ownerAcceptanceManual = true
       }
-    } else if (reviewFlag === false && effectiveNeedsMerge) {
-      waiverReason = requireNoReview(args)
-      waiverBasis = instructionFlag(args)
-      patch.reviewRequired = false
-    } else {
-      patch.reviewRequired = reviewFlag
-    }
-    if (needsMergeFlag !== undefined) patch.needsMerge = needsMergeFlag
-    const note = stringFlag(args, 'note')
-    if (note !== undefined) patch.note = note
-    if (Object.keys(patch).length > 0) {
-      editCard(db, {
-        id: card.id,
-        actor: actorFlag(args, 'board card add <P> <title> --skill dev --as <исполнитель>'),
-        patch,
-      })
-    }
-    if (waiverReason) {
-      waiveReview(db, {
-        cardId: card.id,
-        actor: actorFlag(args, 'board card add <P> <title> --skill dev --as <исполнитель>'),
-        reason: waiverReason,
-        basis: waiverBasis,
-      })
-    }
-    insertIntoQueue(db, card.id, { bubble: true })
-    let created = getCard(db, card.id)!
-    if (acceptanceFlag === undefined) created = autoAcceptance(created)
+      const effectiveNeedsMerge = needsMergeFlag ?? (skill !== 'owner' && settings.git)
+      const profile = resolveReviewProfile(settings, reviewContext)
+      const reviewDefault =
+        profile.profile.card === 'always'
+          ? true
+          : profile.profile.card === 'never'
+            ? false
+            : effectiveNeedsMerge
+      let waiverReason: string | null = null
+      let waiverBasis: Basis | undefined
+      if (reviewFlag === undefined) {
+        if (reviewDefault) patch.reviewRequired = true
+        else if (profile.profile.card === 'never' && effectiveNeedsMerge) {
+          waiverReason = `профиль ${profile.name}`
+          waiverBasis = { kind: 'standing-rule', text: waiverReason }
+        }
+      } else if (reviewFlag === false && effectiveNeedsMerge) {
+        waiverReason = requireNoReview(args)
+        waiverBasis = instructionFlag(args)
+        patch.reviewRequired = false
+      } else {
+        patch.reviewRequired = reviewFlag
+      }
+      if (needsMergeFlag !== undefined) patch.needsMerge = needsMergeFlag
+      const note = stringFlag(args, 'note')
+      if (note !== undefined) patch.note = note
+      if (Object.keys(patch).length > 0) {
+        editCard(db, { id: card.id, actor, patch })
+      }
+      if (waiverReason) {
+        waiveReview(db, {
+          cardId: card.id,
+          actor,
+          reason: waiverReason,
+          basis: waiverBasis,
+        })
+      }
+      insertIntoQueue(db, card.id, { bubble: true })
+      let applied = getCard(db, card.id)!
+      if (acceptanceFlag === undefined) applied = autoAcceptance(applied)
+      return applied
+    })
     ok(created, `${created.id} создана: ${created.title}`)
     return 0
   }
@@ -384,19 +384,21 @@ export default async function command(args: ParsedArgs) {
       throw new UserError(3, 'нечего менять: укажите хотя бы одно поле карточки')
     }
 
-    const card = editCard(db, { id, actor, patch })
-    if (patch.skill !== undefined && patch.skill.trim() !== existing.skill) {
-      reorderQueue(db)
-    }
-    if (waiverReason) {
-      waiveReview(db, {
-        cardId: card.id,
-        actor,
-        reason: waiverReason,
-        basis: waiverBasis,
-      })
-    }
-    const updated = acceptanceFlag === undefined ? autoAcceptance(card) : card
+    const updated = tx(db, () => {
+      const card = editCard(db, { id, actor, patch })
+      if (patch.skill !== undefined && patch.skill.trim() !== existing.skill) {
+        reorderQueue(db)
+      }
+      if (waiverReason) {
+        waiveReview(db, {
+          cardId: card.id,
+          actor,
+          reason: waiverReason,
+          basis: waiverBasis,
+        })
+      }
+      return acceptanceFlag === undefined ? autoAcceptance(card) : card
+    })
     ok(updated, `${updated.id} изменена: ${updated.title}`)
     return 0
   }
@@ -1115,8 +1117,8 @@ function isOwnerEvent(event: EventRecord): boolean {
 /** Основание в журнале: явное, владелец, «своё решение» или старый след без записи. */
 function basisLabel(event: EventRecord): string {
   if (event.basis !== null) return formatBasis(event.basis)
-  if (event.actor === 'owner') return 'владелец'
   if (isOwnerEvent(event)) return 'основание не записано'
+  if (event.actor === 'owner') return 'владелец'
   return 'своё решение'
 }
 
