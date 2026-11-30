@@ -588,6 +588,13 @@ test('пакетное ревью создаёт находку, сливает 
   assert.equal(pkg.findings[0].findingId, runFinding.id)
   assert.equal(getCard(db, runFinding.id)!.severity, 'critical')
   assert.deepEqual(listDeps(db, card.id), [runFinding.id])
+  const event = listEvents(db).find((item) => item.type === 'review.package')!
+  const after = JSON.parse(event.after!) as {
+    findings: Array<{ cardId: string; findingId: string; severity: string }>
+  }
+  assert.deepEqual(after.findings, [
+    { cardId: card.id, findingId: runFinding.id, severity: 'critical' },
+  ])
   assert.throws(() => release(db, root, 'owner'), /находк/)
 })
 
