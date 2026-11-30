@@ -17,10 +17,12 @@ import {
   ensureWorktree,
   isAncestor,
   mergeCommitFor,
+  mergeDevForResume,
   mergeToDev,
   outOfScope,
   refreshMergeState,
   resolveBranches,
+  revertCommit as revertSimple,
   revertMerge,
   runGit,
   startCardBranch,
@@ -51,6 +53,17 @@ const BLOCKABLE_TASK: readonly CardStatus[] = ['booked', 'in_progress']
 
 /** Переоткрытие возвращает карточку в работу из ревью или done. */
 const REOPENABLE: readonly CardStatus[] = ['review', 'acceptance', 'done']
+
+/** Статусы задачи, которые можно заморозить: код либо не начат, либо уже влит. */
+const FREEZABLE: readonly CardStatus[] = [
+  'booked',
+  'blocked',
+  'ready',
+  'waiting',
+  'review',
+  'acceptance',
+  'done',
+]
 
 /** Агент может переоткрыть ошибочно закрытую done-карточку только в этом окне. */
 const DONE_REOPEN_WINDOW_MS = 12 * 60 * 60 * 1000
@@ -687,9 +700,10 @@ export function cancelCard(
     }
 
     // Revert до записи статуса: конфликт откатывает транзакцию, карточка не меняется.
-    let revertedAt: string | null = null
-    let revertCommit: string | null = null
-    if (input.root && card.mergeCommit && card.inDev) {
+    // Frozen уже откатан при заморозке — второй revert не делаем.
+    let revertedAt: string | null = card.revertedAt
+    let revertCommit: string | null = card.revertCommit
+    if (card.status !== 'frozen' && input.root && card.mergeCommit && card.inDev) {
       revertCommit = revertMerge(input.root, card.mergeCommit)
       revertedAt = nowIso()
     }
@@ -851,7 +865,7 @@ export function reopenCard(
     if (revertCommit && input.root) {
       try {
         // Компенсация: возвращаем старый merge в dev, чтобы карточка осталась done.
-        revertMerge(input.root, revertCommit)
+        revertSimple(input.root, revertCommit)
       } catch {
         throw new UserError(
           3,
@@ -871,6 +885,176 @@ function assertDoneWindow(card: Card): void {
   }
   if (Date.now() - doneAt > DONE_REOPEN_WINDOW_MS) {
     throw new UserError(3, `окно 12 часов для ${card.id} истекло: переоткрывает владелец`)
+  }
+}
+
+/**
+ * Заморозка: карточка уходит из очереди и релиза, а её merge, если он уже в dev,
+ * откатывается revert-коммитом. Ветка остаётся, чтобы разморозка продолжила её.
+ */
+export function freezeCard(
+  db: DatabaseSync,
+  input: { id: string; actor: string; reason: string; basis?: Basis | null; root?: string },
+): Card {
+  const card = requireCard(db, input.id)
+  const actor = requireActor(input.actor)
+  const reason = requireReason(input.reason)
+  const basis = ownerBasis(actor, input.basis, 'заморозка карточки')
+
+  if (card.status === 'frozen') {
+    throw new UserError(3, `карточка ${card.id} уже заморожена`)
+  }
+  if (!FREEZABLE.includes(card.status)) {
+    throw new UserError(
+      3,
+      `карточку ${card.id} в статусе ${card.status} нельзя заморозить: сначала finish или block`,
+    )
+  }
+
+  let refreshed = card
+  if (card.mergeCommit !== null) {
+    if (!input.root) {
+      throw new UserError(3, `для заморозки ${card.id} нужен git-репозиторий`)
+    }
+    refreshed = refreshMergeState(db, input.root, card)
+    if (refreshed.inMain) {
+      throw new UserError(3, `карточка ${card.id} уже в main: замораживать нечего`)
+    }
+  }
+
+  let revertCommit: string | null = null
+  let revertedAt: string | null = null
+  if (refreshed.mergeCommit !== null && refreshed.inDev) {
+    revertCommit = revertMerge(input.root!, refreshed.mergeCommit)
+    revertedAt = nowIso()
+  }
+
+  try {
+    return tx(db, () => {
+      const fresh = requireCard(db, card.id)
+      if (fresh.status !== card.status) {
+        throw new UserError(3, `карточка ${fresh.id} уже изменилась: ${fresh.status}`)
+      }
+      if (fresh.runId) {
+        db.prepare("update run_cards set status = 'dropped' where run_id = ? and card_id = ?").run(
+          fresh.runId,
+          fresh.id,
+        )
+      }
+
+      const at = nowIso()
+      db.prepare(
+        `update cards set status = 'frozen', holder = null, run_id = null, lease_until = null,
+         position = null, saved_position = null, previous_holder = ?,
+         reverted_at = ?, revert_commit = ?, in_dev = 0, updated_at = ? where id = ?`,
+      ).run(fresh.holder ?? fresh.previousHolder, revertedAt, revertCommit, at, fresh.id)
+
+      refreshReadiness(db)
+      revalidateDependents(db, fresh.id)
+
+      const updated = getCard(db, fresh.id)!
+      appendEvent(db, {
+        type: 'card.frozen',
+        actor,
+        subject: fresh.id,
+        before: fresh,
+        after: updated,
+        note: revertCommit ? `${reason} · revert ${revertCommit}` : reason,
+        basis,
+      })
+      if (revertCommit) {
+        comment(db, {
+          cardId: fresh.id,
+          author: actor,
+          text: `Merge откатан при заморозке: ${revertCommit}`,
+        })
+      }
+      return updated
+    })
+  } catch (error) {
+    if (revertCommit && input.root) {
+      try {
+        // Компенсация: возвращаем код в dev, если статус не успел стать frozen.
+        revertSimple(input.root, revertCommit)
+      } catch {
+        throw new UserError(
+          3,
+          `заморозка ${card.id} не удалась после revert ${revertCommit}: обратный revert не прошёл, dev требует ручной проверки`,
+        )
+      }
+    }
+    throw error
+  }
+}
+
+/**
+ * Разморозка: возвращает старый merge в dev, ставит карточку в очередь и
+ * оставляет маркер revert_commit. Take вольёт dev в ветку и снимет маркер.
+ */
+export function unfreezeCard(
+  db: DatabaseSync,
+  input: { id: string; actor: string; basis?: Basis | null; root?: string },
+): Card {
+  const card = requireCard(db, input.id)
+  const actor = requireActor(input.actor)
+  const basis = ownerBasis(actor, input.basis, 'разморозка карточки')
+  if (card.status !== 'frozen') {
+    throw new UserError(3, `карточка ${card.id} не заморожена: ${card.status}`)
+  }
+
+  let restoreCommit: string | null = null
+  if (card.revertCommit !== null && card.mergeCommit !== null) {
+    if (!input.root) {
+      throw new UserError(3, `для разморозки ${card.id} нужен git-репозиторий`)
+    }
+    restoreCommit = revertSimple(input.root, card.revertCommit)
+  }
+
+  try {
+    return tx(db, () => {
+      const fresh = requireCard(db, card.id)
+      if (fresh.status !== 'frozen') {
+        throw new UserError(3, `карточка ${fresh.id} уже не заморожена: ${fresh.status}`)
+      }
+      const ready = listDeps(db, fresh.id).every((dep) => isSatisfied(db, dep))
+      const status = ready ? 'ready' : 'waiting'
+      const at = nowIso()
+      db.prepare(
+        `update cards set status = ?, holder = null, run_id = null, lease_until = null,
+         reverted_at = null, in_dev = case when ? then 1 else in_dev end,
+         position = null, updated_at = ? where id = ?`,
+      ).run(status, restoreCommit ? 1 : 0, at, fresh.id)
+
+      if (fresh.skill !== OWNER) {
+        insertIntoQueue(db, fresh.id, { bubble: true, index: Number.MAX_SAFE_INTEGER })
+      }
+      refreshReadiness(db)
+
+      const updated = getCard(db, fresh.id)!
+      appendEvent(db, {
+        type: 'card.unfrozen',
+        actor,
+        subject: fresh.id,
+        before: fresh,
+        after: updated,
+        note: restoreCommit ? `merge возвращён в dev: ${restoreCommit}` : undefined,
+        basis,
+      })
+      return updated
+    })
+  } catch (error) {
+    if (restoreCommit && input.root) {
+      try {
+        // Компенсация: снова убираем код из dev, карточка остаётся frozen.
+        revertSimple(input.root, restoreCommit)
+      } catch {
+        throw new UserError(
+          3,
+          `разморозка ${card.id} не удалась после восстановления ${restoreCommit}: обратный revert не прошёл, dev требует ручной проверки`,
+        )
+      }
+    }
+    throw error
   }
 }
 
@@ -1196,7 +1380,13 @@ function prepareStartWork(
   startBranch: typeof startCardBranch = startCardBranch,
 ): { card: Card; branch: string | null } {
   assertStartable(db, card, actor, run, noPlan)
-  const branch = card.needsMerge ? startBranch(root, actor, card).branch : card.branch
+  let branch = card.branch
+  if (card.needsMerge) {
+    const started = startBranch(root, actor, card)
+    branch = started.branch
+    // Размороженную ветку подтягиваем к dev; конфликт остаётся агенту.
+    if (card.revertCommit) mergeDevForResume(root, started.worktree)
+  }
   return { card, branch }
 }
 
@@ -1222,7 +1412,7 @@ function applyStartWork(
   const leaseUntil = new Date(Date.now() + RUN_LEASE_MS).toISOString()
   db.prepare(
     `update cards set phase = 'task', status = 'in_progress', holder = ?, branch = ?, lease_until = ?,
-     plan_waived = ?, updated_at = ? where id = ?`,
+     plan_waived = ?, revert_commit = null, updated_at = ? where id = ?`,
   ).run(actor, prepared.branch, leaseUntil, card.reviewRequired && !hasPlan && noPlan ? 1 : card.planWaived ? 1 : 0, at, card.id)
   if (run) {
     db.prepare('update runs set lease_until = ? where id = ?').run(leaseUntil, run.id)

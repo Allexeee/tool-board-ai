@@ -284,6 +284,15 @@ function cardArgs(input) {
     if (input.waive_dependents) args.push('--waive-dependents')
     flag(args, 'as', input.as)
     flag(args, 'on-instruction', input.instruction)
+  } else if (a === 'freeze') {
+    if (input.id) args.push(input.id)
+    flag(args, 'reason', input.reason)
+    flag(args, 'as', input.as)
+    flag(args, 'on-instruction', input.instruction)
+  } else if (a === 'unfreeze') {
+    if (input.id) args.push(input.id)
+    flag(args, 'as', input.as)
+    flag(args, 'on-instruction', input.instruction)
   } else if (a === 'verdict') {
     if (input.id) args.push(input.id)
     flag(args, 'plan', input.plan)
@@ -589,7 +598,7 @@ export default Plugin.define({
 
       editor.add({
         name: 'card',
-        description: 'Карточки: add|list|show|edit|shape|submit|spec-review|approve|amend|reject|done|cancel|reopen|verdict|step|ref|dep|scope|tag|defer|resume',
+        description: 'Карточки: add|list|show|edit|shape|submit|spec-review|approve|amend|reject|done|cancel|reopen|freeze|unfreeze|verdict|step|ref|dep|scope|tag|defer|resume',
         input: schema({
           action: { type: 'string' },
           sub: { type: 'string', description: 'Подкоманда для step/ref/dep/scope/tag: add|done|remove|list' },
