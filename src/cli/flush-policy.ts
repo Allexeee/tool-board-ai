@@ -8,9 +8,11 @@ const READ_ONLY_COMMANDS = new Set([
   'bump',
   'doctor',
   'export',
+  'help',
   'init',
   'now',
   'upgrade',
+  'version',
 ])
 
 const READ_ONLY_SUBS = new Set([

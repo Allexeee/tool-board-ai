@@ -444,8 +444,8 @@ export function addFinding(db: DatabaseSync, input: AddFindingInput): Card {
 /**
  * Вердикт ревью §9.3/§9.6 — одна транзакция: находки, строка `reviews` и переход
  * проверяемой карточки. `done` ставит `done`; `reopen` ставит `ready`, запоминает
- * `previous_holder`, возвращает в начало очереди и вешает зависимости на критические
- * находки. `refreshReadiness` пересчитывает `ready`/`waiting` самой карточки и её
+ * `previous_holder`, возвращает на сохранённое место в очереди и вешает зависимости
+ * на критические находки. `refreshReadiness` пересчитывает `ready`/`waiting` самой карточки и её
  * зависимых; `revalidateDependents` снимает забронированных зависимых с забега.
  */
 export function submitVerdict(
