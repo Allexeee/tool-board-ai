@@ -99,14 +99,18 @@ export function tx<T>(db: DatabaseSync, fn: () => T): T {
   const active = depth.get(db) ?? 0
   if (active > 0) return fn()
 
+  let started = false
   depth.set(db, 1)
-  db.exec('begin immediate')
   try {
+    db.exec('begin immediate')
+    started = true
     const result = fn()
     db.exec('commit')
     return result
   } catch (error) {
-    db.exec('rollback')
+    // begin immediate мог упасть на занятой базе: откатывать нечего, но depth
+    // обязан вернуться в 0, иначе следующий tx решит, что транзакция уже открыта.
+    if (started) db.exec('rollback')
     throw error
   } finally {
     depth.set(db, 0)
