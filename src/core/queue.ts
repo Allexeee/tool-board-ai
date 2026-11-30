@@ -350,6 +350,7 @@ export function moveCard(db: DatabaseSync, id: string, target: MoveTarget): void
  */
 export function reorderQueue(db: DatabaseSync): void {
   tx(db, () => {
+    db.prepare("update cards set position = null where status = 'blocked'").run()
     const statuses = QUEUE_STATUSES.filter((status) => status !== 'blocked')
     normalizeClasses(
       db,
@@ -383,6 +384,7 @@ function normalizeClasses(db: DatabaseSync, cards: Card[]): void {
 /** Миграция старых позиций: общая очередь навыка 1..N, запрос раньше задачи. */
 export function ensureSkillQueues(db: DatabaseSync): void {
   tx(db, () => {
+    db.prepare("update cards set position = null where status = 'blocked'").run()
     const groups = new Map<string, Card[]>()
     const statuses = QUEUE_STATUSES.filter((status) => status !== 'blocked')
     for (const card of listCards(db, { status: statuses })) {

@@ -9,8 +9,8 @@ function columns(db: DatabaseSync, table: string): string[] {
 
 test('новый файл получает схему v3 с полями spec/review и tags', () => {
   const db = new DatabaseSync(':memory:')
-  assert.equal(migrate(db), 16)
-  assert.equal(SCHEMA_VERSION, 16)
+  assert.equal(migrate(db), 17)
+  assert.equal(SCHEMA_VERSION, 17)
   assert.ok(columns(db, 'cards').includes('acceptance'))
   assert.ok(columns(db, 'cards').includes('legacy_ids'))
   assert.ok(columns(db, 'cards').includes('main_commit'))
@@ -34,7 +34,7 @@ test('база v10 получает поля приёмки владельцем
     insert into meta values ('schemaVersion', '10');
     insert into cards (id) values ('UI-1');`)
 
-  assert.equal(migrate(db), 16)
+  assert.equal(migrate(db), 17)
   assert.ok(columns(db, 'cards').includes('owner_acceptance'))
   assert.ok(columns(db, 'cards').includes('owner_acceptance_manual'))
   const row = db
@@ -49,7 +49,7 @@ test('база v7 получает таблицу пакетного ревью'
   db.exec(`create table meta (key text primary key, value text not null);
     insert into meta values ('schemaVersion', '7');`)
 
-  assert.equal(migrate(db), 16)
+  assert.equal(migrate(db), 17)
   assert.ok(columns(db, 'review_packages').includes('findings'))
 })
 
@@ -60,7 +60,7 @@ test('база v9 получает реестр тегов из карточек
     insert into meta values ('schemaVersion', '9');
     insert into cards (id, tags) values ('UI-1', '["ui","backend"]');`)
 
-  assert.equal(migrate(db), 16)
+  assert.equal(migrate(db), 17)
   const names = (
     db.prepare('select name from tags order by name').all() as Array<{ name: string }>
   ).map((row) => row.name)
@@ -80,8 +80,8 @@ test('база v1 мигрирует без потери карточки', () =
     insert into cards values ('UI-1', 'spec', 'ready');
     insert into reviews (card_id, reviewer, verdict, at) values ('UI-1', 'review', 'done', '2026-01-01');`)
 
-  assert.equal(migrate(db), 16)
-  assert.equal(schemaVersionOf(db), 16)
+  assert.equal(migrate(db), 17)
+  assert.equal(schemaVersionOf(db), 17)
   assert.equal((db.prepare('select count(*) as n from cards').get() as { n: number }).n, 1)
   assert.equal(columns(db, 'cards').includes('spec_rev'), true)
   assert.equal(columns(db, 'cards').includes('tags'), true)
@@ -96,7 +96,7 @@ test('база v5 мигрирует acceptance в reviews', () => {
     insert into meta values ('schemaVersion', '5');
     insert into reviews (card_id, reviewer, verdict, at) values ('UI-1', 'r', 'done', '2026-01-01');`)
 
-  assert.equal(migrate(db), 16)
+  assert.equal(migrate(db), 17)
   assert.ok(columns(db, 'reviews').includes('acceptance'))
   const row = db.prepare('select acceptance from reviews').get() as {
     acceptance: string | null
@@ -111,7 +111,7 @@ test('база v6 мигрирует legacy_ids', () => {
     insert into meta values ('schemaVersion', '6');
     insert into cards (id) values ('UI-1');`)
 
-  assert.equal(migrate(db), 16)
+  assert.equal(migrate(db), 17)
   assert.ok(columns(db, 'cards').includes('legacy_ids'))
   const row = db.prepare('select legacy_ids from cards where id = ?').get('UI-1') as {
     legacy_ids: string
@@ -127,7 +127,7 @@ test('база v2 мигрирует tags и помечает находки rev
     insert into cards values ('UI-1', 'UI-9');
     insert into cards values ('UI-2', null);`)
 
-  assert.equal(migrate(db), 16)
+  assert.equal(migrate(db), 17)
   const rows = db.prepare('select id, tags from cards order by id').all() as Array<{
     id: string
     tags: string
@@ -143,7 +143,7 @@ test('база v11 получает cards.demons=0', () => {
     insert into meta values ('schemaVersion', '11');
     insert into cards (id) values ('UI-1');`)
 
-  assert.equal(migrate(db), 16)
+  assert.equal(migrate(db), 17)
   assert.ok(columns(db, 'cards').includes('demons'))
   const row = db.prepare('select demons from cards where id = ?').get('UI-1') as {
     demons: number
@@ -160,7 +160,7 @@ test('база v12 переводит нулевые оценки в 1', () => {
     insert into cards values ('UI-2', 3, 0);
     insert into cards values ('UI-3', 5, 5);`)
 
-  assert.equal(migrate(db), 16)
+  assert.equal(migrate(db), 17)
   const rows = db
     .prepare('select id, importance, urgency from cards order by id')
     .all() as Array<{ id: string; importance: number; urgency: number }>
@@ -187,12 +187,13 @@ test('база v14 сливает позиции запросов и задач'
     insert into cards values ('DEV-T2', 'task', 'ready', 'dev', 2, '2026-01-03', 1, 1);
     insert into cards values ('DEV-A', 'task', 'approval', 'dev', 3, '2026-01-04', 1, 1);
     insert into cards values ('DEV-ACC', 'task', 'acceptance', 'dev', 4, '2026-01-05', 1, 1);
-    insert into cards values ('MKT', 'task', 'ready', 'marketing', 1, '2026-01-06', 1, 1);`)
+    insert into cards values ('DEV-B', 'task', 'blocked', 'dev', 2, '2026-01-06', 1, 1);
+    insert into cards values ('MKT', 'task', 'ready', 'marketing', 1, '2026-01-07', 1, 1);`)
 
-  assert.equal(migrate(db), 16)
+  assert.equal(migrate(db), 17)
   const dev = (
     db
-      .prepare("select id, position from cards where skill = 'dev' order by position")
+      .prepare("select id, position from cards where skill = 'dev' and status != 'blocked' order by position")
       .all() as Array<{ id: string; position: number }>
   ).map((row) => ({ id: row.id, position: row.position }))
   assert.deepEqual(dev, [
@@ -202,11 +203,44 @@ test('база v14 сливает позиции запросов и задач'
     { id: 'DEV-A', position: 4 },
     { id: 'DEV-ACC', position: 5 },
   ])
-  assert.equal((db.prepare('select count(*) as n from cards').get() as { n: number }).n, 6)
+  assert.equal((db.prepare('select count(*) as n from cards').get() as { n: number }).n, 7)
+  const blocked = db.prepare("select position from cards where id = 'DEV-B'").get() as {
+    position: number | null
+  }
+  assert.equal(blocked.position, null)
   const mkt = db.prepare("select position from cards where id = 'MKT'").get() as {
     position: number
   }
   assert.equal(mkt.position, 1)
+})
+
+test('база v16 убирает blocked из позиций и перенумеровывает', () => {
+  const db = new DatabaseSync(':memory:')
+  db.exec(`create table meta (key text primary key, value text not null);
+    create table cards (
+      id text primary key, phase text, status text, skill text,
+      position integer, created_at text
+    );
+    insert into meta values ('schemaVersion', '16');
+    insert into cards values ('DEV-1', 'task', 'ready', 'dev', 1, '2026-01-01');
+    insert into cards values ('DEV-B', 'task', 'blocked', 'dev', 2, '2026-01-02');
+    insert into cards values ('DEV-2', 'task', 'ready', 'dev', 3, '2026-01-03');`)
+
+  assert.equal(migrate(db), 17)
+  assert.equal(
+    (db.prepare("select position from cards where id = 'DEV-B'").get() as { position: number | null })
+      .position,
+    null,
+  )
+  const dev = (
+    db
+      .prepare("select id, position from cards where status != 'blocked' order by position")
+      .all() as Array<{ id: string; position: number }>
+  ).map((row) => ({ id: row.id, position: row.position }))
+  assert.deepEqual(dev, [
+    { id: 'DEV-1', position: 1 },
+    { id: 'DEV-2', position: 2 },
+  ])
 })
 
 test('база v13 получает bubbles=0', () => {
@@ -216,7 +250,7 @@ test('база v13 получает bubbles=0', () => {
     insert into meta values ('schemaVersion', '13');
     insert into cards values ('UI-1', 2);`)
 
-  assert.equal(migrate(db), 16)
+  assert.equal(migrate(db), 17)
   assert.ok(columns(db, 'cards').includes('bubbles'))
   const row = db.prepare('select bubbles from cards where id = ?').get('UI-1') as {
     bubbles: number
