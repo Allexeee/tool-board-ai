@@ -28,6 +28,7 @@ const READ_ONLY_SUBS = new Set([
   'executor list',
   'group list',
   'review list',
+  'review shell',
   'run list',
   'tag list',
   'term list',

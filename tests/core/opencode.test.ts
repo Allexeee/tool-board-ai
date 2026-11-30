@@ -69,6 +69,8 @@ test('аудитор: read-only и чек-лист', () => {
   assert.match(source, /Полнота spec/)
   assert.match(source, /в чат/)
   assert.match(source, /оркестратор/)
+  assert.match(source, /resource: "board review shell\*"/)
+  assert.match(source, /resource: "board_\*"/)
   assert.match(source, /resource: "\*"\n    effect: deny/)
 })
 
@@ -435,12 +437,15 @@ test('ревьюер: shell только read-only, мутации отклон�
   })
   const agent = readFileSync(join(root, '.opencode', 'agents', 'board-reviewer.md'), 'utf8')
 
-  assert.match(agent, /resource: "git diff\*"/)
-  assert.match(agent, /resource: "board review list\*"/)
-  assert.match(agent, /resource: "board run note\*"/)
+  assert.match(agent, /resource: "board review shell\*"/)
+  assert.match(agent, /resource: "board_\*"/)
+  assert.doesNotMatch(agent, /resource: "git diff\*"/)
   assert.doesNotMatch(agent, /- action: shell\n {4}resource: "\*"\n {4}effect: allow/)
   assert.match(agent, /Тесты не гоняй/)
   assert.match(agent, /это отклоняется правами/)
+  assert.match(agent, /оркестратор/)
+  assert.doesNotMatch(agent, /board run note/)
+  assert.doesNotMatch(agent, /board review submit/)
 })
 
 test('reviewer agent берёт effective-модель сессии, если настройка пуста', () => {
@@ -683,22 +688,25 @@ test('card схема принимает verdict для spec-review', () => {
   assert.match(plugin.slice(start, end), /verdict: \{ type: 'string' \}/)
 })
 
-test('ревьюер не создаёт карточки и пишет итоги в run note', () => {
+test('ревьюер не пишет в доску, итог возвращает текстом', () => {
   const source = reviewerAgentSource('acme/main')
   assert.match(source, /не создавай карточки/i)
-  assert.match(source, /board run note/)
-  assert.match(source, /7 находок/)
-  assert.match(source, /--reviewer/)
-  assert.match(source, /--verdict done\|reopen/)
+  assert.match(source, /оркестратор/)
+  assert.doesNotMatch(source, /board run note/)
+  assert.match(source, /не больше 7/)
+  assert.match(source, /done.*reopen/s)
 })
 
 test('ревьюер: shell deny * до allowlist', () => {
   const source = reviewerAgentSource('acme/main')
   const denyAll = source.indexOf('  - action: shell\n    resource: "*"\n    effect: deny')
-  const allowDiff = source.indexOf('  - action: shell\n    resource: "git diff*"\n    effect: allow')
+  const allowDiff = source.indexOf(
+    '  - action: shell\n    resource: "board review shell*"\n    effect: allow',
+  )
   assert.ok(denyAll >= 0, 'deny * есть')
   assert.ok(allowDiff > denyAll, 'deny * идёт до allowlist')
-  assert.match(source, /board card spec-review\*/)
+  assert.match(source, /resource: "board review shell\*"/)
+  assert.match(source, /resource: "board_\*"/)
 })
 
 test('board-work: целевые тесты на карточке, полный прогон перед релизом', () => {

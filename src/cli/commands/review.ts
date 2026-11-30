@@ -1,4 +1,6 @@
-﻿import { readFileSync } from 'node:fs'
+﻿import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { getCard } from '../../core/cards.ts'
 import { openDb } from '../../core/db.ts'
 import { listDiscussion } from '../../core/discussion.ts'
@@ -52,6 +54,94 @@ interface ReviewItem {
   refs: Ref[]
   discussion: ReturnType<typeof listDiscussion>
   diff: string | null
+}
+
+/** Разрешённые read-only команды wrapper'а `board review shell`. */
+const GIT_SUBCOMMANDS = new Set(['diff', 'log', 'show', 'rev-parse', 'merge-base'])
+const GIT_FLAGS = new Set([
+  '--stat',
+  '--name-only',
+  '--name-status',
+  '--no-color',
+  '--no-ext-diff',
+  '--oneline',
+])
+const BOARD_FLAGS: Record<string, Set<string>> = {
+  'card show': new Set(['--json', '--events', '--limit']),
+  'card list': new Set([
+    '--json',
+    '--status',
+    '--phase',
+    '--skill',
+    '--group',
+    '--holder',
+    '--limit',
+    '--acceptance-only',
+    '--all',
+  ]),
+  'review list': new Set(['--json']),
+  'run list': new Set(['--json']),
+  now: new Set(['--json', '--mine', '--all']),
+}
+
+function allowedFlags(args: string[], allowed: Set<string>): void {
+  for (const arg of args) {
+    if (arg.startsWith('-') && !allowed.has(arg)) {
+      throw new UserError(3, `review shell: опция ${arg} запрещена`)
+    }
+  }
+}
+
+function reviewShell(root: string, positionals: string[]): number {
+  const [tool, ...rest] = positionals
+  if (tool === 'git') {
+    const sub = rest[0]
+    if (!sub || !GIT_SUBCOMMANDS.has(sub)) {
+      throw new UserError(3, 'review shell: git diff|log|show|rev-parse|merge-base')
+    }
+    allowedFlags(rest.slice(1), GIT_FLAGS)
+    try {
+      const output = execFileSync('git', rest, {
+        cwd: root,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+      if (output) process.stdout.write(output)
+      return 0
+    } catch (error) {
+      const failed = error as { stdout?: string; stderr?: string; status?: number }
+      if (failed.stdout) process.stdout.write(failed.stdout)
+      if (failed.stderr) process.stderr.write(failed.stderr)
+      return failed.status ?? 1
+    }
+  }
+
+  if (tool === 'board') {
+    const sub = rest[0]
+    const nested = sub === 'now' ? 'now' : `${sub} ${rest[1] ?? ''}`.trim()
+    const allowed = BOARD_FLAGS[nested]
+    if (!allowed) {
+      throw new UserError(3, `review shell: board ${nested || '(пусто)'} не разрешена`)
+    }
+    allowedFlags(rest, allowed)
+    try {
+      const output = execFileSync(process.execPath, [resolve(process.argv[1]), ...rest], {
+        cwd: root,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: { ...process.env, BOARD_DELEGATED: '1', BOARD_ALLOW_GLOBAL: '1' },
+      })
+      if (output) process.stdout.write(output)
+      return 0
+    } catch (error) {
+      const failed = error as { stdout?: string; stderr?: string; status?: number }
+      if (failed.stdout) process.stdout.write(failed.stdout)
+      if (failed.stderr) process.stderr.write(failed.stderr)
+      return failed.status ?? 1
+    }
+  }
+
+  throw new UserError(3, 'review shell: git или board')
 }
 
 export default async function command(args: ParsedArgs) {
@@ -258,7 +348,8 @@ export default async function command(args: ParsedArgs) {
     if (args.sub === 'finding') return finding(args)
     if (args.sub === 'submit') return submit(args)
     if (args.sub === 'waive') return waive(args)
-    throw new UserError(3, 'использование: board review list|package|finding|submit|waive')
+    if (args.sub === 'shell') return reviewShell(project.root, args.positionals)
+    throw new UserError(3, 'использование: board review list|package|finding|submit|waive|shell')
   } finally {
     db.close()
   }

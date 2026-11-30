@@ -125,6 +125,34 @@ test('waiveReview: агент по поручению, без поручения
   assert.deepEqual(lastBasis(db, card.id), instruction)
 })
 
+test('ревьюер не ревьюит свою карточку', (t) => {
+  const { db, close } = makeBoard()
+  t.after(close)
+  const card = seedCard(db, { phase: 'task', status: 'review', holder: 'developer' })
+
+  assert.throws(
+    () =>
+      submitVerdict(db, {
+        cardId: card.id,
+        reviewer: 'developer',
+        actor: 'developer',
+        verdict: 'done',
+        planCompliance: 'done',
+      }),
+    /независим/,
+  )
+  assert.throws(
+    () =>
+      submitPackage(db, {
+        actor: 'developer',
+        reviewer: 'developer',
+        verdict: 'done',
+        cards: [{ id: card.id, title: card.title, commit: 'abc' }],
+      }),
+    /независим/,
+  )
+})
+
 test('вердикт и пакет с ревьюером owner требуют поручения', (t) => {
   const { db, close } = makeBoard()
   t.after(close)
