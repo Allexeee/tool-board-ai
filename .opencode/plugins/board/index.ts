@@ -745,11 +745,38 @@ export default Plugin.define({
       })
 
       editor.add({
+        name: 'bump',
+        description: 'Поднять версию проекта: patch|minor|major',
+        input: schema({ kind: { type: 'string' } }, ['kind']),
+        execute: (input, context) => {
+          if (!['patch', 'minor', 'major'].includes(input.kind)) {
+            return { content: 'kind: patch|minor|major', isError: true }
+          }
+          return call(ctx, ['bump', input.kind], context)
+        },
+      })
+
+      editor.add({
+        name: 'sync',
+        description: 'Синхронизация базы: push|pull',
+        input: schema({ action: { type: 'string' } }, ['action']),
+        execute: (input, context) => {
+          if (!['push', 'pull'].includes(input.action)) {
+            return { content: 'action: push|pull', isError: true }
+          }
+          return call(ctx, ['sync', input.action], context)
+        },
+      })
+
+      editor.add({
         name: 'release',
         description: 'Релиз: dev в main, по поручению владельца',
         input: schema({
           as: { type: 'string', description: 'Исполнитель, который выпускает релиз' },
           instruction: { type: 'string', description: 'Формулировка поручения владельца' },
+          package: { type: 'string', description: 'Селектор исполнителя или навыка' },
+          no_review: { type: 'boolean', description: 'Выпустить без пакетного ревью' },
+          reason: { type: 'string', description: 'Причина отказа от ревью' },
         }, ['as', 'instruction']),
         execute: (input, context) => {
           if (input.as === 'owner') {
@@ -758,13 +785,11 @@ export default Plugin.define({
               isError: true,
             }
           }
-          return call(ctx, [
-            'release',
-            '--as',
-            input.as,
-            '--on-instruction',
-            input.instruction,
-          ], context)
+          const args = ['release', '--as', input.as, '--on-instruction', input.instruction]
+          if (input.package) args.push('--package', input.package)
+          if (input.no_review) args.push('--no-review')
+          if (input.reason) args.push('--reason', input.reason)
+          return call(ctx, args, context)
         },
       })
 
@@ -792,6 +817,8 @@ export default Plugin.define({
           as: { type: 'string' },
           no_review: { type: 'boolean', description: 'Сдать без ревью по поручению владельца' },
           instruction: { type: 'string', description: 'Формулировка поручения владельца' },
+          no_merge: { type: 'boolean', description: 'Не мержить: merge-коммит уже в dev' },
+          merge_commit: { type: 'string', description: 'Merge-коммит для аварийного finish' },
         }, ['id', 'summary', 'as']),
         execute: (input, context) => {
           if (input.as === 'owner') {
@@ -809,6 +836,8 @@ export default Plugin.define({
           const args = ['finish', input.id, '--summary', input.summary, '--as', input.as]
           if (input.no_review) args.push('--no-review')
           if (input.instruction) args.push('--on-instruction', input.instruction)
+          if (input.no_merge) args.push('--no-merge')
+          if (input.merge_commit) args.push('--merge-commit', input.merge_commit)
           return call(ctx, args, context)
         },
       })
