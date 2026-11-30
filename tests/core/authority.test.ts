@@ -13,7 +13,8 @@ import {
   reopenCard,
 } from '../../src/core/lifecycle.ts'
 import { waiveReview, submitPackage, submitVerdict } from '../../src/core/review.ts'
-import { makeBoard, seedCard } from '../helpers/board.ts'
+import { endRun, startRun } from '../../src/core/runs.ts'
+import { makeBoard, seedCard, seedExecutor } from '../helpers/board.ts'
 
 const instruction = { kind: 'owner-instruction' as const, text: 'владелец сказал в чате: можно' }
 
@@ -152,10 +153,32 @@ test('ревьюер не ревьюит свою карточку', (t) => {
     /независим/,
   )
 
-  // Записанный режим self разрешает держателю собственный вердикт.
-  const selfCard = seedCard(db, { phase: 'task', status: 'review', holder: 'developer' })
+  // Без забега записанный mode self не даёт держателю подписать вердикт.
+  const noRun = seedCard(db, { phase: 'task', status: 'review', holder: 'developer' })
+  assert.throws(
+    () =>
+      submitVerdict(db, {
+        cardId: noRun.id,
+        reviewer: 'developer',
+        actor: 'developer',
+        verdict: 'done',
+        planCompliance: 'done',
+        mode: 'self',
+      }),
+    /независим/,
+  )
+
+  seedExecutor(db, { id: 'developer', skills: ['dev'] })
+  const selfRunCard = seedCard(db, { phase: 'task', status: 'ready', needsMerge: false })
+  const selfRun = startRun(db, {
+    executorId: 'developer',
+    cardIds: [selfRunCard.id],
+    actor: 'developer',
+  })
+  db.prepare("update runs set review_mode = 'self' where id = ?").run(selfRun.id)
+  db.prepare("update cards set status = 'review', holder = 'developer' where id = ?").run(selfRunCard.id)
   const selfVerdict = submitVerdict(db, {
-    cardId: selfCard.id,
+    cardId: selfRunCard.id,
     reviewer: 'developer',
     actor: 'developer',
     verdict: 'done',
@@ -163,6 +186,29 @@ test('ревьюер не ревьюит свою карточку', (t) => {
     mode: 'self',
   })
   assert.equal(selfVerdict.card.status, 'done')
+  endRun(db, { executorId: 'developer', actor: 'developer' })
+
+  // Забег subagent: mode self не обходит независимость.
+  const subRunCard = seedCard(db, { phase: 'task', status: 'ready', needsMerge: false })
+  const subRun = startRun(db, {
+    executorId: 'developer',
+    cardIds: [subRunCard.id],
+    actor: 'developer',
+  })
+  db.prepare("update runs set review_mode = 'subagent' where id = ?").run(subRun.id)
+  db.prepare("update cards set status = 'review', holder = 'developer' where id = ?").run(subRunCard.id)
+  assert.throws(
+    () =>
+      submitVerdict(db, {
+        cardId: subRunCard.id,
+        reviewer: 'developer',
+        actor: 'developer',
+        verdict: 'done',
+        planCompliance: 'done',
+        mode: 'self',
+      }),
+    /независим/,
+  )
 
   // previousHolder тоже блокирует независимого ревьюера.
   const handed = seedCard(db, { phase: 'task', status: 'review' })
