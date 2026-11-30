@@ -195,7 +195,7 @@ export function refreshReadiness(db: DatabaseSync): number {
         left.before.createdAt.localeCompare(right.before.createdAt) ||
         left.before.id.localeCompare(right.before.id),
     )
-    const placed = new Map<number, Set<string>>()
+    const placed = new Map<string, Set<string>>()
     for (const item of restores) {
       if (item.saved === null) {
         restoreWaiting(db, item.id, null)
@@ -204,7 +204,8 @@ export function refreshReadiness(db: DatabaseSync): number {
       const card = getCard(db, item.id)
       if (!card) continue
       const queue = listQueue(db, { class: cardQueueClass(card) })
-      const same = placed.get(item.saved) ?? new Set<string>()
+      const key = `${cardQueueClass(card)}:${item.saved}`
+      const same = placed.get(key) ?? new Set<string>()
       const index =
         queue.filter(
           (row) =>
@@ -213,7 +214,7 @@ export function refreshReadiness(db: DatabaseSync): number {
         ).length + same.size
       restoreWaiting(db, item.id, item.saved, index)
       same.add(item.id)
-      placed.set(item.saved, same)
+      placed.set(key, same)
     }
     if (parked) reorderQueue(db)
     for (const item of restores) {

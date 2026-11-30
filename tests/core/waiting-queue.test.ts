@@ -1,12 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { getCard } from '../../src/core/cards.ts'
+import { getCard, editCard } from '../../src/core/cards.ts'
 import { buildBacklog } from '../../src/core/backlog.ts'
 import { addDep, refreshReadiness } from '../../src/core/deps.ts'
-import { takeCard, submitCard, approveCard } from '../../src/core/lifecycle.ts'
+import { takeCard, submitCard, approveCard, amendCard } from '../../src/core/lifecycle.ts'
 import { nowData, renderNow } from '../../src/core/now.ts'
 import { ensureSkillQueues, listQueue, moveCard, reorderQueue } from '../../src/core/queue.ts'
-import { reclaimExpired } from '../../src/core/runs.ts'
+import { reclaimExpired, startRun } from '../../src/core/runs.ts'
 import { makeBoard, seedCard, seedExecutor } from '../helpers/board.ts'
 
 function ids(cards: Array<{ id: string }>): string[] {
@@ -260,6 +260,82 @@ test('owner-очередь возвращает waiting на сохранённ�
   assert.equal(restored.status, 'ready')
   assert.equal(restored.position, 2)
   assert.deepEqual(ids(listQueue(db, { class: 'owner' })), [anchor.id, waiting.id])
+})
+
+test('одинаковые saved_position разных навыков не сдвигают друг друга', (t) => {
+  const { db, close } = makeBoard()
+  t.after(close)
+  seedExecutor(db, { id: 'developer', skills: ['dev'] })
+
+  const blocker = seedCard(db, { phase: 'task', status: 'ready', skill: 'owner', position: 1 })
+  const devAnchor = seedCard(db, { phase: 'task', status: 'ready', skill: 'dev', position: 1 })
+  const devWaiting = seedCard(db, { phase: 'task', status: 'ready', skill: 'dev', position: 2 })
+  const marketingAnchor = seedCard(db, { phase: 'task', status: 'ready', skill: 'marketing', position: 1 })
+  const marketingWaiting = seedCard(db, { phase: 'task', status: 'ready', skill: 'marketing', position: 2 })
+  const marketingOther = seedCard(db, { phase: 'task', status: 'ready', skill: 'marketing', position: 3 })
+  addDep(db, devWaiting.id, blocker.id, 'developer')
+  addDep(db, marketingWaiting.id, blocker.id, 'developer')
+
+  db.prepare("update cards set status = 'done' where id = ?").run(blocker.id)
+  refreshReadiness(db)
+
+  assert.equal(getCard(db, devWaiting.id)!.position, 2)
+  assert.equal(getCard(db, marketingWaiting.id)!.position, 2)
+  assert.deepEqual(ids(listQueue(db, { class: 'dev' })), [devAnchor.id, devWaiting.id])
+  assert.deepEqual(ids(listQueue(db, { class: 'marketing' })), [
+    marketingAnchor.id,
+    marketingWaiting.id,
+    marketingOther.id,
+  ])
+})
+
+test('now 1: waiting в конце карточек', (t) => {
+  const { db, close } = makeBoard()
+  t.after(close)
+  seedExecutor(db, { id: 'developer', skills: ['dev'] })
+
+  const ready = seedCard(db, { phase: 'task', status: 'ready', position: 1 })
+  const waiting = seedCard(db, {
+    phase: 'task',
+    status: 'waiting',
+    position: null,
+    savedPosition: 1,
+  })
+  const data = nowData(db, { view: 1, executorId: 'developer' })
+  assert.deepEqual(ids(data.cards ?? []), [ready.id, waiting.id])
+})
+
+test('stale saved_position очищается при book, amend и смене навыка', (t) => {
+  const { db, close } = makeBoard()
+  t.after(close)
+  seedExecutor(db, { id: 'developer', skills: ['dev'] })
+
+  const booked = seedCard(db, {
+    phase: 'task',
+    status: 'waiting',
+    position: null,
+    savedPosition: 2,
+  })
+  startRun(db, { executorId: 'developer', cardIds: [booked.id], actor: 'developer' })
+  assert.equal(getCard(db, booked.id)!.savedPosition, null)
+
+  const amended = seedCard(db, {
+    phase: 'task',
+    status: 'ready',
+    position: 1,
+    savedPosition: 2,
+  })
+  amendCard(db, { id: amended.id, actor: 'developer', reason: 'переделать' })
+  assert.equal(getCard(db, amended.id)!.savedPosition, null)
+
+  const reskilled = seedCard(db, {
+    phase: 'request',
+    status: 'shaping',
+    position: 1,
+    savedPosition: 2,
+  })
+  editCard(db, { id: reskilled.id, actor: 'owner', patch: { skill: 'marketing' } })
+  assert.equal(getCard(db, reskilled.id)!.savedPosition, null)
 })
 
 test('take waiting с незакрытой зависимостью отказывает', (t) => {
