@@ -21,7 +21,7 @@ test('buildBacklog: группы по навыку и человеческие �
   assert.equal(data.skills[0].rows[0].status, 'разбор')
 })
 
-test('renderBacklogPage: цвета статусов остаются, легенды нет', (t) => {
+test('renderBacklogPage: цвета статусов и легенда в конце', (t) => {
   const board = makeBoard()
   t.after(board.close)
   seedCard(board.db, { phase: 'task', status: 'ready', skill: 'dev' })
@@ -29,8 +29,12 @@ test('renderBacklogPage: цвета статусов остаются, леге�
   seedCard(board.db, { phase: 'task', status: 'acceptance', skill: 'dev' })
 
   const html = renderBacklogPage(buildBacklog(board.db))
-  assert.doesNotMatch(html, /class="legend"/)
-  assert.doesNotMatch(html, /legend-item/)
+  assert.match(html, /class="legend"/)
+  assert.match(html, /<h2>Цвета<\/h2>/)
+  assert.match(html, /class="swatch"/)
+  assert.match(html, /в очереди/)
+  assert.match(html, /ждёт финального ревью/)
+  assert.match(html, /требует приёмки владельцем/)
   assert.match(html, /class="status-ready"/)
   assert.match(html, /class="status-review"/)
   assert.match(html, /class="status-acceptance"/)
