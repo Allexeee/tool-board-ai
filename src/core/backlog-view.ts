@@ -111,8 +111,9 @@ tr[class*="status-"] td:first-child { box-shadow: inset 3px 0 0 var(--row); }
   margin: 0;
   padding: 0;
   display: flex;
-  flex-wrap: wrap;
-  gap: 10px 20px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
 }
 .legend li { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 14px; }
 .legend .swatch {
