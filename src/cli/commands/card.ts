@@ -222,8 +222,12 @@ export default async function command(args: ParsedArgs) {
     if (group !== undefined) filter.group = group
 
     const all = listCards(db, filter)
+    const visible =
+      statuses.length === 0 && !boolFlag(args, 'all')
+        ? all.filter((card) => card.status !== 'frozen')
+        : all
     const limit = numberFlag(args, 'limit')
-    const cards = limit !== undefined && limit >= 0 ? all.slice(0, limit) : all
+    const cards = limit !== undefined && limit >= 0 ? visible.slice(0, limit) : visible
     ok(cards, cards.length === 0 ? 'карточек нет' : formatList(cards))
     return 0
   }
