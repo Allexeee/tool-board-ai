@@ -72,13 +72,11 @@ test('term add/list/show и command add/list через CLI', (t) => {
 
   const forbidden = run(dir, ['command', 'add', 'RUN', 'начать забег', '--as', 'developer'])
   assert.equal(forbidden.code, 3)
-  assert.match(forbidden.err, /owner/)
-
-  const cmd = json(dir, ['command', 'add', 'RUN', 'начать забег', '--as', 'owner'])
-  assert.equal(cmd.added, true)
+  assert.match(forbidden.err, /доской|board-terminology/)
 
   const commands = json(dir, ['command', 'list'])
-  assert.equal(commands[0].command, 'RUN')
+  assert.ok(commands.some((item: { command: string }) => item.command === 'Ран'))
 
   assert.ok(existsSync(join(dir, 'docs', 'board', 'terminology.md')))
+  assert.ok(existsSync(join(dir, 'docs', 'board', 'board-terminology.md')))
 })

@@ -4,7 +4,7 @@
 Доска карточек: локальный `tools/board/bin/board.ts`; `BOARD_CLI` — только отладочный override.
 
 - Разговор ведёт brainstorming; spec и критерии приёмки пишутся в карточку, не в `docs/superpowers`.
-- Читай `docs/board/terminology.md` в начале сессии и перед разбором; команды владельца авторитетны.
+- Читай `docs/board/terminology.md` (термины проекта) и `docs/board/board-terminology.md` (термины доски) в начале сессии и перед разбором; команды владельца авторитетны.
 - Карточка: запрос → `card shape` (spec + критерии приёмки) → `card spec-review` → `card submit` → владелец `card approve`.
 - Решений владельца нет — `card submit --no-decisions`: карточка сразу в очередь, approve не нужен. Решения — окно выбора (2–4 варианта) и обычный `card approve`.
 - Если в spec есть решения владельца, при разборе отметь `card edit <ID> --needs-confirmation`: бэклог заранее покажет маркер.

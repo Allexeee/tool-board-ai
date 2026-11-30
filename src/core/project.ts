@@ -257,10 +257,13 @@ export function initProject(
   const dbPath = join(boardDir, 'board.db')
   if (!existsSync(dbPath)) created.push('.board/board.db')
 
-  if (!existsSync(join(docsDir, 'terminology.md'))) {
-    ensureTerminology(root)
-    created.push('docs/board/terminology.md')
-  }
+  const projectTerms = join(docsDir, 'terminology.md')
+  const boardTerms = join(docsDir, 'board-terminology.md')
+  const hadProjectTerms = existsSync(projectTerms)
+  const hadBoardTerms = existsSync(boardTerms)
+  ensureTerminology(root)
+  if (!hadProjectTerms) created.push('docs/board/terminology.md')
+  if (!hadBoardTerms) created.push('docs/board/board-terminology.md')
 
   const ensured = ensureSettings(root)
   if (ensured.created) created.push('.board/settings.json')

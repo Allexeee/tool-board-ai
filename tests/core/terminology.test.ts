@@ -12,16 +12,22 @@ import {
 } from '../../src/core/terminology.ts'
 import { makeBoard } from '../helpers/board.ts'
 
-test('initProject создаёт terminology.md с двумя разделами', (t) => {
+test('initProject создаёт проектную и досковую терминологию', (t) => {
   const board = makeBoard()
   t.after(board.close)
 
-  const path = join(board.root, 'docs', 'board', 'terminology.md')
-  assert.ok(existsSync(path))
-  const text = readFileSync(path, 'utf8')
-  assert.match(text, /# Терминология/)
-  assert.match(text, /## Термины/)
-  assert.match(text, /## Команды владельца/)
+  const project = join(board.root, 'docs', 'board', 'terminology.md')
+  const global = join(board.root, 'docs', 'board', 'board-terminology.md')
+  assert.ok(existsSync(project))
+  assert.ok(existsSync(global))
+  const projectText = readFileSync(project, 'utf8')
+  assert.match(projectText, /# Терминология/)
+  assert.match(projectText, /## Термины/)
+  assert.doesNotMatch(projectText, /## Команды владельца/)
+  const boardText = readFileSync(global, 'utf8')
+  assert.match(boardText, /# Терминология доски/)
+  assert.match(boardText, /Версия доски/)
+  assert.match(boardText, /## Команды владельца/)
 })
 
 test('ensureTerminology идемпотентна и не перезаписывает существующий файл', (t) => {
@@ -52,11 +58,10 @@ test('addTerm добавляет строку, дубликат предупре
   assert.equal(listTerms(board.root).length, 2)
 
   assert.throws(
-    () => addOwnerCommand(board.root, { command: 'RUN', action: 'запуск', author: 'developer' }),
-    /owner/,
+    () => addOwnerCommand(board.root, { command: 'RUN', action: 'запуск', author: 'owner' }),
+    /board-terminology|доской/,
   )
-  addOwnerCommand(board.root, { command: 'RUN', action: 'запуск забега', author: 'owner' })
-  assert.equal(listOwnerCommands(board.root)[0].command, 'RUN')
+  assert.ok(listOwnerCommands(board.root).some((item) => item.command === 'Ран'))
 })
 
 test('addTerm сохраняет чужие строки файла', (t) => {
