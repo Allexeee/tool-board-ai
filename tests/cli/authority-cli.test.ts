@@ -152,6 +152,18 @@ test('review submit с ревьюером owner требует поручени�
   }
 })
 
+test('review submit без --as не проходит', (t) => {
+  const dir = project(t)
+
+  const denied = run(dir, [
+    'review', 'submit', 'UI-1',
+    '--verdict', 'done', '--plan', 'done',
+    '--reviewer', 'reviewer-1',
+  ])
+  assert.equal(denied.code, 3)
+  assert.match(denied.err, /--as/)
+})
+
 test('release без поручения не проходит', (t) => {
   const dir = project(t)
   const denied = run(dir, ['release', '--as', 'developer'])

@@ -101,9 +101,9 @@ test('полный цикл карточки через CLI: init → review →
   assert.equal(inReview.header.devAhead, 1)
   assert.ok(inReview.queue.some((item: { id: string; status: string }) => item.id === 'UI-1' && item.status === 'review'))
 
-  assert.equal(run(root, ['review', 'submit', 'UI-1', '--plan', 'done', '--verdict', 'done', '--reviewer', 'reviewer-1']).code, 0)
+  assert.equal(run(root, ['review', 'submit', 'UI-1', '--plan', 'done', '--verdict', 'done', '--reviewer', 'reviewer-1', '--as', 'reviewer-1']).code, 0)
   assert.equal(
-    run(root, ['review', 'package', '--verdict', 'done', '--reviewer', 'reviewer-1']).code,
+    run(root, ['review', 'package', '--verdict', 'done', '--reviewer', 'reviewer-1', '--as', 'reviewer-1']).code,
     0,
   )
 

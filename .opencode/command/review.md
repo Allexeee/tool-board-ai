@@ -18,8 +18,8 @@ subagent: false
 3. Итоги прохода — один блок: покрытые карточки, вердикты, находки с severity
    и рангом important (не больше 7 находок).
    - для забега: `board run note <RUN> --text "..." --as <ревьюер>`;
-   - для одиночной карточки: `board review submit <ID> --plan done --acceptance done|failed --verdict done --reviewer <ревьюер> --note "ИТОГИ: ..."`.
-4. Вердикт по каждой: `board review submit <ID> --plan done|failed --acceptance done|failed --verdict done|reopen --reviewer <ревьюер> --note "итоги: <RUN или ID>"`.
+   - для одиночной карточки: `board review submit <ID> --plan done --acceptance done|failed --verdict done --reviewer <ревьюер> --as <ревьюер> --note "ИТОГИ: ..."`.
+4. Вердикт по каждой: `board review submit <ID> --plan done|failed --acceptance done|failed --verdict done|reopen --reviewer <ревьюер> --as <ревьюер> --note "итоги: <RUN или ID>"`.
    Critical или регрессия этого diff — `reopen`; `plan failed` или `acceptance failed` требуют `reopen` (или решения владельца).
 5. В карточке — ссылка: `board card ref add <ID> --kind review --value <RUN> --title "итоги прохода"`.
 6. Бюджет прохода: critical и регрессии — всегда и сразу, блокируют release;
@@ -28,4 +28,4 @@ subagent: false
    тестов не перезапускает.
 7. Если карточек нет — сообщи, что ревьюить нечего.
 8. В чат — итоги одной строкой: «Ревьюер закончил работу. Ревью обнаружило n критичных находок и n важных.» Дальше — что устраняешь сразу. Находки в чате не перечисляй: они в `run note` и карточке.
-9. Перед релизом пакет done-карточек собирает `board review package`; проход записывается `--verdict done|reopen --reviewer <ревьюер>`. Находки — `--findings findings.json`; у каждой обязательный `cardId` из состава пакета.
+9. Перед релизом пакет done-карточек собирает `board review package`; проход записывается `--verdict done|reopen --reviewer <ревьюер> --as <ревьюер>`. Находки — `--findings findings.json`; у каждой обязательный `cardId` из состава пакета.
