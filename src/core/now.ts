@@ -257,7 +257,16 @@ function byGroupSeq(left: Card, right: Card): number {
 }
 
 function byCardOrder(left: Card, right: Card): number {
+  const current = (card: Card): number =>
+    card.position === null &&
+    (card.status === 'in_progress' ||
+      card.status === 'booked' ||
+      card.status === 'review' ||
+      card.status === 'acceptance')
+      ? 0
+      : 1
   return (
+    current(left) - current(right) ||
     Number(left.position === null) - Number(right.position === null) ||
     (left.position ?? 0) - (right.position ?? 0) ||
     left.createdAt.localeCompare(right.createdAt) ||

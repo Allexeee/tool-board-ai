@@ -28,6 +28,8 @@ export interface BacklogRow {
   note: string
   /** Счётчик ручных понижений. */
   demons: number
+  /** Будущие действия владельца: подтверждение и/или приёмка. */
+  ownerActions: Array<'confirmation' | 'acceptance'>
   /** Короткая причина для HTML: первая фраза до 90 символов. */
   reason?: string
 }
@@ -101,6 +103,16 @@ function noteFor(db: DatabaseSync, card: Card): string {
   return ''
 }
 
+function ownerActions(card: Card): BacklogRow['ownerActions'] {
+  if (card.status === 'done' || card.status === 'cancelled' || card.status === 'deferred') {
+    return []
+  }
+  const actions: BacklogRow['ownerActions'] = []
+  if (card.status === 'approval' || card.needsConfirmation) actions.push('confirmation')
+  if (card.status === 'acceptance' || card.ownerAcceptance) actions.push('acceptance')
+  return actions
+}
+
 function row(db: DatabaseSync, card: Card): BacklogRow {
   return {
     id: card.id,
@@ -109,6 +121,7 @@ function row(db: DatabaseSync, card: Card): BacklogRow {
     statusKey: card.status,
     note: noteFor(db, card),
     demons: card.demons,
+    ownerActions: ownerActions(card),
   }
 }
 

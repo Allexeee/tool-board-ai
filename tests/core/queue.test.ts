@@ -113,7 +113,7 @@ test('карточка с наибольшей оценкой встаёт в н
   assert.deepEqual(positions(listQueue(db)), [1, 2])
 })
 
-test('в очередь ставятся задачи и запросы; approval/done — нет', (t) => {
+test('в очередь ставятся задачи, запросы и approval; done — нет', (t) => {
   const { db } = board(t)
   const request = task(db, { phase: 'request', status: 'new' })
   const approval = task(db, { phase: 'task', status: 'approval' })
@@ -122,22 +122,22 @@ test('в очередь ставятся задачи и запросы; approva
   assert.throws(() => insertIntoQueue(db, 'UI-999'), /не найдена/)
   assert.equal(insertIntoQueue(db, request.id), undefined)
   assert.equal(listQueue(db, {}, 'request').length, 1)
-  assert.throws(() => insertIntoQueue(db, approval.id), /new или shaping|waiting или ready/)
-  assert.throws(() => insertIntoQueue(db, done.id), /new или shaping|waiting или ready/)
-  assert.equal(listQueue(db).length, 1)
+  assert.equal(insertIntoQueue(db, approval.id), undefined)
+  assert.ok(listQueue(db).some((card) => card.id === approval.id))
+  assert.throws(() => insertIntoQueue(db, done.id), /new или shaping|waiting или ready|approval|acceptance/)
+  assert.equal(listQueue(db).length, 2)
 })
 
-test('listQueue показывает запросы и задачи, не показывает approval/done', (t) => {
+test('listQueue показывает запросы, задачи и approval; done — нет', (t) => {
   const { db } = board(t)
-  const visible: CardStatus[] = ['waiting', 'ready', 'booked', 'in_progress', 'blocked', 'review']
+  const visible: CardStatus[] = ['waiting', 'ready', 'booked', 'in_progress', 'blocked', 'review', 'approval']
   const queue = visible.map((status, index) =>
     task(db, { status, position: index + 1, importance: 1, urgency: 1 }),
   )
-  const request = task(db, { phase: 'request', status: 'new', position: 7 })
+  const request = task(db, { phase: 'request', status: 'new', position: 8 })
   queue.push(request)
 
   const hidden = [
-    task(db, { phase: 'task', status: 'approval', position: 8 }),
     task(db, { phase: 'task', status: 'done', position: 9 }),
     task(db, { phase: 'task', status: 'cancelled', position: 10 }),
   ]
@@ -351,6 +351,7 @@ test('смена навыка на owner переносит карточку в 
   assert.ok(getCard(db, card.id)!.position)
 
   editCard(db, { id: card.id, actor: 'owner', patch: { skill: 'owner', needsMerge: false } })
+  reorderQueue(db)
   const edited = getCard(db, card.id)!
   assert.ok(edited.position)
   assert.equal(edited.phase, 'task')
@@ -380,7 +381,7 @@ test('queue reorder нумерует запросы без позиции и и�
 
   const approval = task(db, { phase: 'task', status: 'approval' })
   reorderQueue(db)
-  assert.equal(getCard(db, approval.id)!.position, null)
+  assert.equal(getCard(db, approval.id)!.position, 4)
 })
 
 test('queue reorder не нумерует owner-запросы', (t) => {

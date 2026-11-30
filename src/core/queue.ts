@@ -16,6 +16,8 @@ const TASK_QUEUE_STATUSES: readonly CardStatus[] = [
   'in_progress',
   'blocked',
   'review',
+  'approval',
+  'acceptance',
 ]
 const QUEUE_STATUSES: readonly CardStatus[] = [...REQUEST_QUEUE_STATUSES, ...TASK_QUEUE_STATUSES]
 
