@@ -4,6 +4,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs, boolFlag } from '../src/cli/args.ts'
+import { isReadOnlyCommand } from '../src/cli/flush-policy.ts'
 import { setJsonMode } from '../src/cli/output.ts'
 import { UserError } from '../src/cli/errors.ts'
 import { findLocalBoardCli, findProjectRootForCli } from '../src/core/git.ts'
@@ -134,15 +135,13 @@ async function main(argv: string[]): Promise<number> {
   const module = await loadCommand(args.command)
   if (!module) throw new UserError(3, `неизвестная команда ${args.command}`)
   const code = (await module.default(args)) ?? 0
-  await flushAfterCommand(args.command)
+  await flushAfterCommand(args)
   return code
 }
 
-const NO_FLUSH = new Set(['adopt', 'backlog', 'init', 'upgrade', 'help', 'version'])
-
-/** После любой команды, меняющей доску, пересобрать бэклог при автообновлении. */
-async function flushAfterCommand(command: string): Promise<void> {
-  if (NO_FLUSH.has(command)) return
+/** После команды, меняющей доску, пересобрать бэклог при автообновлении. */
+async function flushAfterCommand(args: ReturnType<typeof parseArgs>): Promise<void> {
+  if (isReadOnlyCommand(args)) return
   try {
     const [{ findProject }, { openDb }, { refreshBacklogIfAuto }] = await Promise.all([
       import('../src/core/project.ts'),
@@ -151,7 +150,8 @@ async function flushAfterCommand(command: string): Promise<void> {
     ])
     const project = findProject(process.cwd())
     if (!project) return
-    const db = openDb(project.dbPath, { allowOutdated: true, allowNewer: true })
+    // Старый CLI не должен переписывать бэклог по базе новее своей схемы.
+    const db = openDb(project.dbPath, { allowOutdated: true })
     try {
       refreshBacklogIfAuto(db, project.root)
     } finally {

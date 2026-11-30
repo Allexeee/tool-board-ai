@@ -713,7 +713,8 @@ export function cancelCard(
 /**
  * Переоткрытие из `review`/`done`: статус `ready` (или `waiting`, если
  * зависимости не закрыты), попытка растёт, `reverted_at` очищается, прежний
- * держатель запоминается в `previous_holder`, карточка встаёт в начало очереди.
+ * держатель запоминается в `previous_holder`, карточка возвращается на своё
+ * сохранённое место в очереди.
  */
 export function reopenCard(
   db: DatabaseSync,
@@ -1332,7 +1333,7 @@ export function acceptCard(
 
 /**
  * Отклонение приёмки: возвращает карточку в работу к прошлому держателю,
- * если он свободен; иначе — в начало очереди.
+ * если он свободен; иначе — на сохранённое место в очереди.
  */
 export function rejectAcceptance(
   db: DatabaseSync,
