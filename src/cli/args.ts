@@ -13,6 +13,7 @@ export const COMMANDS_WITH_SUB = new Set([
   'idea',
   'tag',
   'acceptance',
+  'sync',
 ])
 
 // Флаги CLI из спецификации §12. Неизвестный флаг — ошибка ввода (код 3).

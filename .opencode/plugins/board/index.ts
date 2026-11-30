@@ -350,6 +350,23 @@ function backupArgs(input) {
   return args
 }
 
+function releaseArgs(input) {
+  const args = ['release', '--as', input.as, '--on-instruction', input.instruction]
+  if (input.package) args.push('--package', input.package)
+  if (input.no_review) args.push('--no-review')
+  flag(args, 'reason', input.reason)
+  return args
+}
+
+function finishArgs(input) {
+  const args = ['finish', input.id, '--summary', input.summary, '--as', input.as]
+  if (input.no_review) args.push('--no-review')
+  flag(args, 'on-instruction', input.instruction)
+  if (input.no_merge) args.push('--no-merge')
+  flag(args, 'merge-commit', input.merge_commit)
+  return args
+}
+
 function ideaArgs(input) {
   const args = ['idea', input.action]
   const a = input.action
@@ -814,10 +831,7 @@ export default Plugin.define({
               isError: true,
             }
           }
-          const args = ['release', '--as', input.as, '--on-instruction', input.instruction]
-          if (input.package) args.push('--package', input.package)
-          if (input.no_review) args.push('--no-review')
-          if (input.reason) args.push('--reason', input.reason)
+          const args = releaseArgs(input)
           return call(ctx, args, context)
         },
       })
@@ -862,11 +876,7 @@ export default Plugin.define({
               isError: true,
             }
           }
-          const args = ['finish', input.id, '--summary', input.summary, '--as', input.as]
-          if (input.no_review) args.push('--no-review')
-          if (input.instruction) args.push('--on-instruction', input.instruction)
-          if (input.no_merge) args.push('--no-merge')
-          if (input.merge_commit) args.push('--merge-commit', input.merge_commit)
+          const args = finishArgs(input)
           return call(ctx, args, context)
         },
       })
