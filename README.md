@@ -230,7 +230,7 @@ board card accept CORE-1 [--note "..."]
 board card accept CORE-1 --reject --reason "кнопка не та" --as owner
 ```
 
-Правила живут в `acceptance.rules`: `include`/`exclude` по группам, тегам, навыкам и путям; общий `exclude` снимает приёмку. Проверка идёт по заявленному scope и фактическому diff на `finish`. Явный `--owner-acceptance` / `--no-owner-acceptance` сильнее правил. В бэклоге карточки приёмки — в начале «Задачи для владельца»; в `now` — счётчик и пометка «ждёт приёмки».
+Правила живут в `acceptance.rules`: `include`/`exclude` по группам, тегам, навыкам и путям; общий `exclude` снимает приёмку. Проверка идёт по заявленному scope и фактическому diff на `finish`. Явный `--owner-acceptance` / `--no-owner-acceptance` сильнее правил. В бэклоге карточки приёмки — в начале «Задачи для владельца»; в `now` — счётчик и пометка «ТРЕБУЕТ ПРИЕМКИ».
 
 ## Настройки
 
