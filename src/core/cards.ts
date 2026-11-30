@@ -85,6 +85,7 @@ interface Row {
   importance: number | null
   urgency: number | null
   position: number | null
+  saved_position: number | null
   demons: number
   bubbles: number
   needs_merge: number
@@ -137,6 +138,7 @@ const toCard = (row: Row): Card => ({
   importance: row.importance,
   urgency: row.urgency,
   position: row.position,
+  savedPosition: row.saved_position ?? null,
   demons: row.demons ?? 0,
   bubbles: row.bubbles ?? 0,
   needsMerge: row.needs_merge === 1,

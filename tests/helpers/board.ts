@@ -66,6 +66,7 @@ export interface SeedCardInput extends Partial<NewCardInput> {
   importance?: number | null
   urgency?: number | null
   position?: number | null
+  savedPosition?: number | null
   scope?: string[]
   waiveDeps?: boolean
   doneAt?: string | null
@@ -115,6 +116,10 @@ export function seedCard(db: DatabaseSync, input: SeedCardInput = {}): Card {
   if (input.position !== undefined) {
     sets.push('position = ?')
     params.push(input.position)
+  }
+  if (input.savedPosition !== undefined) {
+    sets.push('saved_position = ?')
+    params.push(input.savedPosition)
   }
   if (input.scope !== undefined) {
     sets.push('scope = ?')

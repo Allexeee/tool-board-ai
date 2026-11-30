@@ -589,6 +589,7 @@ export function resumeCard(db: DatabaseSync, input: { id: string; actor: string 
       insertIntoQueue(db, card.id, { bubble: true, middle: true })
     }
 
+    refreshReadiness(db)
     const updated = getCard(db, card.id)!
     appendEvent(db, {
       type: 'card.resumed',
@@ -794,6 +795,7 @@ export function resumeAfterAnswer(db: DatabaseSync, cardId: string, actor: strin
       'update cards set status = ?, position = null, updated_at = ? where id = ?',
     ).run(status, at, cardId)
     insertIntoQueue(db, cardId, { bubble: true, middle: true })
+    refreshReadiness(db)
 
     const updated = getCard(db, cardId)!
     appendEvent(db, {

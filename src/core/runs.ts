@@ -3,7 +3,7 @@ import { UserError } from '../cli/errors.ts'
 import { getCard, listCards } from './cards.ts'
 import { nowIso } from './clock.ts'
 import { tx } from './db.ts'
-import { isSatisfied, listDeps } from './deps.ts'
+import { isSatisfied, listDeps, refreshReadiness } from './deps.ts'
 import { openQuestions } from './discussion.ts'
 import { appendEvent } from './events.ts'
 import type { Basis } from './events.ts'
@@ -373,6 +373,7 @@ function releaseCard(
   if (released.phase === 'task' && released.position === null) {
     insertIntoQueue(db, card.id, { bubble: true })
   }
+  refreshReadiness(db)
 
   appendEvent(db, {
     type: 'card.released',

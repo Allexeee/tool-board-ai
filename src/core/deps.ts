@@ -4,6 +4,8 @@ import { getCard } from './cards.ts'
 import { nowIso } from './clock.ts'
 import { tx } from './db.ts'
 import { appendEvent } from './events.ts'
+import { parkWaiting, reorderQueue, restoreWaiting } from './queue.ts'
+import type { Card } from './types.ts'
 
 /** Зависимость — направленное ребро `from → to`: `from` ждёт закрытия `to`. */
 const DEFAULT_ACTOR = 'system'
@@ -135,32 +137,76 @@ export function refreshReadiness(db: DatabaseSync): number {
   return tx(db, () => {
     const rows = db
       .prepare(
-        "select id, status from cards where phase = 'task' and status in ('waiting', 'ready') order by created_at, rowid",
+        "select id, status, position, saved_position from cards where phase = 'task' and status in ('waiting', 'ready') order by created_at, rowid",
       )
-      .all() as Array<{ id: string; status: string }>
+      .all() as Array<{
+      id: string
+      status: string
+      position: number | null
+      saved_position: number | null
+    }>
 
     let changed = 0
+    let parked = false
+    const restores: Array<{ id: string; before: Card; saved: number | null }> = []
+
     for (const row of rows) {
       const ready = listDeps(db, row.id).every((dep) => isSatisfied(db, dep))
       const wanted = ready ? 'ready' : 'waiting'
-      if (wanted === row.status) continue
-
       const before = getCard(db, row.id)!
+      if (wanted === row.status) {
+        if (wanted === 'waiting' && row.position !== null) {
+          parkWaiting(db, row.id)
+          parked = true
+        }
+        continue
+      }
+
       db.prepare('update cards set status = ?, updated_at = ? where id = ?').run(
         wanted,
         nowIso(),
         row.id,
       )
-      const after = getCard(db, row.id)!
+      if (wanted === 'waiting') {
+        parkWaiting(db, row.id)
+        parked = true
+        const after = getCard(db, row.id)!
+        appendEvent(db, {
+          type: 'card.readiness',
+          actor: DEFAULT_ACTOR,
+          subject: row.id,
+          before,
+          after,
+          note: 'зависимости не закрыты',
+        })
+      } else {
+        restores.push({ id: row.id, before, saved: row.saved_position })
+      }
+      changed++
+    }
+
+    // Сначала вернуть готовые на их места, затем один раз перенумеровать
+    // доступную очередь: waiting в неё не входит. Одинаковые saved_position
+    // возвращаются в порядке появления.
+    restores.sort(
+      (left, right) =>
+        (left.saved ?? Number.MAX_SAFE_INTEGER) -
+          (right.saved ?? Number.MAX_SAFE_INTEGER) ||
+        left.before.createdAt.localeCompare(right.before.createdAt) ||
+        left.before.id.localeCompare(right.before.id),
+    )
+    for (const item of restores) restoreWaiting(db, item.id, item.saved)
+    if (parked) reorderQueue(db)
+    for (const item of restores) {
+      const after = getCard(db, item.before.id)!
       appendEvent(db, {
         type: 'card.readiness',
         actor: DEFAULT_ACTOR,
-        subject: row.id,
-        before,
+        subject: item.before.id,
+        before: item.before,
         after,
-        note: ready ? 'зависимости закрыты' : 'зависимости не закрыты',
+        note: 'зависимости закрыты',
       })
-      changed++
     }
 
     return changed
