@@ -128,3 +128,21 @@ test('submit --no-decisions ставит карточку в очередь бе
     db.close()
   }
 })
+
+test('card edit --needs-confirmation ставит и снимает флаг', (t) => {
+  const dir = project(t)
+  const add = run(dir, ['card', 'add', '--group', 'UI', '--title', 'Маркер', '--skill', 'dev'])
+  assert.equal(add.code, 0, add.err)
+
+  const set = run(dir, ['card', 'edit', 'UI-1', '--needs-confirmation', '--as', 'owner'])
+  assert.equal(set.code, 0, set.err)
+  let db = openDb(join(dir, '.board', 'board.db'))
+  assert.equal(getCard(db, 'UI-1')!.needsConfirmation, true)
+  db.close()
+
+  const clear = run(dir, ['card', 'edit', 'UI-1', '--no-needs-confirmation', '--as', 'owner'])
+  assert.equal(clear.code, 0, clear.err)
+  db = openDb(join(dir, '.board', 'board.db'))
+  assert.equal(getCard(db, 'UI-1')!.needsConfirmation, false)
+  db.close()
+})

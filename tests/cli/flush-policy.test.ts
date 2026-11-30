@@ -26,6 +26,9 @@ test('чтение доски не пересобирает бэклог', () =>
     ['group', 'list'],
     ['acceptance', 'check', 'CORE-1'],
     ['acceptance', 'rule', 'list'],
+    ['term', 'list'],
+    ['term', 'show', 'Очередь'],
+    ['command', 'list'],
     ['setup', '--show'],
   ]) {
     assert.equal(readOnly(argv), true, argv.join(' '))
