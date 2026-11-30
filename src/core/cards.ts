@@ -57,6 +57,7 @@ const STATUSES: readonly CardStatus[] = [
   'in_progress',
   'blocked',
   'deferred',
+  'frozen',
   'review',
   'acceptance',
   'done',
@@ -85,6 +86,7 @@ interface Row {
   importance: number | null
   urgency: number | null
   position: number | null
+  saved_position: number | null
   demons: number
   bubbles: number
   needs_merge: number
@@ -137,6 +139,7 @@ const toCard = (row: Row): Card => ({
   importance: row.importance,
   urgency: row.urgency,
   position: row.position,
+  savedPosition: row.saved_position ?? null,
   demons: row.demons ?? 0,
   bubbles: row.bubbles ?? 0,
   needsMerge: row.needs_merge === 1,
@@ -379,15 +382,21 @@ export function editCard(
 
     const actor = requiredText(input.actor, 'нужен автор изменения')
     const patch = input.patch
+    if (patch.reviewRequired !== undefined && card.approvedAt !== null) {
+      throw new UserError(
+        3,
+        `менять флаг ревью (review_required) карточки ${card.id} после approve можно только через amend и повторное утверждение`,
+      )
+    }
     if (
-      patch.reviewRequired !== undefined &&
-      card.status !== 'new' &&
-      card.status !== 'shaping' &&
-      actor !== OWNER_SKILL
+      card.approvedAt !== null &&
+      (patch.needsMerge !== undefined ||
+        patch.ownerAcceptance !== undefined ||
+        patch.ownerAcceptanceManual !== undefined)
     ) {
       throw new UserError(
         3,
-        `менять review_required карточки ${card.id} после approve может только владелец`,
+        `флаги мержа и приёмки карточки ${card.id} после approve меняются через amend и повторное утверждение`,
       )
     }
     const touchesSpec =
@@ -440,6 +449,7 @@ export function editCard(
         params.push(skill)
         // Навык сменился: карточка переедет в конец новой очереди.
         sets.push('position = null')
+        sets.push('saved_position = null')
         if (skill === OWNER_SKILL) {
           // Owner-карточка — сразу задача владельца: без мержа и ревью.
           sets.push('phase = ?')

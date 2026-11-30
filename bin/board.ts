@@ -28,7 +28,7 @@ const HELP = `board — доска карточек для людей и аге�
   group list|add|rename     области проекта (префиксы карточек)
   card add|list|show|edit  карточки
   card shape|submit|spec-review|approve|amend|reject|verdict
-  card done|cancel|reopen|defer|resume
+  card done|cancel|reopen|freeze|unfreeze|defer|resume
   card scope add <ID> <path>
   card step add|done|remove|list
   card ref add|remove|list
@@ -40,7 +40,7 @@ const HELP = `board — доска карточек для людей и аге�
   decision add|list|supersede|obsolete
   term add|list|show
   command list
-  review list|package|finding|submit|waive
+  review list|package|finding|submit|waive|shell
   acceptance rule add|list|remove / check   правила приёмки владельцем
   idea add|list|edit|drop   идеи: карточки вне очереди, мержа и ревью
   tag add|list|rename|remove  реестр тегов карточек
@@ -51,9 +51,10 @@ const HELP = `board — доска карточек для людей и аге�
   --json                  машинный вывод
   --version               версия инструмента
   --as <id>               кто действует (журнал и проверки)
+  --on-instruction "..."  формулировка поручения владельца для owner-действий
   --scope <path>          файлы, которые карточке разрешено менять
   --acceptance "..."      критерий приёмки (можно несколько)
-  --tag <tag>             тег карточки: new, improve, review
+  --tag <tag>             тег карточки из реестра (board tag list; можно несколько)
   --review / --no-review  обязательное ревью после finish
   --importance 1..5       важность
   --urgency 1..5          срочность
@@ -67,30 +68,31 @@ const COMMAND_HELP: Record<string, string> = {
   adopt:
     'board adopt --check [--model-variant low|default|high|max] [--session-model provider/model] — план обновления: области, теги, профиль, приёмка, исполнители, бэклог и задачи из docs/inbox. Ничего не создаёт.',
   'card add':
-    'board card add [--group <P>] --title "<тип: заголовок>" --skill <s> [--new-group] [--spec "..."] [--acceptance "..."] [--tag new] [--importance 1..5] [--urgency 1..5] [--scope <path>] [--review|--no-review --reason "..."] [--no-needs-merge] [--as <id>]',
+    'board card add [--group <P>] --title "<тип: заголовок>" --skill <s> [--new-group] [--spec "..."] [--acceptance "..."] [--tag new] [--importance 1..5] [--urgency 1..5] [--scope <path>] [--review|--no-review --reason "..." --on-instruction "..."] [--no-needs-merge] --as <id>',
   'card edit':
-    'board card edit <ID> [--title ...] [--spec ...] [--acceptance ...] [--scope <path>] [--importance 1..5] [--urgency 1..5] [--review|--no-review] [--needs-merge|--no-needs-merge] [--owner-acceptance|--no-owner-acceptance] [--needs-confirmation|--no-needs-confirmation] [--tag ...|--clear-tags] [--as <id>]',
+    'board card edit <ID> --as <id> [--title ...] [--spec ...] [--acceptance ...] [--scope <path>] [--importance 1..5] [--urgency 1..5] [--review|--no-review --on-instruction "..."] [--needs-merge|--no-needs-merge] [--owner-acceptance|--no-owner-acceptance] [--needs-confirmation|--no-needs-confirmation] [--tag ...|--clear-tags]',
   'card shape': 'board card shape <ID> --as <исполнитель> [--from card.json]',
   'card submit': 'board card submit <ID> --as <исполнитель> [--no-decisions]',
   'card spec-review':
     'board card spec-review <ID> --as <ревьюер> --mode self|subagent --verdict done|reopen --note "..."',
-  'card approve': 'board card approve <ID>',
-  'card reopen': 'board card reopen <ID> --reason "..."',
-  'card step': 'board card step add <ID> "текст" | done <ID> <n> | remove <ID> <n> | list <ID>',
+  'card approve': 'board card approve <ID> --as <id> --on-instruction "..."',
+  'card reopen': 'board card reopen <ID> --as <id> --reason "..."',
+  'card step': 'board card step add <ID> "текст" --as <id> | done <ID> <n> --as <id> | remove <ID> <n> --as <id> | list <ID>',
   'card scope': 'board card scope add <ID> <path> [<path>...] --as <исполнитель>',
   'take': 'board take <ID> --as <исполнитель>',
-  'finish': 'board finish <ID> --as <исполнитель> --summary "..." [--no-merge] [--merge-commit <sha>]',
+  'finish': 'board finish <ID> --as <исполнитель> --summary "..." [--no-merge] [--merge-commit <sha>] [--no-review --on-instruction "..."]',
   'run start': 'board run start --as <исполнитель> (--cards ID,ID | --suggest 1|2|3)',
+  'run release': 'board run release <RUN> --as <id> --on-instruction "..." --reason "..."',
   'run note': 'board run note <RUN> --text "..." --as <ревьюер>',
   'queue move': 'board queue move <ID> --before <ID> | --top | --bottom',
   'group add': 'board group add <PREFIX> [--name <название>] [--as <id>]',
   'group rename':
     'board group rename <OLD> <NEW> [--merge] [--name <название>] [--dry-run] [--as <id>]',
   'review submit':
-    'board review submit <ID> --plan done|failed [--acceptance done|failed] --verdict done|reopen --reviewer <id> --note "..."',
+    'board review submit <ID> --plan done|failed [--acceptance done|failed] --verdict done|reopen --reviewer <id> --as <id> --note "..."',
   'review package':
-    'board review package [--since <ref>] [--verdict done|reopen --reviewer <id> --note "..." --findings findings.json]',
-  'review waive': 'board review waive <ID> --reason "..." --as owner',
+    'board review package [--since <ref>] [--verdict done|reopen --reviewer <id> --as <id> --note "..." --findings findings.json]',
+  'review waive': 'board review waive <ID> --as <id> --on-instruction "..." --reason "..."',
   'idea add': 'board idea add "текст" [--title "..."] [--as <id>]',
   'idea list': 'board idea list [--json]',
   'idea edit': 'board idea edit <ID> [--text "..."] [--title "..."] [--as <id>]',
@@ -99,12 +101,15 @@ const COMMAND_HELP: Record<string, string> = {
   'tag list': 'board tag list [--json]',
   'tag rename': 'board tag rename <old> <new> [--as <id>]',
   'tag remove': 'board tag remove <name> [--as <id>]',
-  'card accept': 'board card accept <ID> [--note "..."] | --reject --reason "..." --as owner',
+  'card accept': 'board card accept <ID> --as <id> --on-instruction "..." [--note "..."] | --reject --reason "..."',
+  'executor add': 'board executor add <id> --kind agent|human --skills <s> --as <id> --on-instruction "..."',
+  'executor edit': 'board executor edit <id> --as <id> --on-instruction "..." [--skills ...] [--run-size 1..3]',
+  'executor remove': 'board executor remove <id> --as <id> --on-instruction "..."',
   'acceptance rule':
     'board acceptance rule add <name> [--include-group G] [--include-tag T] [--include-skill S] [--include-path P] [--exclude-tag T] ... | list | remove <name>',
   'acceptance check': 'board acceptance check <ID>',
   'card tag': 'board card tag add|remove|list <ID> [тег] [--as <id>]',
-  'release': 'board release [--package <executor|skill>] [--no-review --reason "..."] --as owner',
+  'release': 'board release --as <id> --on-instruction "..." [--package <executor|skill>] [--no-review --reason "..."]',
   'bump': 'board bump patch|minor|major',
   setup:
     'board setup [--show] [--defaults] [--profile auto|low|default|high|max|custom] [--model-variant low|default|high|max] [--session-model provider/model] [--spec-review auto|none|self|subagent] [--max-spec N] [--large-spec N] [--branch-main NAME] [--branch-dev NAME] [--sync <git-url>] [--backlog-path <path>] [--backlog-refresh <sec>] [--backlog-auto|--no-backlog-auto] [--run-review ...] [--reviewer-model provider/model]',

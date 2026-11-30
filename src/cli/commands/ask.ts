@@ -3,6 +3,7 @@ import { openDb } from '../../core/db.ts'
 import { blockCard } from '../../core/lifecycle.ts'
 import { findProject } from '../../core/project.ts'
 import { boolFlag, stringFlag, type ParsedArgs } from '../args.ts'
+import { actorFlag } from '../authority.ts'
 import { UserError } from '../errors.ts'
 import { ok } from '../output.ts'
 
@@ -18,7 +19,7 @@ export default async function command(args: ParsedArgs) {
       throw new UserError(3, 'использование: board ask UI-1 "вопрос" --as developer [--block]')
     }
 
-    const actor = stringFlag(args, 'as') ?? 'owner'
+    const actor = actorFlag(args, 'board ask UI-1 "вопрос" --as <исполнитель> [--block]')
     const question = ask(db, {
       cardId,
       author: actor,

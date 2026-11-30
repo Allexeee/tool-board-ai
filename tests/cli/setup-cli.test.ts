@@ -62,17 +62,21 @@ test('setup: все режимы обновляются флагами', (t) => 
   assert.deepEqual(shown.specReview, { mode: 'self', maxSpecChars: 2000, largeSpecChars: 4000 })
 })
 
-test('setup: создаёт и удаляет board-reviewer.md по модели', (t) => {
+test('setup: создаёт и удаляет обоих read-only агентов по модели', (t) => {
   const fixture = makeBoard()
   t.after(fixture.close)
-  const agent = join(fixture.root, '.opencode', 'agents', 'board-reviewer.md')
+  const reviewer = join(fixture.root, '.opencode', 'agents', 'board-reviewer.md')
+  const auditor = join(fixture.root, '.opencode', 'agents', 'auditor.md')
 
   json(fixture.root, ['setup', '--reviewer-model', 'acme/reviewer'])
-  assert.match(readFileSync(agent, 'utf8'), /model: acme\/reviewer/)
-  assert.doesNotMatch(readFileSync(agent, 'utf8'), /#max|#high/)
+  for (const agent of [reviewer, auditor]) {
+    assert.match(readFileSync(agent, 'utf8'), /model: acme\/reviewer/)
+    assert.doesNotMatch(readFileSync(agent, 'utf8'), /#max|#high/)
+  }
 
   json(fixture.root, ['setup', '--reviewer-model', ''])
-  assert.equal(existsSync(agent), false)
+  assert.equal(existsSync(reviewer), false)
+  assert.equal(existsSync(auditor), false)
 })
 
 test('setup: создаёт board-reviewer.md из effective-модели сессии', (t) => {

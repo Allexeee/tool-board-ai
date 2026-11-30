@@ -2,6 +2,7 @@ import { openDb } from '../../core/db.ts'
 import { findProject } from '../../core/project.ts'
 import { addTag, listTags, removeTag, renameTag, type Tag } from '../../core/tags.ts'
 import { stringFlag, type ParsedArgs } from '../args.ts'
+import { actorFlag } from '../authority.ts'
 import { UserError } from '../errors.ts'
 import { ok } from '../output.ts'
 
@@ -12,12 +13,12 @@ export default async function command(args: ParsedArgs) {
   const project = findProject(process.cwd())
   if (!project) throw new UserError(3, 'проект не найден: выполните board init')
   const db = openDb(project.dbPath)
-  const actor = stringFlag(args, 'as') ?? 'owner'
+  const actor = (): string => actorFlag(args, `${USAGE} --as <исполнитель>`)
 
   const add = (args: ParsedArgs): number => {
     const name = args.positionals[0]
     if (!name) throw new UserError(3, USAGE)
-    const tag = addTag(db, { name, description: stringFlag(args, 'description'), actor })
+    const tag = addTag(db, { name, description: stringFlag(args, 'description'), actor: actor() })
     ok(tag, `${tag.name} добавлен${tag.description ? ': ' + tag.description : ''}`)
     return 0
   }
@@ -31,7 +32,7 @@ export default async function command(args: ParsedArgs) {
   const rename = (args: ParsedArgs): number => {
     const [from, to] = args.positionals
     if (!from || !to) throw new UserError(3, USAGE)
-    const tag = renameTag(db, { from, to, actor, root: project.root })
+    const tag = renameTag(db, { from, to, actor: actor(), root: project.root })
     ok(tag, `${from} → ${tag.name}`)
     return 0
   }
@@ -39,7 +40,7 @@ export default async function command(args: ParsedArgs) {
   const remove = (args: ParsedArgs): number => {
     const name = args.positionals[0]
     if (!name) throw new UserError(3, USAGE)
-    const tag = removeTag(db, { name, actor })
+    const tag = removeTag(db, { name, actor: actor() })
     ok(tag, `${tag.name} удалён`)
     return 0
   }

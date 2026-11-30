@@ -84,6 +84,7 @@ const GITIGNORE_ENTRIES = [
   '.worktrees/',
   '.drafts/',
   '.opencode/agents/board-reviewer.md',
+  '.opencode/agents/auditor.md',
   'docs/board/BACKLOG.md',
   'docs/board/BACKLOG.html',
   'docs/board/Inter.ttf',

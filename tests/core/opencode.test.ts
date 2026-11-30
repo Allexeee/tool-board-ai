@@ -69,6 +69,9 @@ test('аудитор: read-only и чек-лист', () => {
   assert.match(source, /Полнота spec/)
   assert.match(source, /в чат/)
   assert.match(source, /оркестратор/)
+  assert.match(source, /resource: "board review shell\*"/)
+  assert.match(source, /resource: "board_\*"/)
+  assert.match(source, /action: "board_\*"/)
   assert.match(source, /resource: "\*"\n    effect: deny/)
 })
 
@@ -88,6 +91,17 @@ test('закоммиченные .opencode файлы совпадают с ша
   }
   const agents = readFileSync(new URL('../../AGENTS.md', import.meta.url), 'utf8')
   assert.ok(eol(agents).includes(eol(AGENTS_BLOCK)), 'AGENTS.md: блок board совпадает')
+})
+
+test('документация открывает бэклог через browser.tabs.open, а не preview', () => {
+  for (const file of ['AGENTS.md', '.opencode/skills/board-now/SKILL.md', 'README.md']) {
+    const text = readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8')
+    assert.doesNotMatch(text, /browser\.preview/, file)
+  }
+  for (const file of ['AGENTS.md', '.opencode/skills/board-now/SKILL.md', 'README.md']) {
+    const text = readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8')
+    assert.match(text, /browser\.tabs\.open/, file)
+  }
 })
 
 test('примеры префиксов в AGENTS и навыке проходят валидатор', () => {
@@ -287,6 +301,17 @@ test('плагин собирает аргументы подкоманд кар
   assert.deepEqual(cardArgs({ action: 'step', sub: 'done', id: 'UI-1', index: 2 }), [
     'card', 'step', 'done', 'UI-1', '2',
   ])
+  assert.deepEqual(cardArgs({ action: 'reopen', id: 'UI-1', reason: 'ошибка', defect: true, as: 'developer' }), [
+    'card', 'reopen', 'UI-1', '--reason', 'ошибка', '--defect', '--as', 'developer',
+  ])
+  assert.deepEqual(
+    cardArgs({ action: 'freeze', id: 'UI-1', reason: 'следующий релиз', as: 'developer', instruction: 'заморозь' }),
+    ['card', 'freeze', 'UI-1', '--reason', 'следующий релиз', '--as', 'developer', '--on-instruction', 'заморозь'],
+  )
+  assert.deepEqual(
+    cardArgs({ action: 'unfreeze', id: 'UI-1', as: 'developer', instruction: 'разморозь' }),
+    ['card', 'unfreeze', 'UI-1', '--as', 'developer', '--on-instruction', 'разморозь'],
+  )
   assert.deepEqual(
     cardArgs({ action: 'ref', sub: 'add', id: 'UI-1', kind: 'doc', value: 'docs/x.md', title: 't' }),
     ['card', 'ref', 'add', 'UI-1', '--kind', 'doc', '--value', 'docs/x.md', '--title', 't'],
@@ -302,6 +327,25 @@ test('плагин собирает аргументы подкоманд кар
   ])
   assert.deepEqual(cardArgs({ action: 'resume', id: 'UI-1', as: 'owner' }), [
     'card', 'resume', 'UI-1', '--as', 'owner',
+  ])
+  assert.deepEqual(cardArgs({ action: 'tag', sub: 'add', id: 'UI-1', value: 'new', as: 'developer' }), [
+    'card', 'tag', 'add', 'UI-1', 'new', '--as', 'developer',
+  ])
+  assert.deepEqual(cardArgs({ action: 'tag', sub: 'list', id: 'UI-1' }), [
+    'card', 'tag', 'list', 'UI-1',
+  ])
+  assert.deepEqual(
+    cardArgs({
+      action: 'list',
+      group: 'UI',
+      holder: 'developer',
+      acceptance_only: true,
+      limit: 5,
+    }),
+    ['card', 'list', '--group', 'UI', '--holder', 'developer', '--acceptance-only', '--limit', '5'],
+  )
+  assert.deepEqual(cardArgs({ action: 'show', id: 'UI-1', events: true, limit: 5 }), [
+    'card', 'show', 'UI-1', '--events', '--limit', '5',
   ])
 })
 
@@ -327,6 +371,45 @@ test('плагин собирает аргументы run note, очереди 
   assert.deepEqual(buildArgs(source, 'backupArgs')({ action: 'backup', out: 'C:/x.db' }), [
     'backup', 'C:/x.db',
   ])
+  assert.deepEqual(
+    buildArgs(source, 'releaseArgs')({
+      as: 'developer',
+      instruction: 'выпусти 1.2.0',
+      package: 'dev',
+      no_review: true,
+      reason: 'срочно',
+    }),
+    [
+      'release', '--as', 'developer', '--on-instruction', 'выпусти 1.2.0',
+      '--package', 'dev', '--no-review', '--reason', 'срочно',
+    ],
+  )
+  assert.deepEqual(
+    buildArgs(source, 'finishArgs')({
+      id: 'CORE-1',
+      summary: 'сделано',
+      as: 'developer',
+      no_review: true,
+      instruction: 'закрой без ревью',
+      no_merge: true,
+      merge_commit: 'abc123',
+    }),
+    [
+      'finish', 'CORE-1', '--summary', 'сделано', '--as', 'developer', '--no-review',
+      '--on-instruction', 'закрой без ревью', '--no-merge', '--merge-commit', 'abc123',
+    ],
+  )
+})
+
+test('плагин: setup передаёт model_variant/session_model, card add требует skill', () => {
+  const root = tmp()
+  writeOpenCodeFiles(root)
+  const plugin = pluginSource(root)
+  assert.match(plugin, /model_variant/)
+  assert.match(plugin, /session_model/)
+  assert.match(plugin, /--model-variant/)
+  assert.match(plugin, /--session-model/)
+  assert.match(plugin, /нужен skill/)
 })
 
 test('плагин передаёт в card add приоритеты, scope, теги и note', () => {
@@ -383,12 +466,21 @@ test('плагин объявляет tool-ы touch, doctor, backup, release, qu
   writeOpenCodeFiles(root)
   const plugin = pluginSource(root)
 
-  for (const name of ['queue', 'touch', 'doctor', 'backup', 'release']) {
+  for (const name of ['queue', 'touch', 'doctor', 'backup', 'bump', 'sync', 'release']) {
     assert.match(plugin, new RegExp(`name: '${name}'`), name)
   }
   assert.match(plugin, /name: 'run'/)
   assert.match(plugin, /a === 'note'/)
-  assert.match(plugin, /input\.as !== 'owner'/)
+  assert.match(plugin, /ownerActions/)
+  assert.match(plugin, /input\.as === 'owner'/)
+  assert.match(plugin, /--on-instruction/)
+  assert.match(plugin, /no_review/)
+  assert.match(plugin, /--package/)
+  assert.match(plugin, /--no-merge/)
+  assert.match(plugin, /merge-commit/)
+  assert.match(plugin, /function releaseArgs/)
+  assert.match(plugin, /function finishArgs/)
+  assert.match(plugin, /release',\s*'--as'/)
 })
 
 test('ревьюер: shell только read-only, мутации отклонены', () => {
@@ -398,12 +490,15 @@ test('ревьюер: shell только read-only, мутации отклон�
   })
   const agent = readFileSync(join(root, '.opencode', 'agents', 'board-reviewer.md'), 'utf8')
 
-  assert.match(agent, /resource: "git diff\*"/)
-  assert.match(agent, /resource: "board review list\*"/)
-  assert.match(agent, /resource: "board run note\*"/)
+  assert.match(agent, /resource: "board review shell\*"/)
+  assert.match(agent, /resource: "board_\*"/)
+  assert.doesNotMatch(agent, /resource: "git diff\*"/)
   assert.doesNotMatch(agent, /- action: shell\n {4}resource: "\*"\n {4}effect: allow/)
   assert.match(agent, /Тесты не гоняй/)
   assert.match(agent, /это отклоняется правами/)
+  assert.match(agent, /оркестратор/)
+  assert.doesNotMatch(agent, /board run note/)
+  assert.doesNotMatch(agent, /board review submit/)
 })
 
 test('reviewer agent берёт effective-модель сессии, если настройка пуста', () => {
@@ -443,6 +538,9 @@ test('spec-review и review команды — оркестраторы с plan/
   assert.match(spec, /card spec-review/)
   assert.match(spec, /specReview\.mode/)
   assert.match(spec, /board card submit/)
+  assert.match(spec, /--no-decisions/)
+  assert.match(spec, /needs_confirmation/)
+  assert.match(spec, /открытые вопросы/)
   assert.match(spec, /При `reopen` submit не делай/)
   assert.match(review, /subagent: false/)
   assert.match(review, /--plan done\|failed/)
@@ -485,6 +583,31 @@ test('writeOpenCodeFiles обновляет сгенерированные фа�
   const refreshed = writeOpenCodeFiles(root, { refresh: true })
   assert.ok(refreshed.updated.some((path) => path.includes('plugins/board/index.ts')))
   assert.match(readFileSync(plugin, 'utf8'), /board_setup/)
+})
+
+test('refresh переписывает устаревшие агенты ревьюера и аудитора', () => {
+  const root = tmp()
+  mkdirSync(join(root, '.opencode', 'agents'), { recursive: true })
+  for (const name of ['board-reviewer', 'auditor']) {
+    writeFileSync(
+      join(root, '.opencode', 'agents', `${name}.md`),
+      '---\npermissions:\n  - action: shell\n    resource: "git diff*"\n    effect: allow\n---\nстарый агент\n',
+      'utf8',
+    )
+  }
+
+  const result = writeOpenCodeFiles(root, {
+    refresh: true,
+    settings: { ...DEFAULT_SETTINGS, reviewer: { model: 'acme/main' } },
+  })
+  assert.ok(result.updated.some((path) => path.includes('agents/board-reviewer.md')))
+  assert.ok(result.updated.some((path) => path.includes('agents/auditor.md')))
+  for (const name of ['board-reviewer', 'auditor']) {
+    const agent = readFileSync(join(root, '.opencode', 'agents', `${name}.md`), 'utf8')
+    assert.match(agent, /resource: "board review shell\*"/, name)
+    assert.match(agent, /action: "board_\*"/, name)
+    assert.doesNotMatch(agent, /resource: "git diff\*"/, name)
+  }
 })
 
 test('существующий AGENTS.md сохраняется, блок board добавляется', () => {
@@ -538,6 +661,8 @@ test('четыре навыка: разные description и свои прави
   assert.match(read('board-work'), /Сделал \{ID\}/)
   assert.match(read('board-work'), /Начинаю RUN-/)
   assert.doesNotMatch(read('board-work'), /Перехожу/)
+  assert.match(read('board-run'), /код отклонит/)
+  assert.match(read('board-spec'), /не больше 7 находок/)
   assert.match(read('board-run'), /Завершил \{RUN\}/)
   assert.match(read('board-run'), /Что сделано/)
   assert.match(read('board-run'), /Решения, которые я принял сам/)
@@ -646,22 +771,26 @@ test('card схема принимает verdict для spec-review', () => {
   assert.match(plugin.slice(start, end), /verdict: \{ type: 'string' \}/)
 })
 
-test('ревьюер не создаёт карточки и пишет итоги в run note', () => {
+test('ревьюер не пишет в доску, итог возвращает текстом', () => {
   const source = reviewerAgentSource('acme/main')
   assert.match(source, /не создавай карточки/i)
-  assert.match(source, /board run note/)
-  assert.match(source, /7 находок/)
-  assert.match(source, /--reviewer/)
-  assert.match(source, /--verdict done\|reopen/)
+  assert.match(source, /оркестратор/)
+  assert.doesNotMatch(source, /board run note/)
+  assert.match(source, /не больше 7/)
+  assert.match(source, /done.*reopen/s)
 })
 
 test('ревьюер: shell deny * до allowlist', () => {
   const source = reviewerAgentSource('acme/main')
   const denyAll = source.indexOf('  - action: shell\n    resource: "*"\n    effect: deny')
-  const allowDiff = source.indexOf('  - action: shell\n    resource: "git diff*"\n    effect: allow')
+  const allowDiff = source.indexOf(
+    '  - action: shell\n    resource: "board review shell*"\n    effect: allow',
+  )
   assert.ok(denyAll >= 0, 'deny * есть')
   assert.ok(allowDiff > denyAll, 'deny * идёт до allowlist')
-  assert.match(source, /board card spec-review\*/)
+  assert.match(source, /resource: "board review shell\*"/)
+  assert.match(source, /resource: "board_\*"/)
+  assert.match(source, /action: "board_\*"/)
 })
 
 test('board-work: целевые тесты на карточке, полный прогон перед релизом', () => {
@@ -690,6 +819,25 @@ test('команда ревью описывает пакет, бюджет и �
   assert.match(command, /7 находок/)
   assert.match(command, /--kind review/)
   assert.match(command, /только дельта/)
+})
+
+test('AGENTS и board-work: продолжение done-карточки и defect', () => {
+  const root = tmp()
+  writeOpenCodeFiles(root)
+  const agents = readFileSync(join(root, 'AGENTS.md'), 'utf8')
+  const work = readFileSync(join(root, '.opencode', 'skills', 'board-work', 'SKILL.md'), 'utf8')
+  const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8')
+
+  for (const text of [agents, work]) {
+    assert.match(text, /карточка-продолжение/)
+    assert.match(text, /ref link/)
+    assert.match(text, /spec review/)
+    assert.match(text, /defect/)
+    assert.match(text, /12 часов/)
+  }
+  assert.match(agents, /что меняется в spec/)
+  assert.match(readme, /карточкой-продолжением/)
+  assert.match(readme, /12 часов/)
 })
 
 test('AGENTS и board-work описывают ревью пакетом', () => {

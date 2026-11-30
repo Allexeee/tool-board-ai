@@ -1,9 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
-import { writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { existsSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { makeBoard, seedCard } from '../helpers/board.ts'
+import { initProject } from '../../src/core/project.ts'
+import { makeRepo } from '../helpers/repo.ts'
 
 const bin = resolve('bin/board.ts')
 
@@ -28,6 +30,65 @@ function fixture(t: { after: (fn: () => void) => void }) {
   t.after(board.close)
   return board
 }
+
+test('review shell: allow-list git/board и запрет обхода', (t) => {
+  const repo = makeRepo()
+  t.after(repo.close)
+  initProject(repo.root)
+
+  const head = run(repo.root, ['review', 'shell', 'git', 'rev-parse', 'HEAD'])
+  assert.equal(head.code, 0, head.err)
+  assert.match(head.out, /^[0-9a-f]{40}/)
+
+  const list = run(repo.root, ['review', 'shell', 'board', 'card', 'list', '--json'])
+  assert.equal(list.code, 0, list.err)
+
+  // Разрешённые опции доходят до git/доски, а не съедаются парсером board.
+  const log = run(repo.root, ['review', 'shell', 'git', 'log', '--oneline'])
+  assert.equal(log.code, 0, log.err)
+  assert.match(log.out, /init/)
+
+  const limited = run(repo.root, ['review', 'shell', 'board', 'card', 'list', '--json', '--limit', '5'])
+  assert.equal(limited.code, 0, limited.err)
+
+  // Явная граница `--` тоже работает.
+  const dashed = run(repo.root, ['review', 'shell', '--', 'git', 'rev-parse', 'HEAD'])
+  assert.equal(dashed.code, 0, dashed.err)
+
+  const difftool = run(repo.root, ['review', 'shell', 'git', 'difftool'])
+  assert.equal(difftool.code, 3)
+  assert.match(difftool.err, /запрещена|git diff/)
+
+  const output = run(repo.root, ['review', 'shell', 'git', 'diff', '--output=x'])
+  assert.equal(output.code, 3)
+  assert.match(output.err, /--output/)
+
+  const add = run(repo.root, [
+    'review', 'shell', 'board', 'card', 'add',
+    '--group', 'UI', '--title', 'x', '--skill', 'dev',
+  ])
+  assert.equal(add.code, 3)
+  assert.match(add.err, /не разрешена/)
+})
+
+test('review shell: внешний diff из .git/config не исполняется', (t) => {
+  const repo = makeRepo()
+  t.after(repo.close)
+  initProject(repo.root)
+
+  const marker = join(repo.root, 'ext-diff-ran.txt')
+  writeFileSync(join(repo.root, 'ext-diff.cjs'), `require('fs').writeFileSync(${JSON.stringify(marker)}, 'x')\n`)
+  writeFileSync(join(repo.root, 'README.md'), '# repo changed\n')
+  execFileSync('git', ['config', 'diff.external', 'node ext-diff.cjs'], {
+    cwd: repo.root,
+    windowsHide: true,
+  })
+
+  const diff = run(repo.root, ['review', 'shell', 'git', 'diff'])
+  assert.equal(diff.code, 0, diff.err)
+  assert.match(diff.out, /changed/)
+  assert.equal(existsSync(marker), false, 'внешний diff не должен запускаться')
+})
 
 test('review list отдаёт reopens, прошлые вердикты и открытые findings', (t) => {
   const { root, db } = fixture(t)
@@ -127,6 +188,7 @@ test('второй review reopen через CLI требует владельц�
     '--verdict', 'reopen',
     '--note', 'решение',
     '--reviewer', 'owner',
+    '--as', 'owner',
   ])
   assert.equal(owner.code, 0, owner.err)
 })

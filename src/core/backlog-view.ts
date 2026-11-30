@@ -14,6 +14,7 @@ const ROW_COLORS: Array<{ status: string; color: string }> = [
   { status: 'acceptance', color: '#fb923c' },
   { status: 'blocked', color: '#f87171' },
   { status: 'deferred', color: '#6b7280' },
+  { status: 'frozen', color: '#64748b' },
   { status: 'done', color: '#16a34a' },
   { status: 'idea', color: '#2dd4bf' },
 ]
@@ -357,6 +358,21 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
         rows,
         data.deferred.map(() => 'status-deferred'),
       )}</details></section>`,
+    )
+  }
+
+  if (data.frozen.length > 0) {
+    const rows = data.frozen.map((item) => [
+      `<td class="id">${esc(idLabel(item))}</td>`,
+      `<td>${esc(item.title)}</td>`,
+      `<td class="note reason"><div class="clamp2">${esc(item.reason ?? item.note)}</div></td>`,
+    ])
+    parts.push(
+      `<section><h2>Замороженные (${data.frozen.length})</h2>${table(
+        ['ID', 'Заголовок', 'Причина'],
+        rows,
+        data.frozen.map(() => 'status-frozen'),
+      )}</section>`,
     )
   }
 

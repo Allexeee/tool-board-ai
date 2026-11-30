@@ -15,6 +15,7 @@ export type NowViewKind = 0 | 1 | 2 | 3
 
 export interface NowHeader {
   doneToday: number
+  doneLast12h: number
   devAhead: number
   lastDone: Card[]
 }
@@ -54,6 +55,7 @@ export interface NowView {
   skills?: string[]
   cards?: Card[]
   queue?: Card[]
+  waiting?: Card[]
   probableRuns?: NowProbableRun[]
   untagged?: number
   executors?: NowAgentTasks[]
@@ -109,23 +111,26 @@ export function nowData(db: DatabaseSync, options: NowOptions): NowView {
 
 /**
  * Заголовок (§11.1): сделано сегодня — done с `done_at` сегодняшних суток;
- * dev опережает main — `needs_merge` в `dev`, не в `main` и без revert (§7.3);
- * последние пять done — по `done_at` по убыванию.
+ * готово за 12 часов — окно, в котором агент может продолжить или переоткрыть
+ * недавнюю карточку; dev опережает main — `needs_merge` в `dev`, не в `main`
+ * и без revert (§7.3); последние done — только за 12 часов, по убыванию.
  */
 function computeHeader(db: DatabaseSync): NowHeader {
   const all = listCards(db)
   const start = todayStartIso()
+  const twelveHoursAgo = new Date(Date.now() - 12 * 60 * 60 * 1000).toISOString()
 
   const done = all.filter((card) => card.status === 'done' && card.doneAt !== null)
   const doneToday = done.filter((card) => card.doneAt! >= start).length
+  const recent = done.filter((card) => card.doneAt! >= twelveHoursAgo)
   const devAhead = all.filter(
     (card) => card.needsMerge && card.inDev && !card.inMain && card.revertedAt === null,
   ).length
-  const lastDone = [...done]
-    .sort((left, right) => right.doneAt!.localeCompare(left.doneAt!))
-    .slice(0, 5)
+  const lastDone = [...recent].sort((left, right) =>
+    right.doneAt!.localeCompare(left.doneAt!),
+  )
 
-  return { doneToday, devAhead, lastDone }
+  return { doneToday, doneLast12h: recent.length, devAhead, lastDone }
 }
 
 /** Вкладка владельцу §11.2: подтверждение, owner-карточки в ready, открытые вопросы. */
@@ -239,7 +244,7 @@ function cardsForAgent(
   const loose = listCards(db, { group: filters.group, skill: filters.skill }).filter(
     (card) =>
       isQueueStatus(card.status) &&
-      card.position === null &&
+      (card.position === null || card.status === 'waiting') &&
       card.skill !== null &&
       skills.includes(card.skill) &&
       (card.holder === null || card.holder === executor.id),
@@ -255,6 +260,7 @@ function byGroupSeq(left: Card, right: Card): number {
 }
 
 function byCardOrder(left: Card, right: Card): number {
+  const waiting = (card: Card): number => (card.status === 'waiting' ? 1 : 0)
   const current = (card: Card): number =>
     card.position === null &&
     (card.status === 'in_progress' ||
@@ -264,6 +270,7 @@ function byCardOrder(left: Card, right: Card): number {
       ? 0
       : 1
   return (
+    waiting(left) - waiting(right) ||
     current(left) - current(right) ||
     Number(left.position === null) - Number(right.position === null) ||
     (left.position ?? 0) - (right.position ?? 0) ||
@@ -277,7 +284,7 @@ function openCards(
   db: DatabaseSync,
   executorId: string,
   filters: NowFilters,
-): Pick<NowView, 'queue' | 'moreQueue'> {
+): Pick<NowView, 'queue' | 'waiting' | 'moreQueue'> {
   const all = filters.all === true
   const holder = filters.mine ? executorId : undefined
   const limit = all ? Infinity : (filters.limit ?? QUEUE_LIMIT)
@@ -291,22 +298,50 @@ function openCards(
     },
     filters.phase,
   )
+  const statusFilter = filters.status
+  const waitingAllowed =
+    statusFilter === undefined ||
+    (Array.isArray(statusFilter)
+      ? statusFilter.includes('waiting')
+      : statusFilter === 'waiting')
   const loose = listCards(db, {
     status: filters.status,
     group: filters.group,
     skill: filters.skill,
     holder,
   })
-    .filter((card) => isQueueStatus(card.status) && card.position === null)
+    .filter(
+      (card) =>
+        isQueueStatus(card.status) &&
+        card.position === null &&
+        card.status !== 'waiting',
+    )
     .filter((card) => filters.phase === undefined || card.phase === filters.phase)
     .sort(
       (left, right) =>
         left.createdAt.localeCompare(right.createdAt) || byGroupSeq(left, right),
     )
-  const cards = [...queue, ...loose]
+  const waiting = waitingAllowed
+    ? listCards(db, {
+        status: 'waiting',
+        group: filters.group,
+        skill: filters.skill,
+        holder,
+      })
+        .filter((card) => filters.phase === undefined || card.phase === filters.phase)
+        .sort(
+          (left, right) =>
+            (left.savedPosition ?? Number.MAX_SAFE_INTEGER) -
+              (right.savedPosition ?? Number.MAX_SAFE_INTEGER) ||
+            left.createdAt.localeCompare(right.createdAt) ||
+            byGroupSeq(left, right),
+        )
+    : []
+  const available = [...queue, ...loose]
   return {
-    queue: cards.slice(0, limit),
-    moreQueue: cards.length > limit ? cards.length - limit : 0,
+    queue: available.slice(0, limit),
+    waiting,
+    moreQueue: available.length > limit ? available.length - limit : 0,
   }
 }
 
@@ -327,6 +362,7 @@ const STATUS_WORDS: Record<CardStatus, string> = {
   in_progress: 'В работе',
   blocked: 'Заблокирована',
   deferred: 'Отложена',
+  frozen: 'Заморожена',
   review: 'Ждёт финального ревью',
   acceptance: 'ТРЕБУЕТ ПРИЕМКИ',
   done: 'Сделано',
@@ -345,6 +381,7 @@ const STATUS_COLORS: Partial<Record<CardStatus, ColorName>> = {
   acceptance: 'yellow',
   blocked: 'yellow',
   deferred: 'gray',
+  frozen: 'gray',
   approval: 'pink',
   done: 'green',
   cancelled: 'gray',
@@ -434,8 +471,10 @@ function cardLine(card: Card, painter: Painter): string {
 
 function renderOpen(lines: string[], data: NowView, painter: Painter): void {
   const { header } = data
-  lines.push(`СДЕЛАНО СЕГОДНЯ: ${header.doneToday} · dev опережает main на ${header.devAhead}`)
-  lines.push('ПОСЛЕДНИЕ 5 DONE')
+  lines.push(
+    `ГОТОВО ЗА 12 ЧАСОВ: ${header.doneLast12h} · сделано сегодня: ${header.doneToday} · dev опережает main на ${header.devAhead}`,
+  )
+  lines.push('ПОСЛЕДНИЕ DONE ЗА 12 ЧАСОВ')
   for (const card of header.lastDone) {
     lines.push(`  ${card.id.padEnd(7)} ${card.title}  ${card.skill ?? ''}`)
   }
@@ -451,6 +490,16 @@ function renderOpen(lines: string[], data: NowView, painter: Painter): void {
       )
     }
     if (data.moreQueue) lines.push('  ...')
+  }
+  if (data.waiting && data.waiting.length > 0) {
+    lines.push(`ЖДУТ (${data.waiting.length})`)
+    for (const card of data.waiting) {
+      const saved =
+        card.savedPosition === null ? '' : ` · вернётся на ${card.savedPosition}`
+      lines.push(
+        `  ${card.id.padEnd(7)} ${card.title}  ${statusWord(card, painter)}${saved}`,
+      )
+    }
   }
 }
 

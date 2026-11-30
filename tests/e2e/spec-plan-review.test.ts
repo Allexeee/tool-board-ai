@@ -45,7 +45,7 @@ test('spec → plan → run review → findings → fix run', (t) => {
     '--run-review', 'subagent',
     '--reviewer-model', 'acme/reviewer',
   ])
-  ok(root, ['executor', 'add', 'developer', '--kind', 'agent', '--skills', 'dev'])
+  ok(root, ['executor', 'add', 'developer', '--kind', 'agent', '--skills', 'dev', '--as', 'owner'])
 
   const cards = ['UI-1', 'UI-2', 'UI-3']
   for (const [index, id] of cards.entries()) {
@@ -103,18 +103,19 @@ test('spec → plan → run review → findings → fix run', (t) => {
       '--plan', 'done',
       '--verdict', 'done',
       '--reviewer', 'review',
+      '--as', 'review',
     ])
     assert.equal(submitted.card.status, 'done')
   }
   assert.deepEqual(json(root, ['review', 'list']), [])
 
-  const blocked = run(root, ['release'])
+  const blocked = run(root, ['release', '--as', 'owner'])
   assert.equal(blocked.code, 2)
   assert.match(blocked.err, /находк/)
 
   // important/other не блокируют release, critical блокирует.
   ok(root, ['card', 'cancel', critical.id, '--reason', 'не актуально', '--as', 'owner'])
-  ok(root, ['release'])
+  ok(root, ['release', '--as', 'owner'])
 
   // Finding-карточка проходит те же spec/plan-гейты и может стать fix run.
   ok(root, ['card', 'shape', important.id, '--as', 'developer'])

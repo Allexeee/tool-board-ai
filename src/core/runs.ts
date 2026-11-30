@@ -3,13 +3,15 @@ import { UserError } from '../cli/errors.ts'
 import { getCard, listCards } from './cards.ts'
 import { nowIso } from './clock.ts'
 import { tx } from './db.ts'
-import { isSatisfied, listDeps } from './deps.ts'
+import { isSatisfied, listDeps, refreshReadiness } from './deps.ts'
 import { openQuestions } from './discussion.ts'
 import { appendEvent } from './events.ts'
+import type { Basis } from './events.ts'
+import { ownerBasis } from './authority.ts'
 import { getExecutor } from './executors.ts'
 import { runGit } from './git.ts'
 import { allocateId } from './ids.ts'
-import { insertIntoQueue, score } from './queue.ts'
+import { insertIntoQueue, parkWaiting, reorderQueue, score } from './queue.ts'
 import { RUN_VARIANTS, variantOf } from './tags.ts'
 import type {
   Card,
@@ -304,7 +306,8 @@ function bookCard(
   }
   const updatedAt = nowIso()
   db.prepare(
-    `update cards set status = 'booked', holder = ?, run_id = ?, lease_until = ?, updated_at = ?
+    `update cards set status = 'booked', holder = ?, run_id = ?, lease_until = ?,
+     saved_position = null, updated_at = ?
      where id = ?`,
   ).run(run.executorId, run.id, run.leaseUntil, updatedAt, card.id)
 
@@ -371,6 +374,7 @@ function releaseCard(
   if (released.phase === 'task' && released.position === null) {
     insertIntoQueue(db, card.id, { bubble: true })
   }
+  refreshReadiness(db)
 
   appendEvent(db, {
     type: 'card.released',
@@ -946,10 +950,11 @@ export function noteRun(
 /** Ручное снятие брони владельцем §8.5: закрывает забег как cancelled. */
 export function releaseRun(
   db: DatabaseSync,
-  input: { runId: string; actor: string; reason: string },
+  input: { runId: string; actor: string; reason: string; basis?: Basis | null },
 ): Run {
   return tx(db, () => {
     const actor = requiredActor(input.actor)
+    const basis = ownerBasis(actor, input.basis, 'снятие забега')
     const run = getRun(db, input.runId)
     if (!run) throw new UserError(3, `забег ${input.runId} не найден`)
     if (run.status !== 'active') {
@@ -977,6 +982,7 @@ export function releaseRun(
       before: run,
       after: released,
       note: reason,
+      basis,
     })
 
     return released
@@ -1051,6 +1057,7 @@ export function reclaimExpired(db: DatabaseSync, now: Date = new Date()): number
       )
       .all(cutoff) as Array<{ id: string }>
 
+    let parked = false
     for (const { id } of workingIds) {
       const before = getCard(db, id)
       if (!before) continue
@@ -1059,6 +1066,10 @@ export function reclaimExpired(db: DatabaseSync, now: Date = new Date()): number
       db.prepare(
         'update cards set status = ?, holder = null, lease_until = null, updated_at = ? where id = ?',
       ).run(ready ? 'ready' : 'waiting', cutoff, id)
+      if (!ready) {
+        parkWaiting(db, id)
+        parked = true
+      }
 
       appendEvent(db, {
         type: 'card.lease_expired',
@@ -1069,6 +1080,7 @@ export function reclaimExpired(db: DatabaseSync, now: Date = new Date()): number
         note: `${cutoff}; board touch ${id} продлевает аренду`,
       })
     }
+    if (parked) reorderQueue(db)
 
     return rows.length + shapingIds.length + workingIds.length
   })

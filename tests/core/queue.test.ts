@@ -128,12 +128,13 @@ test('в очередь ставятся задачи, запросы и approva
   assert.equal(listQueue(db).length, 2)
 })
 
-test('listQueue показывает запросы, задачи и approval; done — нет', (t) => {
+test('listQueue показывает запросы, задачи и approval; waiting и done — нет', (t) => {
   const { db } = board(t)
-  const visible: CardStatus[] = ['waiting', 'ready', 'booked', 'in_progress', 'blocked', 'review', 'approval']
+  const visible: CardStatus[] = ['ready', 'booked', 'in_progress', 'blocked', 'review', 'approval']
   const queue = visible.map((status, index) =>
     task(db, { status, position: index + 1, importance: 1, urgency: 1 }),
   )
+  const waiting = task(db, { status: 'waiting', position: 7, importance: 1, urgency: 1 })
   const request = task(db, { phase: 'request', status: 'new', position: 8 })
   queue.push(request)
 
@@ -144,6 +145,7 @@ test('listQueue показывает запросы, задачи и approval; d
 
   const listed = ids(listQueue(db))
   assert.deepEqual(listed, ids(queue))
+  assert.ok(!listed.includes(waiting.id))
   for (const card of hidden) assert.ok(!listed.includes(card.id), card.id)
   assert.equal(listQueue(db, { status: ['done'] }).length, 0)
 })
@@ -221,11 +223,12 @@ test('listQueue фильтрует по статусу, группе, навык
   insertIntoQueue(db, uiWaiting.id)
   insertIntoQueue(db, im.id)
 
-  assert.deepEqual(ids(listQueue(db, { group: 'UI' })), [ui.id, uiWaiting.id])
+  assert.deepEqual(ids(listQueue(db, { group: 'UI' })), [ui.id])
+  assert.ok(!ids(listQueue(db, { group: 'UI' })).includes(uiWaiting.id))
   assert.deepEqual(ids(listQueue(db, { skill: 'marketing' })), [im.id])
   assert.deepEqual(ids(listQueue(db, { holder: 'developer' })), [ui.id])
-  assert.deepEqual(ids(listQueue(db, { status: ['waiting'] })), [uiWaiting.id])
-  assert.deepEqual(ids(listQueue(db, { limit: 2 })), [ui.id, uiWaiting.id])
+  assert.deepEqual(ids(listQueue(db, { status: ['waiting'] })), [])
+  assert.deepEqual(ids(listQueue(db, { limit: 2 })), [ui.id, im.id])
   assert.deepEqual(ids(listQueue(db, { limit: 0 })), [])
   assert.deepEqual(ids(listQueue(db, { status: [] })), [])
 })

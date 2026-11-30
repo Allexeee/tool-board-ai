@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { UserError } from '../cli/errors.ts'
 import { getCard, listCards } from './cards.ts'
+import { nowIso } from './clock.ts'
 import { tx } from './db.ts'
 import type { Card, CardPhase, CardStatus } from './types.ts'
 
@@ -112,6 +113,7 @@ export function listQueue(
   const queueClass = filter.class
   const queue = cards
     .filter((card) => inQueue(card.status))
+    .filter((card) => card.status !== 'waiting')
     .filter((card) => card.position !== null)
     .filter((card) => queueClass === undefined || cardQueueClass(card) === queueClass)
     .sort(
@@ -150,13 +152,23 @@ export function insertIntoQueue(
     }
     if (card.position !== null) return
 
-    // Owner-очередь отдельная и только для задач: новая карточка встаёт в конец.
+    // Owner-очередь отдельная и только для задач: новая карточка встаёт в конец,
+    // а возврат на сохранённое место — по index.
     if (card.skill === 'owner') {
       if (card.phase !== 'task') return
       const owner = listQueue(db, { class: 'owner' }).filter(
         (item) => item.id !== cardId && item.position !== null,
       )
-      renumber(db, [...owner.map((item) => item.id), cardId])
+      if (options.bubble === true && options.index !== undefined) {
+        const index = Math.max(0, Math.min(options.index, owner.length))
+        renumber(db, [
+          ...owner.slice(0, index).map((item) => item.id),
+          cardId,
+          ...owner.slice(index).map((item) => item.id),
+        ])
+      } else {
+        renumber(db, [...owner.map((item) => item.id), cardId])
+      }
       return
     }
 
@@ -287,6 +299,43 @@ export function restoreQueuePosition(
   })
 }
 
+/** waiting не в номерной очереди: сохраняет место и освобождает позицию. */
+export function parkWaiting(db: DatabaseSync, cardId: string): void {
+  db.prepare(
+    `update cards set saved_position = coalesce(saved_position, position),
+     position = null, updated_at = ?
+     where id = ? and status = 'waiting'`,
+  ).run(nowIso(), cardId)
+}
+
+/**
+ * Зависимость закрылась: карточка возвращается на сохранённое место, а без
+ * него — по важности и срочности (score). После возврата saved_position чист.
+ */
+export function restoreWaiting(
+  db: DatabaseSync,
+  cardId: string,
+  saved: number | null,
+  index?: number,
+): void {
+  const card = getCard(db, cardId)
+  if (!card || card.status !== 'ready') return
+  db.prepare('update cards set saved_position = null where id = ?').run(cardId)
+  if (saved === null) {
+    insertIntoQueue(db, cardId, {})
+    return
+  }
+  // saved — старое место; в текущей очереди перед ним стоят только карточки
+  // с меньшей позицией. index передаёт вызывающий, чтобы одинаковые saved
+  // не разворачивались.
+  const at =
+    index ??
+    listQueue(db, { class: cardQueueClass(card) }).filter(
+      (item) => item.id !== cardId && (item.position ?? Number.MAX_SAFE_INTEGER) < saved,
+    ).length
+  insertIntoQueue(db, cardId, { bubble: true, index: at })
+}
+
 /**
  * Ручная перестановка §5.3: карточка снимается с текущего места и встаёт в
  * цель; позиции, как и при вставке, перенумеровываются.
@@ -295,6 +344,12 @@ export function moveCard(db: DatabaseSync, id: string, target: MoveTarget): void
   tx(db, () => {
     const card = getCard(db, id)
     if (!card) throw new UserError(3, `карточка ${id} не найдена`)
+    if (card.status === 'waiting') {
+      throw new UserError(
+        3,
+        `карточка ${id} ждёт зависимость: не в номерной очереди, вернётся после её закрытия`,
+      )
+    }
 
     const queueClass = cardQueueClass(card)
     const queue = listQueue(db, { class: queueClass })
@@ -350,8 +405,14 @@ export function moveCard(db: DatabaseSync, id: string, target: MoveTarget): void
  */
 export function reorderQueue(db: DatabaseSync): void {
   tx(db, () => {
-    db.prepare("update cards set position = null where status = 'blocked'").run()
-    const statuses = QUEUE_STATUSES.filter((status) => status !== 'blocked')
+    db.prepare(
+      `update cards set saved_position = coalesce(saved_position, position)
+       where status = 'waiting' and position is not null`,
+    ).run()
+    db.prepare("update cards set position = null where status in ('blocked', 'waiting')").run()
+    const statuses = QUEUE_STATUSES.filter(
+      (status) => status !== 'blocked' && status !== 'waiting',
+    )
     normalizeClasses(
       db,
       listCards(db, { status: statuses }).filter(
@@ -384,9 +445,15 @@ function normalizeClasses(db: DatabaseSync, cards: Card[]): void {
 /** Миграция старых позиций: общая очередь навыка 1..N, запрос раньше задачи. */
 export function ensureSkillQueues(db: DatabaseSync): void {
   tx(db, () => {
-    db.prepare("update cards set position = null where status = 'blocked'").run()
+    db.prepare(
+      `update cards set saved_position = coalesce(saved_position, position)
+       where status = 'waiting' and position is not null`,
+    ).run()
+    db.prepare("update cards set position = null where status in ('blocked', 'waiting')").run()
     const groups = new Map<string, Card[]>()
-    const statuses = QUEUE_STATUSES.filter((status) => status !== 'blocked')
+    const statuses = QUEUE_STATUSES.filter(
+      (status) => status !== 'blocked' && status !== 'waiting',
+    )
     for (const card of listCards(db, { status: statuses })) {
       const key = cardQueueClass(card)
       groups.set(key, [...(groups.get(key) ?? []), card])

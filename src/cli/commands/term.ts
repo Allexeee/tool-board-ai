@@ -1,6 +1,7 @@
 import { findProject } from '../../core/project.ts'
 import { addTerm, listTerms, showTerm, type Term } from '../../core/terminology.ts'
 import { stringFlag, type ParsedArgs } from '../args.ts'
+import { actorFlag } from '../authority.ts'
 import { UserError } from '../errors.ts'
 import { ok } from '../output.ts'
 
@@ -22,7 +23,7 @@ export default async function command(args: ParsedArgs) {
       term,
       definition,
       example: stringFlag(args, 'example'),
-      author: stringFlag(args, 'as') ?? 'owner',
+      author: actorFlag(args, 'board term add «термин» «значение» --as <исполнитель>'),
     })
     ok(
       result,

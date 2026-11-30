@@ -310,5 +310,5 @@ test('закрытая зависимость в другой секции не 
   addDep(board.db, dependent.id, blocker.id, 'owner')
 
   const dev = buildBacklog(board.db).skills.find((section) => section.skill === 'dev')!
-  assert.deepEqual(dev.rows.map((row) => row.id), [blocker.id, dependent.id, other.id])
+  assert.deepEqual(dev.rows.map((row) => row.id), [blocker.id, other.id, dependent.id])
 })

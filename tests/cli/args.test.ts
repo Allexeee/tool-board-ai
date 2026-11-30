@@ -42,6 +42,14 @@ test('подкоманды новых команд разбираются', () =
   assert.equal(now.command, 'now')
   assert.equal(now.sub, null)
   assert.deepEqual(now.positionals, ['3'])
+
+  const sync = parseArgs(['sync', 'push'])
+  assert.equal(sync.sub, 'push')
+
+  // review shell забирает хвост целиком: --stat принадлежит git, не board.
+  const shell = parseArgs(['review', 'shell', 'git', 'diff', '--stat'])
+  assert.deepEqual(shell.raw, ['git', 'diff', '--stat'])
+  assert.deepEqual(shell.positionals, [])
 })
 
 test('неизвестный флаг отвергается с кодом 3', () => {

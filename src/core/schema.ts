@@ -1,7 +1,7 @@
 ﻿import type { DatabaseSync } from 'node:sqlite'
 import { nowIso } from './clock.ts'
 
-export const SCHEMA_VERSION = 17
+export const SCHEMA_VERSION = 19
 
 /** Схема v2: spec/acceptance, версии spec и режимы ревью. */
 const DDL = `
@@ -42,6 +42,7 @@ create table cards (
   importance integer,
   urgency integer,
   position integer,
+  saved_position integer,
   needs_merge integer not null default 1,
   review_required integer not null default 0,
   plan_waived integer not null default 0,
@@ -126,7 +127,8 @@ create table events (
   subject text not null,
   before text,
   after text,
-  note text
+  note text,
+  basis text
 );
 create index idx_events_subject on events(subject, id);
 
@@ -332,6 +334,29 @@ update cards set position = (select rn from ranked where ranked.id = cards.id)
 where id in (select id from ranked);
 `
 
+/** v17 → v18: основание owner-действия в журнале. Старые события остаются без основания. */
+const MIGRATE_V17_TO_V18 = `
+alter table events add column basis text;
+`
+
+/** v18 → v19: waiting не занимает номерную очередь; прежнее место хранится отдельно. */
+const MIGRATE_V18_TO_V19 = `
+alter table cards add column saved_position integer;
+update cards set saved_position = position where status = 'waiting' and position is not null;
+update cards set position = null where status in ('waiting', 'blocked');
+with ranked as (
+  select id, row_number() over (
+    partition by coalesce(nullif(trim(skill), ''), 'executors')
+    order by position, case phase when 'request' then 0 else 1 end, created_at, id
+  ) as rn
+  from cards
+  where position is not null
+    and status in ('new', 'shaping', 'ready', 'booked', 'in_progress', 'review', 'approval', 'acceptance')
+)
+update cards set position = (select rn from ranked where ranked.id = cards.id)
+where id in (select id from ranked);
+`
+
 /** Наполняет реестр служебными тегами и тегами существующих карточек. */
 function seedTags(db: DatabaseSync): void {
   const hasCards = db
@@ -404,7 +429,9 @@ export function migrate(db: DatabaseSync): number {
       from !== 13 &&
       from !== 14 &&
       from !== 15 &&
-      from !== 16
+      from !== 16 &&
+      from !== 17 &&
+      from !== 18
     ) {
       throw new Error(`нет миграции схемы ${from} → ${SCHEMA_VERSION}`)
     }
@@ -498,6 +525,30 @@ export function migrate(db: DatabaseSync): number {
         ).map((row) => row.name)
         if (columns.includes('status') && columns.includes('position')) {
           db.exec(MIGRATE_V16_TO_V17)
+        }
+      }
+    }
+    if (from >= 1 && from < 18) {
+      const hasEvents = db
+        .prepare("select 1 as found from sqlite_master where type = 'table' and name = 'events'")
+        .get()
+      if (hasEvents) {
+        const columns = (
+          db.prepare('pragma table_info(events)').all() as Array<{ name: string }>
+        ).map((row) => row.name)
+        if (!columns.includes('basis')) db.exec(MIGRATE_V17_TO_V18)
+      }
+    }
+    if (from >= 1 && from < 19) {
+      const hasCards = db
+        .prepare("select 1 as found from sqlite_master where type = 'table' and name = 'cards'")
+        .get()
+      if (hasCards) {
+        const columns = (
+          db.prepare('pragma table_info(cards)').all() as Array<{ name: string }>
+        ).map((row) => row.name)
+        if (columns.includes('position') && !columns.includes('saved_position')) {
+          db.exec(MIGRATE_V18_TO_V19)
         }
       }
     }

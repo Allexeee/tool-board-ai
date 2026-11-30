@@ -253,6 +253,102 @@ test('block помечает run_cards blocked: run next пропускает, r
   assert.equal(listRunCards(db, run.id).find((row) => row.cardId === first.id)!.status, 'dropped')
 })
 
+test('take не держит блокировку базы во время подготовки ветки', (t) => {
+  const { root, db } = board(t)
+  seedExecutor(db, { id: 'developer', skills: ['dev'] })
+  const card = seedCard(db, {
+    phase: 'task',
+    status: 'ready',
+    needsMerge: true,
+    scope: ['src/**'],
+  })
+
+  let probed = false
+  const taken = takeCard(db, {
+    id: card.id,
+    actor: 'developer',
+    root: '',
+    noPlan: true,
+    startBranch: () => {
+      const other = openDb(join(root, '.board', 'board.db'))
+      try {
+        other.exec('begin immediate')
+        other.exec('rollback')
+        probed = true
+      } finally {
+        other.close()
+      }
+      return { branch: 'card/test', worktree: root }
+    },
+  })
+
+  assert.equal(probed, true, 'второе соединение должно писать во время git-подготовки')
+  assert.equal(taken.status, 'in_progress')
+  assert.equal(taken.branch, 'card/test')
+})
+
+test('take: гонка и занятая база дают разные понятные ошибки', (t) => {
+  const { root, db } = board(t)
+  seedExecutor(db, { id: 'developer', skills: ['dev'] })
+  const card = seedCard(db, {
+    phase: 'task',
+    status: 'ready',
+    needsMerge: true,
+    scope: ['src/**'],
+  })
+  const path = join(root, '.board', 'board.db')
+
+  assert.throws(
+    () =>
+      takeCard(db, {
+        id: card.id,
+        actor: 'developer',
+        root: '',
+        noPlan: true,
+        startBranch: () => {
+          db.prepare("update cards set status = 'in_progress', holder = 'other' where id = ?").run(card.id)
+          return { branch: 'card/race', worktree: root }
+        },
+      }),
+    /уже взяли/,
+  )
+  db.prepare("update cards set status = 'ready', holder = null where id = ?").run(card.id)
+
+  const other = openDb(path)
+  other.exec('begin immediate')
+  const previous = process.env.BOARD_BUSY_TIMEOUT_MS
+  process.env.BOARD_BUSY_TIMEOUT_MS = '1'
+  try {
+    assert.throws(
+      () =>
+        takeCard(db, {
+          id: card.id,
+          actor: 'developer',
+          root: '',
+          noPlan: true,
+          startBranch: () => ({ branch: 'card/busy', worktree: root }),
+        }),
+      /база занята.*повторите take/,
+    )
+  } finally {
+    other.exec('rollback')
+    other.close()
+    if (previous === undefined) delete process.env.BOARD_BUSY_TIMEOUT_MS
+    else process.env.BOARD_BUSY_TIMEOUT_MS = previous
+  }
+
+  // После занятой базы tx обязан сбросить depth: повторный take проходит.
+  const retried = takeCard(db, {
+    id: card.id,
+    actor: 'developer',
+    root: '',
+    noPlan: true,
+    startBranch: () => ({ branch: 'card/retry', worktree: root }),
+  })
+  assert.equal(retried.status, 'in_progress')
+  assert.equal(retried.branch, 'card/retry')
+})
+
 test('take отказывает, пока в забеге есть карточка в работе, и пускает после block', (t) => {
   const { db } = board(t)
   seedExecutor(db, { id: 'developer', skills: ['dev'] })

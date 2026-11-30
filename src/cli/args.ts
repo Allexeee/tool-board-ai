@@ -13,11 +13,12 @@ export const COMMANDS_WITH_SUB = new Set([
   'idea',
   'tag',
   'acceptance',
+  'sync',
 ])
 
 // Флаги CLI из спецификации §12. Неизвестный флаг — ошибка ввода (код 3).
 const KNOWN_FLAGS = new Set([
-  'json', 'help', 'version', 'as', 'group', 'title', 'body', 'skill', 'skills',
+  'json', 'help', 'version', 'as', 'on-instruction', 'group', 'title', 'body', 'skill', 'skills',
   'phase', 'status', 'holder', 'importance', 'urgency', 'needs-merge', 'no-needs-merge',
   'review', 'no-review', 'scope', 'from', 'kind', 'value', 'reason', 'note',
   'spec', 'acceptance', 'mode', 'plan', 'tag', 'clear-tags',
@@ -32,6 +33,7 @@ const KNOWN_FLAGS = new Set([
   'large-spec', 'max-spec', 'branch-main', 'branch-dev', 'no-git', 'standalone', 'sync', 'run-review', 'board-version', 'board-source', 'allow-downgrade',
   'format', 'out', 'md', 'events', 'description', 'owner-acceptance', 'no-owner-acceptance',
   'needs-confirmation', 'no-needs-confirmation', 'reject', 'acceptance-only', 'check',
+  'defect',
   'include-group', 'include-tag', 'include-skill', 'include-path',
   'exclude-group', 'exclude-tag', 'exclude-skill', 'exclude-path',
 ])
@@ -43,7 +45,7 @@ const BOOLEAN_FLAGS = new Set([
   'no-review-after-run', 'allow-downgrade', 'clear-tags', 'md', 'events', 'no-git', 'standalone', 'no-plan', 'new-group',
   'backlog-auto', 'no-backlog-auto', 'html', 'open', 'no-decisions', 'defaults', 'merge', 'dry-run',
   'owner-acceptance', 'no-owner-acceptance', 'needs-confirmation', 'no-needs-confirmation',
-  'reject', 'acceptance-only', 'check',
+  'reject', 'acceptance-only', 'check', 'defect',
 ])
 
 export type FlagValue = string | boolean | string[]
@@ -53,6 +55,8 @@ export interface ParsedArgs {
   sub: string | null
   flags: Record<string, FlagValue>
   positionals: string[]
+  /** Хвост после `board review shell` без разбора флагов: аргументы уходят wrapper'у как есть. */
+  raw?: string[]
 }
 
 export function parseArgs(argv: string[]): ParsedArgs {
@@ -60,6 +64,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
   const positionals: string[] = []
   let command = ''
   let sub: string | null = null
+  let raw: string[] | undefined
 
   const setFlag = (name: string, value: string | boolean) => {
     const prev = flags[name]
@@ -110,6 +115,13 @@ export function parseArgs(argv: string[]): ParsedArgs {
 
     if (sub === null && COMMANDS_WITH_SUB.has(command) && positionals.length === 0) {
       sub = token
+      // `review shell` — граница CLI: дальше аргументы принадлежат git/доске,
+      // а не парсеру доски. Иначе --stat/--json съедаются как флаги board.
+      if (command === 'review' && sub === 'shell') {
+        raw = argv.slice(i + 1)
+        if (raw[0] === '--') raw = raw.slice(1)
+        break
+      }
       continue
     }
 
@@ -122,7 +134,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
     throw new UserError(3, 'не указана команда')
   }
 
-  return { command, sub, flags, positionals }
+  return { command, sub, flags, positionals, ...(raw ? { raw } : {}) }
 }
 
 export function stringFlag(args: ParsedArgs, name: string): string | undefined {

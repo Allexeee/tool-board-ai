@@ -22,6 +22,10 @@ function daysAgo(days: number): string {
   return new Date(Date.now() - days * 86_400_000).toISOString()
 }
 
+function hoursAgo(hours: number): string {
+  return new Date(Date.now() - hours * 3_600_000).toISOString()
+}
+
 /** Задача в очереди с позицией: верхняя доступная карточка исполнителя. */
 function readyCard(
   db: DatabaseSync,
@@ -42,13 +46,13 @@ function readyCard(
 const ANSI = /\u001b\[[0-9;]*m/g
 const stripAnsi = (text: string): string => text.replace(ANSI, '')
 
-test('now 3: заголовок — сделано сегодня, dev опережает main, последние 5', (t) => {
+test('now 3: заголовок — готово за 12 часов, dev опережает main', (t) => {
   const { db, root } = board(t)
 
   // 2 сделано сегодня
   seedCard(db, { phase: 'task', status: 'done', doneAt: nowIso(), title: 'Сегодня 1' })
   seedCard(db, { phase: 'task', status: 'done', doneAt: nowIso(), title: 'Сегодня 2' })
-  // 3 сделано раньше
+  // 3 сделано раньше 12 часов
   seedCard(db, { phase: 'task', status: 'done', doneAt: daysAgo(1), title: 'Вчера' })
   seedCard(db, { phase: 'task', status: 'done', doneAt: daysAgo(2), title: 'Позавчера' })
   seedCard(db, { phase: 'task', status: 'done', doneAt: daysAgo(3), title: 'Ещё раньше' })
@@ -58,12 +62,12 @@ test('now 3: заголовок — сделано сегодня, dev опер�
   const data = nowData(db, { view: 3, executorId: 'owner', root })
 
   assert.equal(data.header.doneToday, 2)
+  assert.equal(data.header.doneLast12h, 2)
   assert.equal(data.header.devAhead, 1)
-  assert.equal(data.header.lastDone.length, 5)
+  assert.equal(data.header.lastDone.length, 2)
   // последние по done_at: два сегодняшних идут первыми
   assert.equal(data.header.lastDone[0].title, 'Сегодня 2')
   assert.equal(data.header.lastDone[1].title, 'Сегодня 1')
-  assert.equal(data.header.lastDone[4].title, 'Ещё раньше')
 })
 
 test('now 3: «сегодня» — локальные сутки, а не UTC', (t) => {
@@ -82,8 +86,26 @@ test('now 3: «сегодня» — локальные сутки, а не UTC',
 
   const data = nowData(db, { view: 3, executorId: 'owner', root })
   assert.equal(data.header.doneToday, 1)
-  assert.equal(data.header.lastDone[0].title, 'Сегодня')
-  assert.equal(data.header.lastDone[1].title, 'Вчера')
+})
+
+test('now 3: список готового — ровно 12 часов, без ограничения «пять»', (t) => {
+  const { db, root } = board(t)
+  for (let hour = 1; hour <= 6; hour++) {
+    seedCard(db, {
+      phase: 'task',
+      status: 'done',
+      doneAt: hoursAgo(hour),
+      title: `${hour} часов`,
+    })
+  }
+  seedCard(db, { phase: 'task', status: 'done', doneAt: hoursAgo(13), title: '13 часов' })
+
+  const data = nowData(db, { view: 3, executorId: 'owner', root })
+  assert.equal(data.header.doneLast12h, 6)
+  assert.deepEqual(
+    data.header.lastDone.map((card) => card.title),
+    ['1 часов', '2 часов', '3 часов', '4 часов', '5 часов', '6 часов'],
+  )
 })
 
 test('now 3: devAhead считает только needs_merge в dev, не в main и без revert', (t) => {
@@ -301,7 +323,7 @@ test('now 3: текст с общей очередью', (t) => {
   const text = renderNow(data)
   assert.match(text, /\[3\] ОЧЕРЕДЬ/)
   assert.match(text, /ОЧЕРЕДЬ \(2\)/)
-  assert.match(text, /СДЕЛАНО СЕГОДНЯ/)
+  assert.match(text, /ГОТОВО ЗА 12 ЧАСОВ/)
 })
 
 test('now: без цвета по умолчанию, цвета только при color=true', (t) => {

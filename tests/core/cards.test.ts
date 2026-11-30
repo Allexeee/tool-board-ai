@@ -209,7 +209,7 @@ test('после submit spec locked, остальные поля меняютс�
   )
 })
 
-test('review_required после approve меняет только владелец', (t) => {
+test('review_required после approve меняется только через amend', (t) => {
   const { db, close } = makeBoard()
   t.after(close)
 
@@ -219,16 +219,19 @@ test('review_required после approve меняет только владел�
     skill: 'dev',
     author: 'owner',
   })
-  db.prepare("update cards set status = 'ready', review_required = 1 where id = ?").run(card.id)
+  db.prepare(
+    "update cards set status = 'ready', review_required = 1, approved_at = '2026-01-01T00:00:00.000Z' where id = ?",
+  ).run(card.id)
 
   assert.throws(
     () => editCard(db, { id: card.id, actor: 'developer', patch: { reviewRequired: false } }),
-    /владелец/,
+    /amend/,
+  )
+  assert.throws(
+    () => editCard(db, { id: card.id, actor: 'owner', patch: { reviewRequired: false } }),
+    /amend/,
   )
   assert.equal(getCard(db, card.id)!.reviewRequired, true)
-
-  const owner = editCard(db, { id: card.id, actor: 'owner', patch: { reviewRequired: false } })
-  assert.equal(owner.reviewRequired, false)
 })
 
 test('навык меняется, пока карточка shaping', (t) => {

@@ -1,4 +1,6 @@
-﻿import { readFileSync } from 'node:fs'
+﻿import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { getCard } from '../../core/cards.ts'
 import { openDb } from '../../core/db.ts'
 import { listDiscussion } from '../../core/discussion.ts'
@@ -20,6 +22,7 @@ import { getRun } from '../../core/runs.ts'
 import { listSteps, type Step } from '../../core/steps.ts'
 import type { Card, Severity } from '../../core/types.ts'
 import { stringFlag, type ParsedArgs } from '../args.ts'
+import { actorFlag, instructionFlag } from '../authority.ts'
 import { UserError } from '../errors.ts'
 import { ok } from '../output.ts'
 
@@ -51,6 +54,113 @@ interface ReviewItem {
   refs: Ref[]
   discussion: ReturnType<typeof listDiscussion>
   diff: string | null
+}
+
+/** Разрешённые read-only команды wrapper'а `board review shell`. */
+const GIT_SUBCOMMANDS = new Set(['diff', 'log', 'show', 'rev-parse', 'merge-base'])
+const GIT_FLAGS = new Set([
+  '--stat',
+  '--name-only',
+  '--name-status',
+  '--no-color',
+  '--no-ext-diff',
+  '--no-textconv',
+  '--oneline',
+  '--patch',
+  '--unified',
+  '-U',
+  '--find-renames',
+  '-M',
+])
+const BOARD_FLAGS: Record<string, Set<string>> = {
+  'card show': new Set(['--json', '--events', '--limit']),
+  'card list': new Set([
+    '--json',
+    '--status',
+    '--phase',
+    '--skill',
+    '--group',
+    '--holder',
+    '--limit',
+    '--acceptance-only',
+    '--all',
+  ]),
+  'review list': new Set(['--json']),
+  'run list': new Set(['--json']),
+  now: new Set(['--json', '--mine', '--all']),
+}
+const SAFE_DIFF_FLAGS = ['--no-ext-diff', '--no-textconv']
+const MAX_OUTPUT = 64 * 1024 * 1024
+
+/** Проверка опций: `--limit=5` сверяется по имени, значение не интерпретируется. */
+function allowedFlags(args: string[], allowed: Set<string>): void {
+  for (const arg of args) {
+    if (!arg.startsWith('-')) continue
+    const name = arg.includes('=') ? arg.slice(0, arg.indexOf('=')) : arg
+    if (!allowed.has(name)) {
+      throw new UserError(3, `review shell: опция ${name} запрещена`)
+    }
+  }
+}
+
+function writeFailure(error: unknown): number {
+  const failed = error as { stdout?: string; stderr?: string; status?: number }
+  if (failed.stdout) process.stdout.write(failed.stdout)
+  if (failed.stderr) process.stderr.write(failed.stderr)
+  return failed.status ?? 1
+}
+
+function reviewShell(root: string, positionals: string[]): number {
+  const [tool, ...rest] = positionals
+  if (tool === 'git') {
+    const sub = rest[0]
+    if (!sub || !GIT_SUBCOMMANDS.has(sub)) {
+      throw new UserError(3, 'review shell: git diff|log|show|rev-parse|merge-base')
+    }
+    allowedFlags(rest.slice(1), GIT_FLAGS)
+    // Репозиторный diff.external/textconv исполняет чужой код: отключаем всегда,
+    // даже если исполнитель прописал его в .git/config перед ревью.
+    const safe = sub === 'diff' || sub === 'log' || sub === 'show' ? SAFE_DIFF_FLAGS : []
+    try {
+      const output = execFileSync('git', [sub, ...safe, ...rest.slice(1)], {
+        cwd: root,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        maxBuffer: MAX_OUTPUT,
+        windowsHide: true,
+      })
+      if (output) process.stdout.write(output)
+      return 0
+    } catch (error) {
+      return writeFailure(error)
+    }
+  }
+
+  if (tool === 'board') {
+    const sub = rest[0]
+    const nested = sub === 'now' ? 'now' : `${sub} ${rest[1] ?? ''}`.trim()
+    const allowed = BOARD_FLAGS[nested]
+    if (!allowed) {
+      throw new UserError(3, `review shell: board ${nested || '(пусто)'} не разрешена`)
+    }
+    allowedFlags(rest, allowed)
+    try {
+      const output = execFileSync(process.execPath, [resolve(process.argv[1]), ...rest], {
+        cwd: root,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        maxBuffer: MAX_OUTPUT,
+        windowsHide: true,
+        env: { ...process.env, BOARD_DELEGATED: '1' },
+      })
+      if (output) process.stdout.write(output)
+      return 0
+    } catch (error) {
+      return writeFailure(error)
+    }
+  }
+
+  throw new UserError(3, 'review shell: git или board')
 }
 
 export default async function command(args: ParsedArgs) {
@@ -129,7 +239,9 @@ export default async function command(args: ParsedArgs) {
 
     const created = addFinding(db, {
       cardId,
-      reviewer: stringFlag(args, 'reviewer') ?? stringFlag(args, 'as') ?? 'owner',
+      reviewer:
+        stringFlag(args, 'reviewer') ??
+        actorFlag(args, 'board review finding UI-1 --reviewer <ревьюер>'),
       severity,
       text,
     })
@@ -149,8 +261,11 @@ export default async function command(args: ParsedArgs) {
     if (verdict !== 'done' && verdict !== 'reopen') {
       throw new UserError(3, 'нужен --verdict done|reopen')
     }
-    const reviewer = stringFlag(args, 'reviewer') ?? stringFlag(args, 'as')
-    if (!reviewer) throw new UserError(3, 'нужен --reviewer <id> ревьюера')
+    const actor = actorFlag(
+      args,
+      'board review submit UI-1 --as <исполнитель> --reviewer <ревьюер> --plan done|failed --verdict done|reopen',
+    )
+    const reviewer = stringFlag(args, 'reviewer') ?? actor
 
     const planCompliance = stringFlag(args, 'plan')
     if (planCompliance !== 'done' && planCompliance !== 'failed') {
@@ -176,6 +291,8 @@ export default async function command(args: ParsedArgs) {
     const result = submitVerdict(db, {
       cardId,
       reviewer,
+      actor,
+      basis: instructionFlag(args),
       verdict,
       note: stringFlag(args, 'note') ?? '',
       findings,
@@ -194,13 +311,14 @@ export default async function command(args: ParsedArgs) {
   const waive = (args: ParsedArgs): number => {
     const cardId = args.positionals[0]
     if (!cardId) {
-      throw new UserError(3, 'использование: board review waive UI-1 --reason «...» --as owner')
+      throw new UserError(3, 'использование: board review waive UI-1 --reason «...» --as <исполнитель> --on-instruction «…»')
     }
     const reason = stringFlag(args, 'reason')
     if (!reason) throw new UserError(3, 'нужен --reason «почему без ревью»')
     const card = waiveReview(db, {
       cardId,
-      actor: stringFlag(args, 'as') ?? 'owner',
+      actor: actorFlag(args, 'board review waive UI-1 --as <исполнитель> --on-instruction «…»'),
+      basis: instructionFlag(args),
       reason,
     })
     ok(card, `${cardId}: ревью waive — ${reason}`)
@@ -219,12 +337,17 @@ export default async function command(args: ParsedArgs) {
     if (verdict !== 'done' && verdict !== 'reopen') {
       throw new UserError(3, 'нужен --verdict done|reopen')
     }
-    const reviewer = stringFlag(args, 'reviewer') ?? stringFlag(args, 'as')
-    if (!reviewer) throw new UserError(3, 'нужен --reviewer <id> ревьюера')
+    const actor = actorFlag(
+      args,
+      'board review package --as <исполнитель> --reviewer <ревьюер> --verdict done|reopen',
+    )
+    const reviewer = stringFlag(args, 'reviewer') ?? actor
     const findingsPath = stringFlag(args, 'findings')
     const findings = findingsPath ? parseFindings(findingsPath) : []
     const result = submitPackage(db, {
-      actor: reviewer,
+      actor,
+      reviewer,
+      basis: instructionFlag(args),
       verdict,
       note: stringFlag(args, 'note') ?? '',
       since,
@@ -244,7 +367,8 @@ export default async function command(args: ParsedArgs) {
     if (args.sub === 'finding') return finding(args)
     if (args.sub === 'submit') return submit(args)
     if (args.sub === 'waive') return waive(args)
-    throw new UserError(3, 'использование: board review list|package|finding|submit|waive')
+    if (args.sub === 'shell') return reviewShell(project.root, args.raw ?? args.positionals)
+    throw new UserError(3, 'использование: board review list|package|finding|submit|waive|shell')
   } finally {
     db.close()
   }

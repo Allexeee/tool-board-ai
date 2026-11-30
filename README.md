@@ -130,24 +130,39 @@ board init --refresh
 Создавать может кто угодно, выполнять — только носитель нужного навыка.
 
 ```bash
-board card add --group UI --title "Форма входа" --skill dev
+board card add --group UI --title "Форма входа" --skill dev --as developer
 ```
 
 - **Запрос** (`phase=request`) → разбор: `card shape UI-1 --as developer [--from card.json]`.
 - Разбирающий заполняет **spec** (`body`): проблему/why, результат, non-goals, ограничения, риски и **критерии приёмки** (`acceptance`). План (`steps`) здесь не пишется.
-- **Spec review** (если включён): `/spec-review` или `card spec-review UI-1 --as developer --mode self|subagent --verdict done`.
+- **Spec review** (если включён): `/spec-review` или `card spec-review UI-1 --as developer --mode self|subagent --verdict done`. После `done` без решений владельца и открытых вопросов карточка сразу уходит в очередь (`--no-decisions`); с решениями — на утверждение.
 - **Scope** задаётся здесь же: `card edit UI-1 --scope 'src/**' --scope 'tests/**'`.
-- **На подтверждение**: `card submit UI-1 --as developer`. Владелец подтверждает **spec**: `card approve UI-1` или `card reject UI-1 --reason "..."`.
+- **На подтверждение**: `card submit UI-1 --as developer`. Владелец подтверждает **spec**: `card approve UI-1 --as owner`; агент — по поручению: `card approve UI-1 --as developer --on-instruction "владелец сказал: утверждай"` или `card reject UI-1 --reason "..."`.
 - После approve менять spec/acceptance/scope нельзя; изменение — `card amend UI-1 --as developer --reason "..."`, затем повторный review и approve.
-- `card reopen` — команда владельца; агент может вернуть в работу `review` или `acceptance` с причиной, если владелец просит правки; `done` — только владелец.
+- `card reopen` — из `review`/`acceptance` агент может вернуть карточку в работу с причиной. `done` переоткрывается только для ошибочно закрытой: агент — с признаком ошибки и в пределах 12 часов, владелец — всегда. Правка к недавней готовой карточке по умолчанию оформляется новой карточкой-продолжением со ссылкой на прошлую; старая остаётся `done`. Ссылка — `card ref link`, дальше обычный путь: delta spec → spec review → submit без решений.
 
 `needs_merge=true` требует непустой `scope`; `importance`/`urgency` — 1–5. Зависимости — `card dep`.
 
-`needs_merge=true` по умолчанию включает ревью (`review_required`). Отказ — только владелец: `--no-review --reason "..." --as owner`, пишется событие `card.review_waived`. `release` блокируется, если в dev и не в main есть done без вердикта `done`, waiver или покрытия пакетным проходом.
+`needs_merge=true` по умолчанию включает ревью (`review_required`). Отказ — решение владельца: `--no-review --reason "..." --on-instruction "формулировка"` (или `--as owner`), пишется событие `card.review_waived`. `release` блокируется, если в dev и не в main есть done без вердикта `done`, waiver или покрытия пакетным проходом.
 
 Профиль ревью: `board setup --profile auto|low|default|high|max|custom`. `auto` берёт профиль по варианту модели (`low/default/high/max`). Встроенные: `low` — spec self, run none, без реревью; `default` — spec auto 500 слов, run auto, реревью 1; `high` — spec auto 250 слов, run subagent, реревью 2; `max` — spec subagent, run subagent, реревью 3, каждая карточка в ревью. Important-находки чинятся сразу во всех профилях и релиз не блокируют; блокирует только critical. Пакетное ревью перед релизом нужно всегда и от профиля не зависит; отменяет его только явный отказ владельца от ревью. Свои профили — `review.profiles` в `.board/settings.json`; старые флаги `--spec-review`/`--run-review` переключают на `custom`.
 
 Из shell контекст модели не виден: `setup --profile auto` и `adopt --check` принимают `--model-variant low|default|high|max` и `--session-model provider/model`. Без варианта `setup --profile auto` завершается ошибкой, `setup --show` поясняет «вариант модели не передан», а `adopt --check` не советует `auto`, пока вариант неизвестен.
+
+## Актор и основание
+
+У действия два разных поля: **кто его выполнил** и **по чьему решению**. Агент всегда пишет от себя, владелец — от себя. Действия, которые по смыслу принадлежат владельцу — approve, reject, accept и отклонение приёмки, done owner-карточки, reopen done без признака ошибки, cancel чужой карточки, waive ревью, finish без ревью, release, изменение исполнителей, — требуют явного основания: прямой команды владельца в чате, постоянного правила или действия самого владельца. Без основания команда падает.
+
+```bash
+board card accept UI-1 --as developer --on-instruction "владелец сказал в чате: принимай"
+board release --as developer --on-instruction "владелец сказал: выпускай"
+```
+
+В плагине то же основание передаётся полем `instruction`. В журнале и `card show --events` видно: «по поручению владельца: …», «постоянное правило: …», «своё решение» или «владелец». Неявного владельца по умолчанию нет: без `--as` (или настроенного `BOARD_ACTOR`) команда, которая пишет журнал, завершается ошибкой. `BOARD_ACTOR` не подставляет `owner`: владельца нужно назвать явно.
+
+Постоянные правила, которые уже объявлены настройками: запрос в забеге, `submit --no-decisions`, профиль ревью (`review.profile`) и исполнитель по умолчанию при setup. Новых правил в этой модели нет.
+
+Запись основания — декларация агента, а не криптографическое доказательство. Её ценность в том, что действие нельзя сделать молча и владелец видит его в журнале.
 
 ## Очередь и забег
 
@@ -168,7 +183,7 @@ board run note RUN-1 --text "итоги прохода" --as reviewer
 
 `run start --suggest` берёт карточки исполнителя в порядке `position`; ручной `queue move` меняет состав следующего Рана. Карточки без позиции идут после позиционных — по score и дате. `run next` идёт по составу уже начатого забега. Owner-карточки и `blocked` в предложение не попадают; `waiting` попадает, когда её зависимости закрыты, в том числе внутри забега.
 
-Очередь у каждого навыка своя: `position` нумеруется `1..N` внутри `owner`, `dev`, `marketing` и т.д. Запросы и задачи делят одну очередь навыка. `queue move --top/--bottom/--before` работает внутри навыка; владелец может двигать карточку любого навыка. `now` и бэклог показывают очереди по навыкам, `owner` первым; `run --suggest` берёт кандидатов из очередей навыков исполнителя.
+Очередь у каждого навыка своя: `position` нумеруется `1..N` внутри `owner`, `dev`, `marketing` и т.д. Запросы и задачи делят одну очередь навыка. `queue move --top/--bottom/--before` работает внутри навыка; владелец может двигать карточку любого навыка. `now` и бэклог показывают очереди по навыкам, `owner` первым; `run --suggest` берёт кандидатов из очередей навыков исполнителя. Карточка в `waiting` не занимает номерную очередь: она в блоке «Ждут» и возвращается на сохранённое место после закрытия зависимости; `queue move` для неё даёт понятную ошибку.
 
 Первые три позиции — зона следующих: баллы и пузыри её не переставляют, войти туда без ручного переноса может только огромный пузырь. Когда карточка уходит (сделана, отменена, вышла из ревью), карточки ниже поднимаются на шаг. Каждый демон добавляет пропущенный шаг: с одним демоном карточка поднимается через один уход, с двумя — через два.
 
@@ -180,22 +195,22 @@ board run note RUN-1 --text "итоги прохода" --as reviewer
 
 ## Ревью
 
-`board review list --json` отдаёт пакет: карточки в `review` с spec, acceptance, plan, scope и **командой** `git diff <merge>^1 <merge>` — сам diff нужно выполнить. `/spec-review` проверяет полноту spec до approve, `/review` — проход по пакету:
+`board review list --json` отдаёт пакет: карточки в `review` с spec, acceptance, plan, scope и **командой** `git diff <merge>^1 <merge>` — diff ревьюер выполняет через `board review shell git diff …`. `/spec-review` проверяет полноту spec до approve, `/review` — проход по пакету:
 
 ```bash
 board run note RUN-1 --text "ИТОГИ: покрытые карточки, вердикты, находки" --as reviewer
-board review submit UI-1 --plan done --verdict done --note "итоги: RUN-1" --reviewer reviewer
+board review submit UI-1 --plan done --verdict done --note "итоги: RUN-1" --reviewer reviewer --as reviewer
 board card ref add UI-1 --kind review --value RUN-1 --title "итоги прохода"
 ```
 
-Ревьюер только читает: карточек не создаёт. Итоги прохода — `run note` (или `review submit --note` для одиночной карточки), в карточке — вердикт и ссылка. Бюджет прохода: первый проход полный; повторный — только дельта (исправлены ли находки и нет ли регрессий от фикса), новых он не ищет. Critical чинится сразу и блокирует релиз; important чинится сразу же, но релиз не блокирует; other — сборник `review notes` в `deferred`. Больше 7 находок на проход не перечисляют.
+Ревьюер только читает: карточек не создаёт, в доску не пишет и возвращает итог текстом. Команды выше выполняет оркестратор. Обёртка `board review shell` разрешает только чтение git и доски по allow-list, внешний diff из `.git/config` отключён. Бюджет прохода: первый проход полный; повторный — только дельта (исправлены ли находки и нет ли регрессий от фикса), новых он не ищет. Critical чинится сразу и блокирует релиз; important чинится сразу же, но релиз не блокирует; other — сборник `review notes` в `deferred`. Код принимает не больше 7 находок за проход; больше — ошибка «разбей проход», а не молчаливое обрезание. Вердикт проверяет независимость: ревьюер не держатель и не прошлый держатель карточки; только в self-режиме забега держатель пишет собственный вердикт.
 
 Перед релизом — пакетный проход по done-карточкам dev вне main:
 
 ```bash
 board review package                       # состав: ID, заголовок, merge-коммит
 board review package --since <ref>         # другая база вместо main
-board review package --verdict done --reviewer reviewer --note "ИТОГИ: ..."
+board review package --verdict done --reviewer reviewer --as reviewer --note "ИТОГИ: ..."
 ```
 
 Проход пишется одной записью `review.package`: карточки, коммиты, вердикт, находки. Пакет собирает карточки, чьи коммиты ещё не покрыты проходом с `done`; `release` требует, чтобы все коммиты релиза были покрыты. Отказ владельца — `release --no-review --reason "..."` с событием `release.review_waived`.
@@ -217,7 +232,7 @@ board idea drop IDEA-1
 
 В бэклоге идеи идут отдельной таблицей «Идеи» в конце; в задачи, отложенные и готовые они не попадают. В плагине — `board_idea`.
 
-HTML-бэклог оформлен как панель OpenCode: `board backlog --html` копирует `Inter.ttf` рядом с HTML. «Отложенные» свёрнуты в раскрывающийся список, причина в таблице — первая фраза до 90 символов, идеи — короткий заголовок без spec. Перед ID — маленькие маркеры: розовая точка — понадобится подтверждение, оранжевая — приёмка; расшифровка в блоке «Маркеры» внизу. Автообновление подтягивает новую версию через `fetch` и заменяет только содержимое, без перезагрузки страницы: прокрутка и открытые «Отложенные» сохраняются. Файл пересобирается после любой команды, меняющей доску, если автообновление включено; без изменений не перезаписывается. Флаг `card edit --needs-confirmation` и поле `needs_confirmation` в shape-файле заранее ставят маркер.
+HTML-бэклог оформлен как панель OpenCode: `board backlog --html` копирует `Inter.ttf` рядом с HTML. В OpenCode файл открывается через `browser.tabs.open({ path })`. «Отложенные» свёрнуты в раскрывающийся список, причина в таблице — первая фраза до 90 символов, идеи — короткий заголовок без spec. Перед ID — маленькие маркеры: розовая точка — понадобится подтверждение, оранжевая — приёмка; расшифровка в блоке «Маркеры» внизу. Автообновление подтягивает новую версию через `fetch` и заменяет только содержимое, без перезагрузки страницы: прокрутка и открытые «Отложенные» сохраняются. Файл пересобирается после любой команды, меняющей доску, если автообновление включено; без изменений не перезаписывается. Флаг `card edit --needs-confirmation` и поле `needs_confirmation` в shape-файле заранее ставят маркер.
 
 ## Приёмка владельцем
 
@@ -227,7 +242,7 @@ HTML-бэклог оформлен как панель OpenCode: `board backlog 
 board acceptance rule add visual --include-tag ui --include-path "src/components/**" --exclude-tag no-acceptance
 board acceptance rule list
 board acceptance check CORE-1
-board card accept CORE-1 [--note "..."]
+board card accept CORE-1 --as owner [--note "..."]
 board card accept CORE-1 --reject --reason "кнопка не та" --as owner
 ```
 
@@ -262,7 +277,7 @@ board setup --backlog-refresh 5                     # автообновлени
 
 ## Границы продукта
 
-Доска — **local-only**: одна машина, один владелец. База `.board/board.db` живёт локально и не шарится; `--as owner` — маркер в журнале, а не аутентификация; ограничения ревьюера держатся на правах harness, а не на песочнице.
+Доска — **local-only**: одна машина, один владелец. База `.board/board.db` живёт локально и не шарится; `--as` называет реального исполнителя, а не аутентифицирует его; owner-действия требуют поручения, но запись поручения — декларация, а не доказательство. Ограничения ревьюера держатся на правах harness, а не на песочнице.
 
 Чего здесь нет и не планируется: синхронизации базы между машинами, ролей и доступа для команды, сервера. Копию базы для доступа с другого ПК держите в приватном git-репозитории (`sync push/pull`) или в облачной папке; публичный репозиторий проекта для данных не годится.
 
@@ -270,18 +285,20 @@ board setup --backlog-refresh 5                     # автообновлени
 
 ## Релиз
 
-`release` — команда владельца: проверяет, что в `dev` нет незавершённых карточек и открытых `critical`-находок, и мержит `dev` в `main` (`--no-ff`).
+`release` — команда владельца: проверяет, что в `dev` нет незавершённых карточек и открытых `critical`-находок, и мержит `dev` в `main` (`--no-ff`). Агент выпускает релиз по поручению: `--as developer --on-instruction "..."`.
 
 Версия проекта — semver: major — ломающие изменения, minor — новые возможности, patch — исправления, документация и внутренние правки. `board bump patch|minor|major` обновляет `package.json`, lock и CHANGELOG; `release` требует версию новее последнего тега.
 
 ```bash
 board bump minor
-board release
-board release --package developer   # только карточки навыков исполнителя
-board release --package content     # или навык, если исполнителя с таким id нет
+board release --as owner
+board release --as owner --package developer   # только карточки навыков исполнителя
+board release --as owner --package content     # или навык, если исполнителя с таким id нет
 ```
 
 `--package` собирает временную ветку от `main`, переносит в неё только merge-коммиты выбранных карточек (`cherry-pick -m 1`) и мержит в `main`. Невыбранные изменения остаются в `dev`; `in_main` и тег отражают только пакет. При конфликте релиз откатывается, `main` не меняется. Гейты ревью и находок считаются по выбранному набору.
+
+Заморозка — действие владельца или агента по поручению: `board card freeze UI-1 --reason "..."`. Если merge карточки уже в `dev`, он откатывается; карточка получает статус `frozen`, уходит из очереди, ревью и релиза и показывается отдельным списком «Замороженные» в бэклоге. `board card unfreeze UI-1` возвращает merge в `dev` и ставит карточку в очередь; при взятии в ветку вливается актуальный `dev`, конфликт разрешает агент. Отмена замороженной карточки не делает повторный revert.
 
 ## Доска
 
@@ -325,7 +342,7 @@ board term add "забег" "сессия агента над 1–3 карточ
 
 - Ветки: `main` и `dev`. Карточка живёт в `card/<ID>` внутри worktree `.worktrees/<executor>`.
 - `finish` мержит в `dev`; `release` — в `main`. Состояние `in_dev`/`in_main` читается из git.
-- `card cancel` на влитой карточке создаёт revert-коммит; `card reopen` открывает новую попытку с новой веткой.
+- `card cancel` на влитой карточке создаёт revert-коммит; `card reopen` открывает новую попытку с новой веткой; `card freeze` убирает merge из `dev`, а `unfreeze` возвращает его и вливает актуальный `dev` в ветку.
 - Карточки без мержа (`needs_merge=false`) git не трогают.
 - `finish --no-merge` — аварийный путь для нестандартного мержа; проверки scope остаются.
 
@@ -362,4 +379,4 @@ board term add "забег" "сессия агента над 1–3 карточ
 
 ## OpenCode
 
-`init` создаёт скилл `board`, плагин с инструментами `board_now`, `board_setup`, `board_card`, `board_run`, `board_take`, `board_finish`, `board_block`, `board_ask`, `board_answer`, `board_review`, `board_decision`, `board_term`, `board_queue`, `board_touch`, `board_doctor`, `board_backup`, `board_release`, команды `/review`, `/spec-review`, `/setup` и read-only агент `board-reviewer` (если задан `reviewer.model`). Плагин не содержит логики: он вызывает `board … --json`, отдаёт записи компактно (`id`, `status`, `branch`, `position`; списки и `now` — строками) и передаёт модели сессии `BOARD_MODEL_VARIANT`/`BOARD_SESSION_MODEL`. Файлы исполнителей-агентов настраиваются руками в `.opencode/agents/<id>.md`.
+`init` создаёт скилл `board`, плагин с инструментами `board_now`, `board_setup`, `board_adopt`, `board_card`, `board_run`, `board_take`, `board_finish`, `board_block`, `board_ask`, `board_answer`, `board_review`, `board_decision`, `board_term`, `board_queue`, `board_touch`, `board_doctor`, `board_backup`, `board_release`, `board_bump`, `board_sync`, команды `/review`, `/spec-review`, `/setup` и read-only агентов `board-reviewer` и `auditor` (если задан `reviewer.model`). `board_card` умеет теги, фильтры списка и `show --events`; `board_setup` принимает `model_variant`/`session_model` вместе с `profile`. Ревьюер и аудитор ходят в git и доску только через `board review shell …` с allow-list команд и опций; внешний diff отключён, а итог они возвращают текстом — `run note`, вердикт и ссылку пишет оркестратор. `setup` и `init --refresh` перегенерируют обоих агентов; `.opencode/agents` локальны и в git не попадают. Остальные файлы исполнителей-агентов настраиваются руками в `.opencode/agents/<id>.md`. Плагин не содержит логики: он вызывает `board … --json`, отдаёт записи компактно (`id`, `status`, `branch`, `position`; списки и `now` — строками) и передаёт модели сессии `BOARD_MODEL_VARIANT`/`BOARD_SESSION_MODEL`.

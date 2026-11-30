@@ -167,7 +167,7 @@ test('release доступен только владельцу', (t) => {
   const { root, db } = repoBoard(t)
   merged(root, db, 'done', 'dev-a')
 
-  assert.throws(() => release(db, root, 'developer'), /владельц/)
+  assert.throws(() => release(db, root, 'developer'), /владел/)
 })
 
 test('refreshMergeState без merge_commit ставит in_dev/in_main в false', (t) => {

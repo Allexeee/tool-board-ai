@@ -224,7 +224,11 @@ function checkCards(
   const cards = listCards(db)
 
   const inDevNotDone = cards.filter(
-    (card) => card.inDev && card.status !== 'done' && card.revertedAt === null,
+    (card) =>
+      card.inDev &&
+      card.status !== 'done' &&
+      card.status !== 'frozen' &&
+      card.revertedAt === null,
   )
   if (inDevNotDone.length > 0) {
     warnings.push(
@@ -232,8 +236,17 @@ function checkCards(
     )
   }
 
+  const byId = new Map(cards.map((card) => [card.id, card]))
+  const fromFrozen = (card: (typeof cards)[number]): boolean =>
+    card.originCardId !== null && byId.get(card.originCardId)?.status === 'frozen'
+
   const critical = cards.filter(
-    (card) => card.severity === 'critical' && card.status !== 'done' && card.status !== 'cancelled',
+    (card) =>
+      card.severity === 'critical' &&
+      card.status !== 'done' &&
+      card.status !== 'cancelled' &&
+      card.status !== 'frozen' &&
+      !fromFrozen(card),
   )
   if (critical.length > 0) {
     warnings.push(`открыты критические находки (critical): ${critical.map((c) => c.id).join(', ')}`)
@@ -244,7 +257,9 @@ function checkCards(
       (card) =>
         card.severity === 'important' &&
         card.status !== 'done' &&
-        card.status !== 'cancelled',
+        card.status !== 'cancelled' &&
+        card.status !== 'frozen' &&
+        !fromFrozen(card),
     )
     if (important.length > 0) {
       warnings.push(

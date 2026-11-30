@@ -60,6 +60,22 @@ test('doctorData: советует superpowers, когда его нет в ко
   }
 })
 
+test('doctorData: critical-находка замороженной карточки не предупреждает', () => {
+  const board = makeBoardRepo()
+  try {
+    const frozen = seedCard(board.db, { phase: 'task', status: 'frozen' })
+    const finding = seedCard(board.db, { phase: 'request', status: 'new' })
+    board.db
+      .prepare("update cards set severity = 'critical', origin_card_id = ? where id = ?")
+      .run(frozen.id, finding.id)
+
+    const data = doctorData(board.db, board.root)
+    assert.ok(!data.warnings.some((w) => w.includes('критическ')), data.warnings.join(' | '))
+  } finally {
+    board.close()
+  }
+})
+
 test('doctorData: предупреждения о lease, ревью, dev и критических находках', () => {
   const board = makeBoardRepo()
   try {

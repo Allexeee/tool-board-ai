@@ -57,7 +57,7 @@ function project(t: { after: (fn: () => void) => void }): string {
 test('полный цикл карточки через CLI: init → review → release', (t) => {
   const root = project(t)
 
-  const executor = run(root, ['executor', 'add', 'developer', '--kind', 'agent', '--skills', 'dev'])
+  const executor = run(root, ['executor', 'add', 'developer', '--kind', 'agent', '--skills', 'dev', '--as', 'owner'])
   assert.equal(executor.code, 0, executor.err)
 
   const card = json(root, ['card', 'add', '--group', 'UI', '--title', 'Форма', '--skill', 'dev'])
@@ -101,13 +101,13 @@ test('полный цикл карточки через CLI: init → review →
   assert.equal(inReview.header.devAhead, 1)
   assert.ok(inReview.queue.some((item: { id: string; status: string }) => item.id === 'UI-1' && item.status === 'review'))
 
-  assert.equal(run(root, ['review', 'submit', 'UI-1', '--plan', 'done', '--verdict', 'done', '--reviewer', 'reviewer-1']).code, 0)
+  assert.equal(run(root, ['review', 'submit', 'UI-1', '--plan', 'done', '--verdict', 'done', '--reviewer', 'reviewer-1', '--as', 'reviewer-1']).code, 0)
   assert.equal(
-    run(root, ['review', 'package', '--verdict', 'done', '--reviewer', 'reviewer-1']).code,
+    run(root, ['review', 'package', '--verdict', 'done', '--reviewer', 'reviewer-1', '--as', 'reviewer-1']).code,
     0,
   )
 
-  const released = run(root, ['release'])
+  const released = run(root, ['release', '--as', 'owner'])
   assert.equal(released.code, 0, released.err)
 
   // После релиза dev больше не опережает main.
@@ -122,7 +122,7 @@ test('owner-карточка закрывается без брони и заб�
   assert.equal(card.id, 'OPS-1')
   assert.equal(card.status, 'ready')
 
-  const done = json(root, ['card', 'done', 'OPS-1', '--summary', 'готово'])
+  const done = json(root, ['card', 'done', 'OPS-1', '--summary', 'готово', '--as', 'owner'])
   assert.equal(done.status, 'done')
   assert.equal(done.needsMerge, false)
 })
@@ -136,15 +136,15 @@ test('критическая находка ревью блокирует releas
   assert.equal(finding.severity, 'critical')
   assert.equal(finding.status, 'new')
 
-  const released = run(root, ['release'])
+  const released = run(root, ['release', '--as', 'owner'])
   assert.equal(released.code, 2)
   assert.match(released.err, /находк/)
 })
 
 test('два процесса не бронируют одну карточку дважды', async (t) => {
   const root = project(t)
-  run(root, ['executor', 'add', 'developer-1', '--kind', 'agent', '--skills', 'dev'])
-  run(root, ['executor', 'add', 'developer-2', '--kind', 'agent', '--skills', 'dev'])
+  run(root, ['executor', 'add', 'developer-1', '--kind', 'agent', '--skills', 'dev', '--as', 'owner'])
+  run(root, ['executor', 'add', 'developer-2', '--kind', 'agent', '--skills', 'dev', '--as', 'owner'])
 
   const card = json(root, ['card', 'add', '--group', 'UI', '--title', 'Форма', '--skill', 'dev'])
   assert.equal(run(root, ['card', 'shape', card.id, '--as', 'owner']).code, 0)

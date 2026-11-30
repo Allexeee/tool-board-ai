@@ -100,6 +100,14 @@ test('card add: --no-review требует owner и причину, пишет w
   ])
   assert.equal(notOwner.code, 3)
 
+  const empty = openDb(join(dir, '.board', 'board.db'))
+  try {
+    const count = empty.prepare('select count(*) as n from cards').get() as { n: number }
+    assert.equal(count.n, 0)
+  } finally {
+    empty.close()
+  }
+
   const card = json(dir, [
     'card', 'add', '--group', 'UI', '--title', 'x', '--skill', 'dev',
     '--no-review', '--reason', 'маленькая правка', '--as', 'owner',
@@ -179,7 +187,7 @@ test('card add с навыком owner создаёт задачу в ready', (t
   assert.equal(card.reviewRequired, false)
 })
 
-test('card add пишет --as в журнал, по умолчанию owner', (t) => {
+test('card add пишет --as в журнал, без --as берёт BOARD_ACTOR', (t) => {
   const dir = project(t)
 
   const byDeveloper = json(dir, [
@@ -194,7 +202,7 @@ test('card add пишет --as в журнал, по умолчанию owner', 
   const db = openDb(join(dir, '.board', 'board.db'))
   try {
     assert.equal(listEvents(db, byDeveloper.id)[0].actor, 'developer')
-    assert.equal(listEvents(db, byOwner.id)[0].actor, 'owner')
+    assert.equal(listEvents(db, byOwner.id)[0].actor, 'developer')
   } finally {
     db.close()
   }

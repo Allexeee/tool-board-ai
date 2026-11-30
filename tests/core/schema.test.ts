@@ -9,8 +9,8 @@ function columns(db: DatabaseSync, table: string): string[] {
 
 test('новый файл получает схему v3 с полями spec/review и tags', () => {
   const db = new DatabaseSync(':memory:')
-  assert.equal(migrate(db), 17)
-  assert.equal(SCHEMA_VERSION, 17)
+  assert.equal(migrate(db), SCHEMA_VERSION)
+  assert.equal(SCHEMA_VERSION, 19)
   assert.ok(columns(db, 'cards').includes('acceptance'))
   assert.ok(columns(db, 'cards').includes('legacy_ids'))
   assert.ok(columns(db, 'cards').includes('main_commit'))
@@ -25,6 +25,8 @@ test('новый файл получает схему v3 с полями spec/re
   assert.ok(columns(db, 'reviews').includes('acceptance'))
   assert.ok(columns(db, 'runs').includes('review_mode'))
   assert.ok(columns(db, 'review_packages').includes('commits'))
+  assert.ok(columns(db, 'events').includes('basis'))
+  assert.ok(columns(db, 'cards').includes('saved_position'))
 })
 
 test('база v10 получает поля приёмки владельцем', () => {
@@ -34,7 +36,7 @@ test('база v10 получает поля приёмки владельцем
     insert into meta values ('schemaVersion', '10');
     insert into cards (id) values ('UI-1');`)
 
-  assert.equal(migrate(db), 17)
+  assert.equal(migrate(db), SCHEMA_VERSION)
   assert.ok(columns(db, 'cards').includes('owner_acceptance'))
   assert.ok(columns(db, 'cards').includes('owner_acceptance_manual'))
   const row = db
@@ -49,7 +51,7 @@ test('база v7 получает таблицу пакетного ревью'
   db.exec(`create table meta (key text primary key, value text not null);
     insert into meta values ('schemaVersion', '7');`)
 
-  assert.equal(migrate(db), 17)
+  assert.equal(migrate(db), SCHEMA_VERSION)
   assert.ok(columns(db, 'review_packages').includes('findings'))
 })
 
@@ -60,7 +62,7 @@ test('база v9 получает реестр тегов из карточек
     insert into meta values ('schemaVersion', '9');
     insert into cards (id, tags) values ('UI-1', '["ui","backend"]');`)
 
-  assert.equal(migrate(db), 17)
+  assert.equal(migrate(db), SCHEMA_VERSION)
   const names = (
     db.prepare('select name from tags order by name').all() as Array<{ name: string }>
   ).map((row) => row.name)
@@ -80,8 +82,8 @@ test('база v1 мигрирует без потери карточки', () =
     insert into cards values ('UI-1', 'spec', 'ready');
     insert into reviews (card_id, reviewer, verdict, at) values ('UI-1', 'review', 'done', '2026-01-01');`)
 
-  assert.equal(migrate(db), 17)
-  assert.equal(schemaVersionOf(db), 17)
+  assert.equal(migrate(db), SCHEMA_VERSION)
+  assert.equal(schemaVersionOf(db), SCHEMA_VERSION)
   assert.equal((db.prepare('select count(*) as n from cards').get() as { n: number }).n, 1)
   assert.equal(columns(db, 'cards').includes('spec_rev'), true)
   assert.equal(columns(db, 'cards').includes('tags'), true)
@@ -96,7 +98,7 @@ test('база v5 мигрирует acceptance в reviews', () => {
     insert into meta values ('schemaVersion', '5');
     insert into reviews (card_id, reviewer, verdict, at) values ('UI-1', 'r', 'done', '2026-01-01');`)
 
-  assert.equal(migrate(db), 17)
+  assert.equal(migrate(db), SCHEMA_VERSION)
   assert.ok(columns(db, 'reviews').includes('acceptance'))
   const row = db.prepare('select acceptance from reviews').get() as {
     acceptance: string | null
@@ -111,7 +113,7 @@ test('база v6 мигрирует legacy_ids', () => {
     insert into meta values ('schemaVersion', '6');
     insert into cards (id) values ('UI-1');`)
 
-  assert.equal(migrate(db), 17)
+  assert.equal(migrate(db), SCHEMA_VERSION)
   assert.ok(columns(db, 'cards').includes('legacy_ids'))
   const row = db.prepare('select legacy_ids from cards where id = ?').get('UI-1') as {
     legacy_ids: string
@@ -127,7 +129,7 @@ test('база v2 мигрирует tags и помечает находки rev
     insert into cards values ('UI-1', 'UI-9');
     insert into cards values ('UI-2', null);`)
 
-  assert.equal(migrate(db), 17)
+  assert.equal(migrate(db), SCHEMA_VERSION)
   const rows = db.prepare('select id, tags from cards order by id').all() as Array<{
     id: string
     tags: string
@@ -143,7 +145,7 @@ test('база v11 получает cards.demons=0', () => {
     insert into meta values ('schemaVersion', '11');
     insert into cards (id) values ('UI-1');`)
 
-  assert.equal(migrate(db), 17)
+  assert.equal(migrate(db), SCHEMA_VERSION)
   assert.ok(columns(db, 'cards').includes('demons'))
   const row = db.prepare('select demons from cards where id = ?').get('UI-1') as {
     demons: number
@@ -160,7 +162,7 @@ test('база v12 переводит нулевые оценки в 1', () => {
     insert into cards values ('UI-2', 3, 0);
     insert into cards values ('UI-3', 5, 5);`)
 
-  assert.equal(migrate(db), 17)
+  assert.equal(migrate(db), SCHEMA_VERSION)
   const rows = db
     .prepare('select id, importance, urgency from cards order by id')
     .all() as Array<{ id: string; importance: number; urgency: number }>
@@ -190,7 +192,7 @@ test('база v14 сливает позиции запросов и задач'
     insert into cards values ('DEV-B', 'task', 'blocked', 'dev', 2, '2026-01-06', 1, 1);
     insert into cards values ('MKT', 'task', 'ready', 'marketing', 1, '2026-01-07', 1, 1);`)
 
-  assert.equal(migrate(db), 17)
+  assert.equal(migrate(db), SCHEMA_VERSION)
   const dev = (
     db
       .prepare("select id, position from cards where skill = 'dev' and status != 'blocked' order by position")
@@ -226,7 +228,7 @@ test('база v16 убирает blocked из позиций и перенум�
     insert into cards values ('DEV-B', 'task', 'blocked', 'dev', 2, '2026-01-02');
     insert into cards values ('DEV-2', 'task', 'ready', 'dev', 3, '2026-01-03');`)
 
-  assert.equal(migrate(db), 17)
+  assert.equal(migrate(db), SCHEMA_VERSION)
   assert.equal(
     (db.prepare("select position from cards where id = 'DEV-B'").get() as { position: number | null })
       .position,
@@ -243,6 +245,46 @@ test('база v16 убирает blocked из позиций и перенум�
   ])
 })
 
+test('база v17 получает basis у событий и не теряет журнал', () => {
+  const db = new DatabaseSync(':memory:')
+  db.exec(`create table meta (key text primary key, value text not null);
+    create table events (id integer primary key autoincrement, at text not null, type text not null,
+      actor text not null, subject text not null, before text, after text, note text);
+    insert into meta values ('schemaVersion', '17');
+    insert into events (at, type, actor, subject) values ('2026-01-01', 'card.taken', 'developer', 'UI-1');`)
+
+  assert.equal(migrate(db), SCHEMA_VERSION)
+  assert.ok(columns(db, 'events').includes('basis'))
+  const row = db.prepare('select actor, basis from events').get() as {
+    actor: string
+    basis: string | null
+  }
+  assert.equal(row.actor, 'developer')
+  assert.equal(row.basis, null)
+})
+
+test('база v18 получает saved_position и убирает waiting из очереди', () => {
+  const db = new DatabaseSync(':memory:')
+  db.exec(`create table meta (key text primary key, value text not null);
+    create table cards (id text primary key, status text not null, position integer,
+      phase text not null, skill text, created_at text not null);
+    insert into meta values ('schemaVersion', '18');
+    insert into cards values ('UI-1', 'waiting', 1, 'task', 'dev', '2026-01-01');
+    insert into cards values ('UI-2', 'ready', 2, 'task', 'dev', '2026-01-02');`)
+
+  assert.equal(migrate(db), SCHEMA_VERSION)
+  const waiting = db.prepare("select position, saved_position from cards where id = 'UI-1'").get() as {
+    position: number | null
+    saved_position: number | null
+  }
+  assert.equal(waiting.position, null)
+  assert.equal(waiting.saved_position, 1)
+  const ready = db.prepare("select position from cards where id = 'UI-2'").get() as {
+    position: number
+  }
+  assert.equal(ready.position, 1)
+})
+
 test('база v13 получает bubbles=0', () => {
   const db = new DatabaseSync(':memory:')
   db.exec(`create table meta (key text primary key, value text not null);
@@ -250,7 +292,7 @@ test('база v13 получает bubbles=0', () => {
     insert into meta values ('schemaVersion', '13');
     insert into cards values ('UI-1', 2);`)
 
-  assert.equal(migrate(db), 17)
+  assert.equal(migrate(db), SCHEMA_VERSION)
   assert.ok(columns(db, 'cards').includes('bubbles'))
   const row = db.prepare('select bubbles from cards where id = ?').get('UI-1') as {
     bubbles: number

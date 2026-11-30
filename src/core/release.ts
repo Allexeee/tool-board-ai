@@ -6,6 +6,8 @@ import { listCards } from './cards.ts'
 import { nowIso } from './clock.ts'
 import { tx } from './db.ts'
 import { appendEvent } from './events.ts'
+import type { Basis } from './events.ts'
+import { ownerBasis } from './authority.ts'
 import { getExecutor } from './executors.ts'
 import {
   refreshMergeState,
@@ -69,6 +71,7 @@ function selectPackage(db: DatabaseSync, cards: Card[], selector: string): Card[
   const skills = executor ? executor.skills : [selector]
   return cards.filter(
     (card) =>
+      card.status !== 'frozen' &&
       card.skill !== null &&
       skills.includes(card.skill) &&
       card.mergeCommit !== null &&
@@ -103,8 +106,9 @@ export function release(
   root: string,
   actor: string,
   options: ReleaseOptions = {},
+  basis?: Basis | null,
 ): { commit: string; cards: Card[]; reviewWaived: boolean } {
-  if (actor !== 'owner') throw new UserError(3, 'release — команда владельца')
+  const authority = ownerBasis(actor, basis, 'релиз')
   const reason = options.reason?.trim() ?? ''
   if (options.noReview && reason === '') {
     throw new UserError(3, 'release --no-review требует --reason «почему без ревью»')
@@ -129,6 +133,7 @@ export function release(
       card.inDev &&
       card.status !== 'done' &&
       card.status !== 'acceptance' &&
+      card.status !== 'frozen' &&
       card.revertedAt === null,
   )
   if (inDevNotDone.length > 0) {
@@ -147,12 +152,19 @@ export function release(
   // Релиз блокируют только критичные находки: важные чинятся сразу, но не ждут.
   const severities = ['critical']
   const selectedIds = new Set(scoped.map((card) => card.id))
+  const byId = new Map(fresh.map((card) => [card.id, card]))
   const blocking = fresh.filter(
     (card) =>
       card.severity !== null &&
       severities.includes(card.severity) &&
       card.status !== 'done' &&
       card.status !== 'cancelled' &&
+      card.status !== 'frozen' &&
+      card.revertedAt === null &&
+      !(
+        card.originCardId !== null &&
+        byId.get(card.originCardId)?.status === 'frozen'
+      ) &&
       (selector === null ||
         selectedIds.has(card.id) ||
         (card.originCardId !== null && selectedIds.has(card.originCardId))),
@@ -205,7 +217,7 @@ export function release(
 
     const cards: Card[] = []
     for (const card of fresh) {
-      if (card.mergeCommit === null) continue
+      if (card.mergeCommit === null || card.status === 'frozen') continue
       const withMain =
         selector !== null && selectedIds.has(card.id) ? { ...card, mainCommit: commit } : card
       cards.push(refreshMergeState(db, root, withMain))
@@ -218,6 +230,7 @@ export function release(
       note: commit,
       before: selector === null ? undefined : { package: selector },
       after: cards.filter((card) => card.inMain).map((card) => card.id),
+      basis: authority,
     })
 
     if (options.noReview) {
@@ -227,6 +240,7 @@ export function release(
         subject: 'board',
         note: reason,
         after: { commit },
+        basis: authority,
       })
     }
 

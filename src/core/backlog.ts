@@ -11,7 +11,7 @@ import type { Card, CardStatus } from './types.ts'
 
 export { STATUS_LABEL } from './status-labels.ts'
 
-const HIDDEN: CardStatus[] = ['cancelled', 'deferred', 'done']
+const HIDDEN: CardStatus[] = ['cancelled', 'deferred', 'frozen', 'done']
 
 /** Сколько часов назад считаем «недавно готово» (примерно сессия). */
 const DONE_WINDOW_HOURS = 12
@@ -59,6 +59,7 @@ export interface BacklogData {
   generatedAt: string
   skills: BacklogSkill[]
   deferred: BacklogRow[]
+  frozen: BacklogRow[]
   done: BacklogDone[]
   ideas: BacklogIdea[]
 }
@@ -97,7 +98,7 @@ function noteFor(db: DatabaseSync, card: Card): string {
     const deps = listDeps(db, card.id)
     return deps.length > 0 ? `ждёт: ${deps.join(', ')}` : ''
   }
-  if (card.status === 'blocked' || card.status === 'deferred') {
+  if (card.status === 'blocked' || card.status === 'deferred' || card.status === 'frozen') {
     return cell(card.note ?? '')
   }
   return ''
@@ -228,6 +229,10 @@ export function buildBacklog(db: DatabaseSync, reference: Date = new Date()): Ba
       db,
       listCards(db, { status: 'deferred' }).filter((card) => !isIdeaCard(card)),
     ).map((card) => ({ ...row(db, card), reason: shortReason(card.note) })),
+    frozen: sortCards(db, listCards(db, { status: 'frozen' })).map((card) => ({
+      ...row(db, card),
+      reason: shortReason(card.note),
+    })),
     done: done
       .sort((left, right) => (right.doneAt ?? '').localeCompare(left.doneAt ?? ''))
       .map((card) => ({ id: card.id, title: card.title, doneAt: card.doneAt! })),
@@ -262,6 +267,14 @@ export function renderBacklog(db: DatabaseSync, reference: Date = new Date()): s
   if (data.deferred.length > 0) {
     lines.push('## Отложенные', '', '| ID | Заголовок | Причина |', '|---|---|---|')
     for (const item of data.deferred) {
+      lines.push(`| ${idLabel(item.id, item.demons)} | ${cell(item.title)} | ${cell(item.note)} |`)
+    }
+    lines.push('')
+  }
+
+  if (data.frozen.length > 0) {
+    lines.push('## Замороженные', '', '| ID | Заголовок | Причина |', '|---|---|---|')
+    for (const item of data.frozen) {
       lines.push(`| ${idLabel(item.id, item.demons)} | ${cell(item.title)} | ${cell(item.note)} |`)
     }
     lines.push('')

@@ -30,18 +30,19 @@ export const AGENTS_BLOCK = [
   '- Карточка: запрос → `card shape` (spec + критерии приёмки) → `card spec-review` → `card submit` → владелец `card approve`.',
   '- Решений владельца нет — `card submit --no-decisions`: карточка сразу в очередь, approve не нужен. Решения — окно выбора (2–4 варианта) и обычный `card approve`.',
   '- Если в spec есть решения владельца, при разборе отметь `card edit <ID> --needs-confirmation`: бэклог заранее покажет маркер.',
-  '- Правка владельца к уже сделанной работе — продолжение той же карточки: reopen из review/acceptance или amend spec, затем доработка. Новую карточку заводи только для отдельной задачи.',
+  '- Правка к недавней done-карточке — новая карточка-продолжение со ссылкой (`card ref link`) на прошлую; старая остаётся done. Коротко напиши, что меняется в spec и что сделаешь, затем delta spec → spec review → submit без решений → работа или очередь. Reopen done — только для ошибочно закрытой: агент в 12 часов с признаком defect, владелец всегда.',
   '- Префикс — область проекта (CORE, UI, SITE), не ярлык задачи: сначала `board group list`, новый — только с `--new-group`; в пустом проекте — CARD.',
   '- После approve plan пишет исполнитель при `take`; plan — это steps + scope + проверки.',
   '- Работа: `run start` → `take` (plan) → `finish --summary` → `run next` → `run end`; одиночный `take` без забега тоже работает.',
   '- На старте забега — «Начинаю RUN-N» и по строке на карточку: `- {ID} — {заголовок}. Кратко, что будет сделано`. После finish — «Сделал {ID}: …»; первая карточка забега — без «Сделал» до завершения.',
   '- Взял карточку — «Беру в работу {ID}. Сделаю: …» кратко, человеческим языком. Если запрос пришёл во время работы — «Понял. Вношу … в карточку {Y}. Сейчас продолжаю {X}. {Y} будет в этом забеге / не будет».',
   '- Итог забега — «Завершил {RUN}.», «Что сделано», «Решения, которые я принял сам» и одно предложение с «Утверждаешь?». Без утверждения владельца ничего не запускай; ревью после run end автоматическое — отдельно не предлагай.',
-  '- «Открой/покажи бэклог» — `board backlog --open`; если доступен инструмент браузера, открой `docs/board/BACKLOG.html` в панели Review (`browser.preview`). В чат HTML не вставляй.',
+  '- «Открой/покажи бэклог» — `board backlog --open`; если доступен браузер, открой `docs/board/BACKLOG.html` через `browser.tabs.open({ path })` (панель Review). В чат HTML не вставляй.',
   '- Идеи — `board idea add|list|edit|drop` (или `board_idea`): карточки IDEA, вне очереди, мержа и ревью; в бэклоге отдельная таблица.',
-  '- Теги — реестр `board tag add|list|rename|remove` (или `board_tag`); на `card shape` теги берутся из дизайна задачи, `card tag add|remove` — точечно.',
+  '- Теги — реестр `board tag add|list|rename|remove` (или `board_tag`); на `card shape` теги берутся из дизайна задачи, `card tag add|remove` — точечно. В плагине `board_card` умеет `tag`, фильтры `list` и `show --events`; `board_setup` принимает `model_variant`/`session_model` вместе с `profile`.',
   '- Приёмка владельцем: флаг `owner_acceptance` и статус `acceptance`; правила — `board acceptance rule add|list|remove` и `check`; владелец закрывает `card accept` или отклоняет `--reject --reason`; релиз ждёт и ревью, и приёмку.',
-  '- Агент может переоткрыть карточку в `review` или `acceptance` с причиной, если владелец просит правки; `done` переоткрывает только владелец.',
+  '- Агент может переоткрыть карточку в `review` или `acceptance` с причиной; `done` — только ошибочно закрытую: в пределах 12 часов с признаком defect, иначе владелец или его поручение.',
+  '- Актор — реальный исполнитель: агент пишет от себя, владелец — от себя. Действия владельца (approve, reject, accept/reject, done owner-карточки, reopen done без признака ошибки, cancel чужой, waive, finish без ревью, release, исполнители) требуют его команды: `--on-instruction «формулировка»`; без неё отказ. В плагине это поле `instruction`, и плагин никогда не действует как owner.',
   '- Исполнение Native: агент делает сам, без субагентов-исполнителей; план — steps карточки.',
   '- Черновики — только `.drafts/<исполнитель>/<тема>/` в корне проекта, не в worktree; папка вне git. Финал копируется в проект и коммитится; чужие черновики — только читать.',
   '- `writing-plans`, `executing-plans` и другие конкурирующие навыки superpowers в проекте выключены правами OpenCode: план — steps карточки, отдельного plan-файла нет.',
@@ -52,10 +53,13 @@ export const AGENTS_BLOCK = [
   '- Перед релизом — `board review package`: пакет done-карточек dev вне main, проход записывается `--verdict done|reopen`. Release без пакета — только `--no-review --reason` владельца.',
   '- В отчёте не пиши «suite»: «все тесты прошли» или «полный прогон тестов».',
   '- Пользователю не показывай команды, флаги и внутренние параметры доски: только простой язык. Команды выполняй сам и пересказывай результат по-человечески.',
-  '- Ревьюер не гоняет тесты и не пишет в доску; его shell ограничен read-only командами, каждая команда — отдельный вызов.',
+  '- Ревьюер не гоняет тесты и не пишет в доску; его shell — только `board review shell git …` и `board review shell board …`, прямые git/board запрещены; итоги и вердикт записывает оркестратор.',
+  '- Независимость ревью: ревьюер не держатель и не прошлый держатель карточки; только в self-режиме забега держатель пишет собственный вердикт.',
   '- Ревьюеры-субагенты работают на default-варианте `reviewer.model`; режимы задаёт `/setup`.',
   '- После `board init` сразу покажи мастер окном выбора: «Оставить умолчания / Поменять / Не сейчас». Умолчания — `board setup --defaults`; недостающих исполнителей и области — `board executor add` / `board group add`.',
   '- Коммит делаешь сам в ветке карточки; мерж в `dev` делает `finish`. `main` меняется только `release` владельцем.',
+  '- Плагин без shell делает версию, синхронизацию, релиз и аварийную сдачу: `board_bump`, `board_sync`, `board_release` с `package`/`no_review`/`reason`, `board_finish` с `no_merge`/`merge_commit`.',
+  '- Заморозка (`board card freeze`) убирает merge из dev и исключает карточку из релиза; frozen виден в бэклоге отдельно. `unfreeze` возвращает merge и вливает dev в ветку; отмена frozen не делает повторный revert.',
   '- Версии — semver: `board bump patch|minor|major`; major — ломающие, minor — новые возможности, patch — исправления, документация и внутренние правки. `release` без версии новее последнего тега не проходит.',
   '- После `board upgrade` или `board init --refresh` перескажи блок «Что нового» человеческим языком: 3–5 пунктов без флагов и CLI-жаргона; изменений нет — так и скажи. Затем одно действие: предложи `board_adopt` (он же `board adopt --check`), если проект ещё не приводили в порядок.',
   '- `board_adopt` ничего не создаёт: покажи план, получи согласие и примени его обычными командами; повторный запуск показывает остаток.',
@@ -101,9 +105,10 @@ description: Доска: разобрать запрос в spec и утверд
 2. Решение владельца спрашивай **окном выбора** с 2–4 вариантами до записи spec; свой ответ владельца можно уточнить один раз. \`ask\` — асинхронный вопрос, если владельца нет; \`block\` — только если без ответа нельзя продолжать. Угадывать нельзя.
 3. Заполни **spec** (\`body\`): problem/why, результат, non-goals, ограничения, зависимости, риски и **критерии приёмки**. Теги — \`--tag\` из реестра, если дизайн задачи их предполагает; неизвестный тег сначала заводится \`board tag add\`. Приёмка владельцем — флаг \`--owner-acceptance\`, если дизайн задачи её требует. Если в spec есть решения владельца, поставь \`board card edit <ID> --needs-confirmation\`: бэклог заранее покажет маркер. План (\`steps\`) при shape не пишется.
 4. Spec review: \`/spec-review\`. Режим — \`board card show <ID> --json\` → \`specReview.mode\`: \`none\` — не нужна, \`self\` — сам, \`subagent\` — \`board-reviewer\`. Результат: \`board card spec-review <ID> --mode self|subagent --verdict done|reopen --note "..."\`.
-5. Решений владельца нет — \`board card submit <ID> --as <исполнитель> --no-decisions\`: карточка сразу в очередь, отдельное утверждение не нужно.
-6. Решения нужны — \`board card submit <ID> --as <исполнитель>\` и \`card approve\` владельца после его ответа.
+5. Решений владельца нет — проверь, что \`needs_confirmation=false\` и в \`discussion\` нет открытых вопросов, затем \`board card submit <ID> --as <исполнитель> --no-decisions\`: карточка сразу в очередь, отдельное утверждение не нужно.
+6. Решения или открытые вопросы есть — \`board card submit <ID> --as <исполнитель>\` и \`card approve\` владельца после его ответа.
 7. После approve spec/acceptance/scope не меняются. Нужно изменение — \`board card amend <ID> --reason "..."\`, затем review и approve снова.
+8. Бюджет ревью: не больше 7 находок за проход; больше — разбей проход.
 
 ## Отчёт
 
@@ -169,7 +174,7 @@ description: Доска: исполнить карточку — take, план 
 ## Ревью
 
 - \`/spec-review\` — полнота spec до approve; self или субагент по настройке.
-- \`/review\` — проход по пакету (\`board review list --json\`): все карточки в \`review\` с прошлого прохода. Субагент \`board-reviewer\` только читает: карточек не создаёт, итоги прохода пишет в \`run note\`.
+- \`/review\` — проход по пакету (\`board review list --json\`): все карточки в \`review\` с прошлого прохода. Субагент \`board-reviewer\` только читает: карточек не создаёт, итог возвращает текстом; \`run note\`, вердикт и ссылку пишет оркестратор.
 - Первый проход полный. Повторный — только дельта: исправлены ли перечисленные находки и нет ли регрессий от фикса; новых находок он не ищет, полный \`node --test\` не перезапускает — верит прогону исполнителя и гоняет целевые тесты.
 - critical и регрессии этого diff — чинятся сразу, карточка reopen; critical блокирует release.
 - important — чинятся сразу после прохода; finding-карточка нужна для следа, но работа не откладывается и release не блокируется.
@@ -181,10 +186,11 @@ description: Доска: исполнить карточку — take, план 
 ## Правила
 
 - Работай в ветке карточки: коммит делаешь сам, мерж в \`dev\` делает \`board finish\`. В \`main\` не пиши — его меняет \`release\` владельца.
+- Owner-действия (approve, accept, done, waive, release) выполняй по поручению владельца: в плагине поле \`instruction\`, в CLI \`--on-instruction\`; без него инструмент откажет. Актор — ты, не \`owner\`.
 - Причина обязательна у block/cancel/reject/reopen; \`finish\` требует \`--summary\`.
-- Правка владельца к уже сделанной работе — продолжение той же карточки: reopen из review/acceptance или amend spec, затем доработка. Новую карточку заводи только для отдельной задачи.
+- Правка к недавней done-карточке — новая карточка-продолжение со ссылкой (\`card ref link\`) на прошлую; старая остаётся done. Коротко напиши, что меняется в spec и что сделаешь: delta spec → spec review → submit без решений → работа или очередь.
 - Черновики — только \`.drafts/<исполнитель>/<тема>/\` в корне проекта, не в worktree; папка вне git. Финал копируется в проект и коммитится; чужие черновики — только читать.
-- \`card reopen\` из \`review\` или \`acceptance\` — агент может с причиной, если владелец просит правки; лимит переоткрытий не обходится. \`done\` переоткрывает только владелец.
+- \`card reopen\` из \`review\` или \`acceptance\` — агент может с причиной, если владелец просит правки; лимит переоткрытий не обходится. \`done\` переоткрывает только владелец или агент с признаком defect и в окне 12 часов.
 `
 
 export const SKILL_RUN_SOURCE = `---
@@ -200,6 +206,7 @@ description: Доска: забег — «Ран», состав, порядок
 2. \`board run next --as <исполнитель>\` — следующая карточка забега.
 3. \`board run end --as <исполнитель> [--review|--no-review]\` — закрыть забег; если \`reviewMode\` не \`none\`, запусти \`/review\`. Карточки в \`acceptance\` считаются сданными: забег закрывается, \`run next\` их не выдаёт.
 4. \`board run add <ID>\`, \`board run drop <ID>\` — состав забега.
+5. \`board run release RUN-1 --reason "..."\` — ручное снятие забега; это owner-действие, нужно поручение владельца.
 
 ## Ран
 
@@ -235,9 +242,9 @@ description: Доска: забег — «Ран», состав, порядок
 
 Пакет ревью — все карточки в \`review\` с прошлого прохода. Он не ограничен; проходов может быть несколько, вести их может один ревьюер подряд. После \`run end\` ревью запускается автоматически, если \`reviewMode\` не \`none\`; вручную — по слову владельца «Ревью»; перед release — обязательно.
 
-Бюджет прохода: critical и регрессии этого diff — всегда и сразу; important — сразу после прохода, без ожидания следующего рана; other — один сборник \`review notes: <пакет>\` в deferred. Больше 7 находок на проход не перечисляй. Повторный проход — только дельта: исправлены ли находки и нет ли регрессий, новых он не ищет и полный прогон тестов не перезапускает.
+Бюджет прохода: critical и регрессии этого diff — всегда и сразу; important — сразу после прохода, без ожидания следующего рана; other — один сборник \`review notes: <пакет>\` в deferred. Больше 7 находок на проход не перечисляй: код отклонит вердикт, разбей проход. Повторный проход — только дельта: исправлены ли находки и нет ли регрессий, новых он не ищет и полный прогон тестов не перезапускает.
 
-Ревьюер только читает: карточек не создаёт. Итоги прохода — \`board run note <RUN> --text "..." --as <ревьюер>\` (или \`board review submit <ID> --plan done --verdict done --reviewer <ревьюер> --note "ИТОГИ: ..."\` для одиночной карточки), в карточке — вердикт и ссылка \`board card ref add <ID> --kind review --value <RUN> --title "итоги прохода"\`. Оформляет находки агент: critical и important — через \`review finding\` и сразу чинит; critical блокирует release; other — в сборник.
+Ревьюер только читает: карточек не создаёт. Итоги прохода (пишет оркестратор) — \`board run note <RUN> --text "..." --as <ревьюер>\` (или \`board review submit <ID> --plan done --verdict done --reviewer <ревьюер> --as <ревьюер> --note "ИТОГИ: ..."\` для одиночной карточки), в карточке — вердикт и ссылка \`board card ref add <ID> --kind review --value <RUN> --title "итоги прохода"\`. Оформляет находки агент: critical и important — через \`review finding\` и сразу чинит; critical блокирует release; other — в сборник.
 `
 
 export const SKILL_NOW_SOURCE = `---
@@ -251,7 +258,7 @@ description: Доска: посмотреть состояние — now 0/1/2/3
 
 Показывает статусы, держателей и вероятные забеги; ничего не меняет.
 
-Показать бэклог: \`board backlog --open\` (системный браузер); при наличии \`browser.preview\` — открыть \`docs/board/BACKLOG.html\` в панели Review.
+Показать бэклог: \`board backlog --open\` (системный браузер); при наличии браузера — открыть \`docs/board/BACKLOG.html\` через \`browser.tabs.open({ path })\` в панели Review.
 `
 
 export const PLUGIN_SOURCE = `// Инструменты: board_now, board_setup, board_card, board_run, board_take,
@@ -417,6 +424,14 @@ function cardArgs(input) {
     flag(args, 'reason', input.reason)
     flag(args, 'note', input.note)
     flag(args, 'as', input.as)
+    flag(args, 'on-instruction', input.instruction)
+    return args
+  }
+  if (a === 'tag') {
+    const args = ['card', 'tag', input.sub]
+    if (input.id) args.push(input.id)
+    if (input.sub !== 'list' && input.value) args.push(input.value)
+    flag(args, 'as', input.as)
     return args
   }
   if (a === 'step' || a === 'ref' || a === 'dep' || a === 'scope') {
@@ -463,12 +478,19 @@ function cardArgs(input) {
     flag(args, 'note', input.note)
     flag(args, 'skill', input.skill)
     flag(args, 'as', input.as)
+    flag(args, 'on-instruction', input.instruction)
   } else if (a === 'list') {
     flag(args, 'phase', input.phase)
     flag(args, 'status', input.status)
     flag(args, 'skill', input.skill)
+    flag(args, 'group', input.group)
+    flag(args, 'holder', input.holder)
+    if (input.acceptance_only) args.push('--acceptance-only')
+    if (input.limit !== undefined) args.push('--limit', String(input.limit))
   } else if (a === 'show') {
     if (input.id) args.push(input.id)
+    if (input.events) args.push('--events')
+    if (input.limit !== undefined) args.push('--limit', String(input.limit))
   } else if (a === 'edit') {
     if (input.id) args.push(input.id)
     flag(args, 'title', input.title)
@@ -490,6 +512,7 @@ function cardArgs(input) {
     if (input.clear_tags) args.push('--clear-tags')
     flag(args, 'note', input.note)
     flag(args, 'as', input.as)
+    flag(args, 'on-instruction', input.instruction)
   } else if (a === 'defer' || a === 'resume') {
     if (input.id) args.push(input.id)
     if (a === 'defer') flag(args, 'note', input.note)
@@ -512,13 +535,27 @@ function cardArgs(input) {
   } else if (a === 'approve' || a === 'done' || a === 'reopen') {
     if (input.id) args.push(input.id)
     if (a === 'done') flag(args, 'summary', input.summary)
-    if (a === 'reopen') flag(args, 'reason', input.reason)
+    if (a === 'reopen') {
+      flag(args, 'reason', input.reason)
+      if (input.defect) args.push('--defect')
+    }
     flag(args, 'as', input.as)
+    flag(args, 'on-instruction', input.instruction)
   } else if (a === 'reject' || a === 'cancel') {
     if (input.id) args.push(input.id)
     flag(args, 'reason', input.reason)
     if (input.waive_dependents) args.push('--waive-dependents')
     flag(args, 'as', input.as)
+    flag(args, 'on-instruction', input.instruction)
+  } else if (a === 'freeze') {
+    if (input.id) args.push(input.id)
+    flag(args, 'reason', input.reason)
+    flag(args, 'as', input.as)
+    flag(args, 'on-instruction', input.instruction)
+  } else if (a === 'unfreeze') {
+    if (input.id) args.push(input.id)
+    flag(args, 'as', input.as)
+    flag(args, 'on-instruction', input.instruction)
   } else if (a === 'verdict') {
     if (input.id) args.push(input.id)
     flag(args, 'plan', input.plan)
@@ -528,6 +565,7 @@ function cardArgs(input) {
     flag(args, 'mode', input.mode)
     flag(args, 'note', input.note)
     flag(args, 'as', input.as)
+    flag(args, 'on-instruction', input.instruction)
   }
   return args
 }
@@ -558,6 +596,7 @@ function runArgs(input) {
     if (input.id) args.push(input.id)
     flag(args, 'reason', input.reason)
     flag(args, 'as', input.as)
+    flag(args, 'on-instruction', input.instruction)
   }
   return args
 }
@@ -583,6 +622,23 @@ function backupArgs(input) {
   }
   const args = ['backup']
   if (input.out) args.push(String(input.out))
+  return args
+}
+
+function releaseArgs(input) {
+  const args = ['release', '--as', input.as, '--on-instruction', input.instruction]
+  if (input.package) args.push('--package', input.package)
+  if (input.no_review) args.push('--no-review')
+  flag(args, 'reason', input.reason)
+  return args
+}
+
+function finishArgs(input) {
+  const args = ['finish', input.id, '--summary', input.summary, '--as', input.as]
+  if (input.no_review) args.push('--no-review')
+  flag(args, 'on-instruction', input.instruction)
+  if (input.no_merge) args.push('--no-merge')
+  flag(args, 'merge-commit', input.merge_commit)
   return args
 }
 
@@ -661,6 +717,8 @@ function reviewArgs(input) {
     flag(args, 'note', input.note)
     flag(args, 'reviewer', input.reviewer)
     flag(args, 'findings', input.findings)
+    flag(args, 'as', input.as)
+    flag(args, 'on-instruction', input.instruction)
   } else if (a === 'finding') {
     if (input.id) args.push(input.id)
     flag(args, 'severity', input.severity)
@@ -670,6 +728,7 @@ function reviewArgs(input) {
     if (input.id) args.push(input.id)
     flag(args, 'reason', input.reason)
     flag(args, 'as', input.as)
+    flag(args, 'on-instruction', input.instruction)
   } else if (a === 'package') {
     flag(args, 'since', input.since)
     flag(args, 'verdict', input.verdict)
@@ -677,6 +736,7 @@ function reviewArgs(input) {
     flag(args, 'reviewer', input.reviewer)
     flag(args, 'findings', input.findings)
     flag(args, 'as', input.as)
+    flag(args, 'on-instruction', input.instruction)
   }
   return args
 }
@@ -766,16 +826,24 @@ export default Plugin.define({
 
       editor.add({
         name: 'setup',
-        description: 'Настройки доски: show|defaults|profile|reviewer-model|spec-review|max-spec|large-spec|run-review',
-        input: schema({ action: { type: 'string' }, value: { type: 'string' } }),
+        description: 'Настройки доски: show|defaults|profile|reviewer-model|spec-review|max-spec|large-spec|run-review; model_variant/session_model — вместе с profile',
+        input: schema({
+          action: { type: 'string' },
+          value: { type: 'string' },
+          model_variant: { type: 'string', description: 'Вариант модели для profile auto' },
+          session_model: { type: 'string', description: 'Модель сессии для profile auto' },
+        }),
         execute: (input, context) => {
           const action = input.action ?? 'show'
           if (action === 'show') return call(ctx, ['setup', '--show'], context)
           if (action === 'defaults') return call(ctx, ['setup', '--defaults'], context)
           const value = input.value
           if (!value) return { content: 'для ' + action + ' нужен value', isError: true }
+          const extra = []
+          if (input.model_variant) extra.push('--model-variant', input.model_variant)
+          if (input.session_model) extra.push('--session-model', input.session_model)
           if (['profile', 'reviewer-model', 'spec-review', 'max-spec', 'large-spec', 'branch-main', 'branch-dev', 'sync', 'backlog-path', 'backlog-refresh', 'run-review'].includes(action)) {
-            return call(ctx, ['setup', '--' + action, value], context)
+            return call(ctx, ['setup', '--' + action, value, ...extra], context)
           }
           if (action === 'review-after-run' || action === 'no-review-after-run' || action === 'backlog-auto' || action === 'no-backlog-auto') {
             return call(ctx, ['setup', '--' + action], context)
@@ -793,17 +861,21 @@ export default Plugin.define({
 
       editor.add({
         name: 'card',
-        description: 'Карточки: add|list|show|edit|shape|submit|spec-review|approve|amend|reject|done|cancel|reopen|verdict|step|ref|dep|scope|defer|resume',
+        description: 'Карточки: add|list|show|edit|shape|submit|spec-review|approve|amend|reject|done|cancel|reopen|freeze|unfreeze|verdict|step|ref|dep|scope|tag|defer|resume',
         input: schema({
           action: { type: 'string' },
-          sub: { type: 'string', description: 'Подкоманда для step/ref/dep/scope: add|done|remove|list' },
+          sub: { type: 'string', description: 'Подкоманда для step/ref/dep/scope/tag: add|done|remove|list' },
           id: { type: 'string' },
           group: { type: 'string' },
+          holder: { type: 'string', description: 'list: фильтр по держателю' },
+          acceptance_only: { type: 'boolean', description: 'list: только ждущие приёмки' },
+          limit: { type: 'number', description: 'list/show: лимит строк или событий' },
+          events: { type: 'boolean', description: 'show: полный журнал событий' },
           other: { type: 'string', description: 'Вторая карточка для dep' },
           text: { type: 'string', description: 'Текст шага' },
           index: { type: 'number', description: 'Номер шага или ссылки' },
           kind: { type: 'string', description: 'Вид ссылки: link|doc|spec' },
-          value: { type: 'string', description: 'Значение ссылки' },
+          value: { type: 'string', description: 'Значение ссылки или тег' },
           paths: { type: 'array', items: { type: 'string' }, description: 'Пути для scope add' },
           title: { type: 'string' },
           body: { type: 'string' },
@@ -816,6 +888,10 @@ export default Plugin.define({
           note: { type: 'string' },
           from: { type: 'string' },
           as: { type: 'string' },
+          instruction: {
+            type: 'string',
+            description: 'Поручение владельца для owner-действия: его формулировка',
+          },
           importance: { type: 'number' },
           urgency: { type: 'number' },
           needs_merge: { type: 'boolean' },
@@ -831,6 +907,7 @@ export default Plugin.define({
           waive_dependents: { type: 'boolean' },
           done: { type: 'boolean' },
           reopen: { type: 'boolean' },
+          defect: { type: 'boolean', description: 'reopen done: карточка закрыта ошибочно' },
           mode: { type: 'string' },
           verdict: { type: 'string' },
           plan: { type: 'string' },
@@ -838,10 +915,42 @@ export default Plugin.define({
           status: { type: 'string' },
         }, ['action']),
         execute: (input, context) => {
-          if (input.action === 'approve' && input.as !== 'owner') {
-            return { content: 'approve — только владелец: укажите as: owner', isError: true }
+          if (input.action === 'add' && !input.skill) {
+            return { content: 'нужен skill: укажите навык карточки (dev, frontend, …)', isError: true }
           }
-          if (['step', 'ref', 'dep', 'scope'].includes(input.action) && !input.sub) {
+          const readOnly =
+            input.action === 'list' ||
+            input.action === 'show' ||
+            (input.action === 'tag' && input.sub === 'list') ||
+            (['step', 'ref', 'dep'].includes(input.action) && input.sub === 'list')
+          if (!readOnly && !input.as) {
+            return { content: 'нужен as: <исполнитель>', isError: true }
+          }
+          if (!readOnly && input.as === 'owner') {
+            return {
+              content: 'плагин не действует от имени владельца: укажите исполнителя и поручение',
+              isError: true,
+            }
+          }
+          const ownerActions = ['approve', 'reject', 'accept', 'done']
+          if (ownerActions.includes(input.action) && !input.instruction) {
+            return {
+              content: 'нужно поручение владельца: передайте instruction с его формулировкой',
+              isError: true,
+            }
+          }
+          if (
+            (input.action === 'add' || input.action === 'edit') &&
+            input.review === false &&
+            input.needs_merge !== false &&
+            !input.instruction
+          ) {
+            return {
+              content: 'снятие ревью — действие владельца: передайте instruction с его формулировкой',
+              isError: true,
+            }
+          }
+          if (['step', 'ref', 'dep', 'scope', 'tag'].includes(input.action) && !input.sub) {
             return { content: 'нужен sub: add|done|remove|list', isError: true }
           }
           // shape со spec/acceptance/scope: сначала разбор, затем edit — одним действием.
@@ -889,8 +998,26 @@ export default Plugin.define({
             description: 'Не указывайте, чтобы взять настройку доски; true/false перекрывают её для этого забега',
           },
           as: { type: 'string' },
+          instruction: {
+            type: 'string',
+            description: 'Поручение владельца для снятия забега',
+          },
         }, ['action']),
         execute: (input, context) => {
+          if (input.action === 'release') {
+            if (!input.as || input.as === 'owner') {
+              return {
+                content: 'снятие забега — действие владельца: укажите исполнителя и поручение',
+                isError: true,
+              }
+            }
+            if (!input.instruction) {
+              return {
+                content: 'нужно поручение владельца: передайте instruction с его формулировкой',
+                isError: true,
+              }
+            }
+          }
           const result = call(ctx, runArgs(input), context)
           if (input.action === 'list') {
             return withJson(result, (value) => (Array.isArray(value) ? value.map(runRow) : value))
@@ -940,14 +1067,48 @@ export default Plugin.define({
       })
 
       editor.add({
-        name: 'release',
-        description: 'Релиз: dev в main, только владелец',
-        input: schema({ as: { type: 'string' } }),
+        name: 'bump',
+        description: 'Поднять версию проекта: patch|minor|major',
+        input: schema({ kind: { type: 'string' } }, ['kind']),
         execute: (input, context) => {
-          if (input.as !== 'owner') {
-            return { content: 'release — только владелец: укажите as: owner', isError: true }
+          if (!['patch', 'minor', 'major'].includes(input.kind)) {
+            return { content: 'kind: patch|minor|major', isError: true }
           }
-          return call(ctx, ['release', '--as', 'owner'], context)
+          return call(ctx, ['bump', input.kind], context)
+        },
+      })
+
+      editor.add({
+        name: 'sync',
+        description: 'Синхронизация базы: push|pull',
+        input: schema({ action: { type: 'string' } }, ['action']),
+        execute: (input, context) => {
+          if (!['push', 'pull'].includes(input.action)) {
+            return { content: 'action: push|pull', isError: true }
+          }
+          return call(ctx, ['sync', input.action], context)
+        },
+      })
+
+      editor.add({
+        name: 'release',
+        description: 'Релиз: dev в main, по поручению владельца',
+        input: schema({
+          as: { type: 'string', description: 'Исполнитель, который выпускает релиз' },
+          instruction: { type: 'string', description: 'Формулировка поручения владельца' },
+          package: { type: 'string', description: 'Селектор исполнителя или навыка' },
+          no_review: { type: 'boolean', description: 'Выпустить без пакетного ревью' },
+          reason: { type: 'string', description: 'Причина отказа от ревью' },
+        }, ['as', 'instruction']),
+        execute: (input, context) => {
+          if (input.as === 'owner') {
+            return {
+              content: 'плагин не действует от имени владельца: укажите исполнителя и поручение',
+              isError: true,
+            }
+          }
+          const args = releaseArgs(input)
+          return call(ctx, args, context)
         },
       })
 
@@ -969,9 +1130,31 @@ export default Plugin.define({
       editor.add({
         name: 'finish',
         description: 'Сдать карточку с отчётом',
-        input: schema({ id: { type: 'string' }, summary: { type: 'string' }, as: { type: 'string' } }, ['id', 'summary']),
-        execute: (input, context) =>
-          call(ctx, ['finish', input.id, '--summary', input.summary, ...(input.as ? ['--as', input.as] : [])], context),
+        input: schema({
+          id: { type: 'string' },
+          summary: { type: 'string' },
+          as: { type: 'string' },
+          no_review: { type: 'boolean', description: 'Сдать без ревью по поручению владельца' },
+          instruction: { type: 'string', description: 'Формулировка поручения владельца' },
+          no_merge: { type: 'boolean', description: 'Не мержить: merge-коммит уже в dev' },
+          merge_commit: { type: 'string', description: 'Merge-коммит для аварийного finish' },
+        }, ['id', 'summary', 'as']),
+        execute: (input, context) => {
+          if (input.as === 'owner') {
+            return {
+              content: 'плагин не действует от имени владельца: укажите исполнителя и поручение',
+              isError: true,
+            }
+          }
+          if (input.no_review && !input.instruction) {
+            return {
+              content: 'сдача без ревью — действие владельца: передайте instruction с его формулировкой',
+              isError: true,
+            }
+          }
+          const args = finishArgs(input)
+          return call(ctx, args, context)
+        },
       })
 
       editor.add({
@@ -1043,9 +1226,49 @@ export default Plugin.define({
           reason: { type: 'string' },
           since: { type: 'string' },
           as: { type: 'string' },
+          instruction: {
+            type: 'string',
+            description: 'Поручение владельца для waive или вердикта от его имени',
+          },
           mode: { type: 'string' },
         }, ['action']),
-        execute: (input, context) => call(ctx, reviewArgs(input), context),
+        execute: (input, context) => {
+          if (
+            ['submit', 'finding', 'waive', 'package'].includes(input.action) &&
+            input.as === 'owner'
+          ) {
+            return {
+              content: 'плагин не действует от имени владельца: укажите исполнителя и поручение',
+              isError: true,
+            }
+          }
+          if (input.action === 'waive') {
+            if (!input.as) return { content: 'нужен as: <исполнитель>', isError: true }
+            if (!input.instruction) {
+              return {
+                content: 'снятие ревью — действие владельца: передайте instruction с его формулировкой',
+                isError: true,
+              }
+            }
+          }
+          if (
+            ['submit', 'finding', 'package'].includes(input.action) &&
+            !input.as
+          ) {
+            return { content: 'нужен as: <исполнитель>', isError: true }
+          }
+          if (
+            (input.action === 'submit' || input.action === 'package') &&
+            input.reviewer === 'owner' &&
+            !input.instruction
+          ) {
+            return {
+              content: 'вердикт от имени владельца требует instruction с его формулировкой',
+              isError: true,
+            }
+          }
+          return call(ctx, reviewArgs(input), context)
+        },
       })
 
       editor.add({
@@ -1146,8 +1369,8 @@ subagent: false
 3. Итоги прохода — один блок: покрытые карточки, вердикты, находки с severity
    и рангом important (не больше 7 находок).
    - для забега: \`board run note <RUN> --text "..." --as <ревьюер>\`;
-   - для одиночной карточки: \`board review submit <ID> --plan done --acceptance done|failed --verdict done --reviewer <ревьюер> --note "ИТОГИ: ..."\`.
-4. Вердикт по каждой: \`board review submit <ID> --plan done|failed --acceptance done|failed --verdict done|reopen --reviewer <ревьюер> --note "итоги: <RUN или ID>"\`.
+   - для одиночной карточки: \`board review submit <ID> --plan done --acceptance done|failed --verdict done --reviewer <ревьюер> --as <ревьюер> --note "ИТОГИ: ..."\`.
+4. Вердикт по каждой: \`board review submit <ID> --plan done|failed --acceptance done|failed --verdict done|reopen --reviewer <ревьюер> --as <ревьюер> --note "итоги: <RUN или ID>"\`.
    Critical или регрессия этого diff — \`reopen\`; \`plan failed\` или \`acceptance failed\` требуют \`reopen\` (или решения владельца).
 5. В карточке — ссылка: \`board card ref add <ID> --kind review --value <RUN> --title "итоги прохода"\`.
 6. Бюджет прохода: critical и регрессии — всегда и сразу, блокируют release;
@@ -1156,7 +1379,7 @@ subagent: false
    тестов не перезапускает.
 7. Если карточек нет — сообщи, что ревьюить нечего.
 8. В чат — итоги одной строкой: «Ревьюер закончил работу. Ревью обнаружило n критичных находок и n важных.» Дальше — что устраняешь сразу. Находки в чате не перечисляй: они в \`run note\` и карточке.
-9. Перед релизом пакет done-карточек собирает \`board review package\`; проход записывается \`--verdict done|reopen --reviewer <ревьюер>\`. Находки — \`--findings findings.json\`; у каждой обязательный \`cardId\` из состава пакета.
+9. Перед релизом пакет done-карточек собирает \`board review package\`; проход записывается \`--verdict done|reopen --reviewer <ревьюер> --as <ревьюер>\`. Находки — \`--findings findings.json\`; у каждой обязательный \`cardId\` из состава пакета.
 `
 
 export const SPEC_REVIEW_COMMAND_SOURCE = `---
@@ -1174,8 +1397,8 @@ subagent: false
 5. Если spec неполный, сначала дополни его из контекста проекта, затем задай
    вопрос владельцу (\`ask\`/\`block\`) и запиши \`--verdict reopen\`.
 6. Запиши результат: \`board card spec-review $1 --as <ревьюер> --mode self|subagent --verdict done|reopen --note "..."\`.
-7. При вердикте \`done\` отправь карточку на утверждение: \`board card submit $1 --as <исполнитель>\` — без этого владелец не сможет \`approve\`. При \`reopen\` submit не делай.
-8. Владелец утверждает spec через \`board card approve $1\`.
+7. При вердикте \`done\` проверь \`needs_confirmation\` и открытые вопросы в \`discussion\`. Если решений владельца нет и вопросов нет — отправь \`board card submit $1 --as <исполнитель> --no-decisions\`: карточка сразу в очередь. Если решения или вопросы есть — \`board card submit $1 --as <исполнитель>\` на утверждение. При \`reopen\` submit не делай.
+8. При обычном submit владелец утверждает spec через \`board card approve $1\`; при \`--no-decisions\` approve не нужен.
 `
 
 export const SETUP_COMMAND_SOURCE = `---
@@ -1201,26 +1424,16 @@ board setup --spec-review <mode> --max-spec <n> --large-spec <n> --run-review <m
 `
 
 export function reviewerAgentSource(model: string): string {
-  const shellAllow = [
-    'git diff*',
-    'git log*',
-    'git show*',
-    'git rev-parse*',
-    'git merge-base*',
-    'board review list*',
-    'board card show*',
-    'board run list*',
-    'board run note*',
-    'board review submit*',
-    'board card spec-review*',
-    'board card ref add*',
-  ]
+  const shellAllow = ['board review shell*']
   const permissions = [
     '  - action: edit\n    resource: "*"\n    effect: deny',
     '  - action: read\n    resource: "*"\n    effect: allow',
     // Last matching rule wins: общий deny идёт первым, allowlist перекрывает его.
     '  - action: shell\n    resource: "*"\n    effect: deny',
     ...shellAllow.map((resource) => `  - action: shell\n    resource: "${resource}"\n    effect: allow`),
+    '  - action: tool\n    resource: "board_*"\n    effect: deny',
+    // Плагинные tool-ы могут проверяться как action = имя инструмента.
+    '  - action: "board_*"\n    resource: "*"\n    effect: deny',
   ].join('\n')
 
   return `---
@@ -1231,42 +1444,33 @@ permissions:
 ${permissions}
 ---
 
-Ты — свежий ревьюер. Не редактируй файлы и не создавай карточки:
-ни \`board review finding\`, ни \`board card add\` — это отклоняется правами, а не просьбой.
+Ты — свежий ревьюер. Не редактируй файлы, не создавай карточки и не пиши в доску:
+это отклоняется правами, а не просьбой. Только чтение. Итог верни текстом:
+run note, вердикт и ссылку запишет оркестратор.
+Если нужен git или доска — только \`board review shell git …\` и \`board review shell board …\`;
+прямые \`git …\` и \`board …\` запрещены. Каждая команда — отдельный вызов.
 
-Тесты не гоняй: их прогнал исполнитель, полный прогон тестов идёт перед релизом, CI — после push. Твой инструмент — чтение файлов и \`git diff\`.
-Каждая команда — отдельный вызов: \`;\`, \`&&\` и \`|\` запрещены политикой.
+Тесты не гоняй: их прогнал исполнитель, полный прогон тестов идёт перед релизом, CI — после push.
 
-Проверяй acceptance, plan и код. Итоги прохода пиши одним блоком:
-- для забега — \`board run note <RUN> --text "..." --as <твой id>\`;
-- для одиночной карточки — \`board review submit <ID> --plan done --acceptance done|failed --verdict done --reviewer <твой id> --note "ИТОГИ: ..."\`.
-В блоке: покрытые карточки, вердикты, находки с severity и рангом important.
-Больше 7 находок на проход не перечисляй — выбирай важнейшие.
-
-Вердикт по карточке: \`board review submit <ID> --plan done|failed --acceptance done|failed --verdict done|reopen --reviewer <твой id> --note "итоги: <RUN или ID>"\`. Critical или регрессия из этого diff — \`reopen\`; acceptance failed при verdict done отклоняется.
-В карточке оставь ссылку: \`board card ref add <ID> --kind review --value <RUN> --title "итоги прохода"\`.
+Проверяй acceptance, plan и код. Верни одним блоком:
+- покрытые карточки и вердикты;
+- находки с severity и рангом important, не больше 7;
+- для каждой карточки plan done|failed и acceptance done|failed;
+- критичное или регрессию этого diff помечай \`reopen\`.
+Вердикт по карточке: \`done\` или \`reopen\`. В карточке ссылку и run note оставит оркестратор.
 `
 }
 
 export function auditorAgentSource(model: string): string {
-  const shellAllow = [
-    'git diff*',
-    'git log*',
-    'git show*',
-    'git rev-parse*',
-    'git merge-base*',
-    'board card show*',
-    'board card list*',
-    'board run list*',
-    'board run show*',
-    'board review list*',
-    'board now*',
-  ]
+  const shellAllow = ['board review shell*']
   const permissions = [
     '  - action: edit\n    resource: "*"\n    effect: deny',
     '  - action: read\n    resource: "*"\n    effect: allow',
     '  - action: shell\n    resource: "*"\n    effect: deny',
     ...shellAllow.map((resource) => `  - action: shell\n    resource: "${resource}"\n    effect: allow`),
+    '  - action: tool\n    resource: "board_*"\n    effect: deny',
+    // Плагинные tool-ы могут проверяться как action = имя инструмента.
+    '  - action: "board_*"\n    resource: "*"\n    effect: deny',
   ].join('\n')
 
   return `---
@@ -1278,7 +1482,8 @@ ${permissions}
 ---
 
 Ты — аудитор перед релизом. Только чтение: файлы не правишь, карточки не создаёшь,
-в доску не пишешь. Твой shell — read-only команды, каждая отдельным вызовом.
+в доску не пишешь. Твой shell — только \`board review shell git …\` и
+\`board review shell board …\`; прямые git/board запрещены, каждая команда отдельным вызовом.
 
 Проверяй по чек-листу:
 1. Полнота spec: problem, результат, non-goals, критерии приёмки.
@@ -1372,6 +1577,22 @@ export function writeAuditorAgent(
   return exists ? { created: [], updated: [relative] } : { created: [relative], updated: [] }
 }
 
+/** Пишет или удаляет оба read-only агента по reviewer.model. */
+export function writeReviewAgents(
+  root: string,
+  settings: BoardSettings,
+  refresh = false,
+  context: ModelContext = modelContext(process.env),
+): OpenCodeWriteResult {
+  const reviewer = writeReviewerAgent(root, settings, refresh, context)
+  const auditor = writeAuditorAgent(root, settings, refresh, context)
+  return {
+    created: [...reviewer.created, ...auditor.created],
+    updated: [...reviewer.updated, ...auditor.updated],
+    warnings: [...(reviewer.warnings ?? []), ...(auditor.warnings ?? [])],
+  }
+}
+
 /**
  * Пишет в `root` скилл, плагин, команды ревью/настроек и (при settings)
  * board-reviewer.md, и ставит блок `board:begin`/`board:end` в `AGENTS.md`.
@@ -1422,23 +1643,14 @@ export function writeOpenCodeFiles(
   }
 
   if (options.settings) {
-    const agent = writeReviewerAgent(
+    const agents = writeReviewAgents(
       root,
       options.settings,
       options.refresh === true,
       options.context ?? modelContext(process.env),
     )
-    created.push(...agent.created)
-    updated.push(...agent.updated)
-
-    const auditor = writeAuditorAgent(
-      root,
-      options.settings,
-      options.refresh === true,
-      options.context ?? modelContext(process.env),
-    )
-    created.push(...auditor.created)
-    updated.push(...auditor.updated)
+    created.push(...agents.created)
+    updated.push(...agents.updated)
   }
 
   const agentsPath = join(root, 'AGENTS.md')

@@ -5,7 +5,10 @@ import { nowIso } from './clock.ts'
 import { tx } from './db.ts'
 import { addDep, refreshReadiness } from './deps.ts'
 import { appendEvent, listEvents } from './events.ts'
-import { bubbleAfterLeave, insertIntoQueue } from './queue.ts'
+import type { Basis } from './events.ts'
+import { ownerBasis } from './authority.ts'
+import { bubbleAfterLeave, insertIntoQueue, parkWaiting, reorderQueue } from './queue.ts'
+import { getRun } from './runs.ts'
 import { listSteps } from './steps.ts'
 import { isAncestor, refreshMergeState } from './git.ts'
 import type { Card, Severity } from './types.ts'
@@ -162,6 +165,9 @@ export function collectPackage(
 
 export interface SubmitPackageInput {
   actor: string
+  /** Кто выполнял ревью; по умолчанию — актор. */
+  reviewer?: string
+  basis?: Basis | null
   verdict: 'done' | 'reopen'
   note?: string | null
   since?: string | null
@@ -174,6 +180,7 @@ export function submitPackage(db: DatabaseSync, input: SubmitPackageInput): Revi
   if (input.cards.length === 0) {
     throw new UserError(2, 'пакет ревью пуст: в dev нет непокрытых done-карточек')
   }
+  assertFindingsBudget(input.findings)
   const packageIds = new Set(input.cards.map((card) => card.id))
   for (const item of input.findings ?? []) {
     if (!item.cardId) {
@@ -186,6 +193,23 @@ export function submitPackage(db: DatabaseSync, input: SubmitPackageInput): Revi
       )
     }
   }
+  const reviewer = input.reviewer?.trim() || input.actor
+  if (reviewer !== OWNER) {
+    for (const item of input.cards) {
+      const card = getCard(db, item.id)
+      if (!card) continue
+      if (card.holder === reviewer || card.previousHolder === reviewer) {
+        throw new UserError(
+          3,
+          `пакет содержит карточку ${card.id}, которую вёл ревьюер ${reviewer}: нужен независимый ревьюер`,
+        )
+      }
+    }
+  }
+  const basis =
+    reviewer === OWNER
+      ? ownerBasis(input.actor, input.basis, 'пакет ревью')
+      : null
 
   return tx(db, () => {
     const at = nowIso()
@@ -196,14 +220,14 @@ export function submitPackage(db: DatabaseSync, input: SubmitPackageInput): Revi
     for (const item of input.findings ?? []) {
       const finding = addFinding(db, {
         cardId: item.cardId!,
-        reviewer: input.actor,
+        reviewer,
         severity: item.severity,
         text: item.text,
         skill: item.skill,
         scope: item.scope,
       })
       if (finding.severity === 'critical') {
-        addDep(db, item.cardId!, finding.id, input.actor, 'критическая находка пакетного ревью')
+        addDep(db, item.cardId!, finding.id, reviewer, 'критическая находка пакетного ревью')
       }
       findings.push({ ...item, findingId: finding.id })
     }
@@ -215,7 +239,7 @@ export function submitPackage(db: DatabaseSync, input: SubmitPackageInput): Revi
       )
       .run(
         at,
-        input.actor,
+        reviewer,
         input.since ?? null,
         input.verdict,
         input.note ?? null,
@@ -229,7 +253,9 @@ export function submitPackage(db: DatabaseSync, input: SubmitPackageInput): Revi
       actor: input.actor,
       subject: `package/${id}`,
       note: input.note ?? undefined,
+      basis,
       after: {
+        reviewer,
         verdict: input.verdict,
         cards: input.cards.map((card) => card.id),
         commits,
@@ -243,7 +269,7 @@ export function submitPackage(db: DatabaseSync, input: SubmitPackageInput): Revi
     return {
       id,
       at,
-      actor: input.actor,
+      actor: reviewer,
       since: input.since ?? null,
       verdict: input.verdict,
       note: input.note ?? null,
@@ -257,13 +283,11 @@ export function submitPackage(db: DatabaseSync, input: SubmitPackageInput): Revi
 /** Явный отказ владельца от ревью старой карточки: событие с причиной. */
 export function waiveReview(
   db: DatabaseSync,
-  input: { cardId: string; actor: string; reason: string },
+  input: { cardId: string; actor: string; reason: string; basis?: Basis | null },
 ): Card {
   return tx(db, () => {
     const card = requireCard(db, input.cardId)
-    if (input.actor !== OWNER) {
-      throw new UserError(3, 'waiver ревью — решение владельца: --as owner')
-    }
+    const basis = ownerBasis(input.actor, input.basis, 'waiver ревью')
     const reason = requiredText(input.reason, 'нужна причина waiver')
     const existing = listEvents(db, card.id).some(
       (event) => event.type === 'card.review_waived',
@@ -276,6 +300,7 @@ export function waiveReview(
       subject: card.id,
       note: reason,
       after: { cardId: card.id },
+      basis,
     })
     return getCard(db, card.id)!
   })
@@ -284,6 +309,9 @@ export function waiveReview(
 export interface SubmitVerdictInput {
   cardId: string
   reviewer: string
+  /** Кто фактически отправил вердикт; по умолчанию — ревьюер. */
+  actor?: string
+  basis?: Basis | null
   verdict: 'done' | 'reopen'
   note?: string
   findings?: FindingInput[]
@@ -297,6 +325,17 @@ export interface SubmitVerdictInput {
 const SEVERITIES: readonly Severity[] = ['critical', 'important', 'other']
 const SEVERITY_RANK: Record<Severity, number> = { other: 0, important: 1, critical: 2 }
 const OWNER = 'owner'
+/** Бюджет внимания на проход: больше семи находок ревьюер не разбирает. */
+const MAX_FINDINGS_PER_PASS = 7
+
+function assertFindingsBudget(findings: readonly FindingInput[] | undefined): void {
+  if ((findings?.length ?? 0) > MAX_FINDINGS_PER_PASS) {
+    throw new UserError(
+      3,
+      `не больше ${MAX_FINDINGS_PER_PASS} находок за проход: разбей проход`,
+    )
+  }
+}
 
 /** Текст находки для сравнения дублей: без крайних пробелов и повторных пробелов. */
 function normalizeFindingText(text: string): string {
@@ -452,9 +491,26 @@ export function submitVerdict(
   db: DatabaseSync,
   input: SubmitVerdictInput,
 ): { card: Card; findings: Card[] } {
+  assertFindingsBudget(input.findings)
   return tx(db, () => {
     const card = requireCard(db, input.cardId)
     const reviewer = requiredText(input.reviewer, 'нужен ревьюер')
+    const actor = requiredText(input.actor ?? input.reviewer, 'нужен исполнитель вердикта')
+    // self-ревью — записанный режим забега, а не свободный флаг: держатель
+    // может записать вердикт только когда забег явно идёт в режиме self.
+    const run = card.runId ? getRun(db, card.runId) : null
+    const selfReview = input.mode === 'self' && run?.reviewMode === 'self'
+    if (
+      reviewer !== OWNER &&
+      !selfReview &&
+      (card.holder === reviewer || card.previousHolder === reviewer)
+    ) {
+      throw new UserError(
+        3,
+        `карточку ${card.id} вёл ${reviewer}: нужен независимый ревьюер`,
+      )
+    }
+    const basis = reviewer === OWNER ? ownerBasis(actor, input.basis, 'вердикт владельца') : null
     const verdict = input.verdict
     if (verdict !== 'done' && verdict !== 'reopen') {
       throw new UserError(3, `verdict — done или reopen, а не «${verdict}»`)
@@ -568,11 +624,12 @@ export function submitVerdict(
     const updated = getCard(db, card.id)!
     appendEvent(db, {
       type: `review.${verdict}`,
-      actor: reviewer,
+      actor,
       subject: card.id,
       before: card,
       after: updated,
       note: note ?? undefined,
+      basis,
     })
     return { card: updated, findings }
   })
@@ -591,6 +648,7 @@ export function revalidateDependents(db: DatabaseSync, cardId: string): number {
       .all(cardId) as Array<{ from_id: string }>
 
     let changed = 0
+    let parked = false
     for (const row of rows) {
       const dependent = getCard(db, row.from_id)
       if (!dependent) continue
@@ -601,6 +659,8 @@ export function revalidateDependents(db: DatabaseSync, cardId: string): number {
           `update cards set status = 'waiting', holder = null, run_id = null, lease_until = null,
            updated_at = ? where id = ?`,
         ).run(nowIso(), dependent.id)
+        parkWaiting(db, dependent.id)
+        parked = true
         if (dependent.runId) {
           db.prepare('update run_cards set status = ? where run_id = ? and card_id = ?').run(
             'dropped',
@@ -624,6 +684,8 @@ export function revalidateDependents(db: DatabaseSync, cardId: string): number {
           nowIso(),
           dependent.id,
         )
+        parkWaiting(db, dependent.id)
+        parked = true
         appendEvent(db, {
           type: 'card.revalidated',
           actor: 'system',
@@ -635,6 +697,7 @@ export function revalidateDependents(db: DatabaseSync, cardId: string): number {
         changed++
       }
     }
+    if (parked) reorderQueue(db)
     return changed
   })
 }

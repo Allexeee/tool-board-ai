@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { flushBacklog } from './backlog.ts'
 import { addExecutor, getExecutor } from './executors.ts'
 import { listGroups } from './groups.ts'
-import { writeReviewerAgent } from './opencode.ts'
+import { writeReviewAgents } from './opencode.ts'
 import { readSettings, updateSettings, type BoardSettings } from './settings.ts'
 import {
   conflictingSkillsDisabled,
@@ -86,11 +86,17 @@ export function applySetupDefaults(db: DatabaseSync, root: string): SetupDefault
 
   let executorCreated = false
   if (!getExecutor(db, 'developer')) {
-    addExecutor(db, { id: 'developer', kind: 'agent', skills: ['dev'] })
+    addExecutor(db, {
+      id: 'developer',
+      kind: 'agent',
+      skills: ['dev'],
+      actor: 'system',
+      basis: { kind: 'standing-rule', text: 'setup: исполнитель по умолчанию' },
+    })
     executorCreated = true
   }
 
-  writeReviewerAgent(root, settings, true)
+  writeReviewAgents(root, settings, true)
   const flush = flushBacklog(db, root, { force: true })
   return { settings, executorCreated, path: flush.path, error: flush.error }
 }
