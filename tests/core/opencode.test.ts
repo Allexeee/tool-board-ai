@@ -303,6 +303,25 @@ test('плагин собирает аргументы подкоманд кар
   assert.deepEqual(cardArgs({ action: 'resume', id: 'UI-1', as: 'owner' }), [
     'card', 'resume', 'UI-1', '--as', 'owner',
   ])
+  assert.deepEqual(cardArgs({ action: 'tag', sub: 'add', id: 'UI-1', value: 'new', as: 'developer' }), [
+    'card', 'tag', 'add', 'UI-1', 'new', '--as', 'developer',
+  ])
+  assert.deepEqual(cardArgs({ action: 'tag', sub: 'list', id: 'UI-1' }), [
+    'card', 'tag', 'list', 'UI-1',
+  ])
+  assert.deepEqual(
+    cardArgs({
+      action: 'list',
+      group: 'UI',
+      holder: 'developer',
+      acceptance_only: true,
+      limit: 5,
+    }),
+    ['card', 'list', '--group', 'UI', '--holder', 'developer', '--acceptance-only', '--limit', '5'],
+  )
+  assert.deepEqual(cardArgs({ action: 'show', id: 'UI-1', events: true, limit: 5 }), [
+    'card', 'show', 'UI-1', '--events', '--limit', '5',
+  ])
 })
 
 test('плагин собирает аргументы run note, очереди и бэкапа', () => {
@@ -327,6 +346,17 @@ test('плагин собирает аргументы run note, очереди 
   assert.deepEqual(buildArgs(source, 'backupArgs')({ action: 'backup', out: 'C:/x.db' }), [
     'backup', 'C:/x.db',
   ])
+})
+
+test('плагин: setup передаёт model_variant/session_model, card add требует skill', () => {
+  const root = tmp()
+  writeOpenCodeFiles(root)
+  const plugin = pluginSource(root)
+  assert.match(plugin, /model_variant/)
+  assert.match(plugin, /session_model/)
+  assert.match(plugin, /--model-variant/)
+  assert.match(plugin, /--session-model/)
+  assert.match(plugin, /нужен skill/)
 })
 
 test('плагин передаёт в card add приоритеты, scope, теги и note', () => {
