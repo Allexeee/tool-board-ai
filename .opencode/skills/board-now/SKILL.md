@@ -9,4 +9,4 @@ description: Доска: посмотреть состояние — now 0/1/2/3
 
 Показывает статусы, держателей и вероятные забеги; ничего не меняет.
 
-Показать бэклог: `board backlog --open` (системный браузер); при наличии `browser.preview` — открыть `docs/board/BACKLOG.html` в панели Review.
+Показать бэклог: `board backlog --open` (системный браузер); при наличии браузера — открыть `docs/board/BACKLOG.html` через `browser.tabs.open({ path })` в панели Review.
