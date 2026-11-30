@@ -957,42 +957,42 @@ export function takeCard(
     requiredSpecReview?: SpecReviewGate
     /** Маленькая задача: план осознанно не нужен. */
     noPlan?: boolean
+    /** Тестовый шов: по умолчанию настоящий git; продакшн не передаёт. */
+    startBranch?: typeof startCardBranch
   },
 ): Card {
-  return tx(db, () => {
-    const card = requireCard(db, input.id)
-    const actor = requireActor(input.actor)
+  const card = requireCard(db, input.id)
+  const actor = requireActor(input.actor)
 
-    if (card.phase === 'request') {
-      return takeRequest(db, card, actor, input.root, input.requiredSpecReview, input.noPlan)
-    }
+  if (card.phase === 'request') {
+    return takeRequest(db, card, actor, input.root, input.requiredSpecReview, input.noPlan, input.startBranch)
+  }
 
-    // Одиночная карточка: без брони и забега, если она готова к работе.
-    if (card.status === 'ready' || card.status === 'waiting') {
-      const standalone = requireStandaloneCard(db, actor, card.id)
-      return startWork(db, standalone, actor, input.root, null, input.noPlan)
-    }
+  // Одиночная карточка: без брони и забега, если она готова к работе.
+  if (card.status === 'ready' || card.status === 'waiting') {
+    const standalone = requireStandaloneCard(db, actor, card.id)
+    return startWork(db, standalone, actor, input.root, null, input.noPlan, input.startBranch)
+  }
 
-    if (card.status !== 'booked') {
-      throw new UserError(3, `карточка ${card.id} не забронирована: ${card.status}`)
-    }
-    if (card.holder !== actor) {
-      throw new UserError(
-        3,
-        `карточку ${card.id} может взять только держатель (сейчас: ${card.holder ?? '—'})`,
-      )
-    }
-    const unmet = listDeps(db, card.id).filter((dep) => !isSatisfied(db, dep))
-    if (unmet.length > 0) {
-      throw new UserError(3, `зависимость ${unmet.join(', ')} карточки ${card.id} не закрыта`)
-    }
-    const run = getActiveRun(db, actor)
-    if (!run || run.id !== card.runId) {
-      throw new UserError(3, `у исполнителя ${actor} нет активного забега с карточкой ${card.id}`)
-    }
+  if (card.status !== 'booked') {
+    throw new UserError(3, `карточка ${card.id} не забронирована: ${card.status}`)
+  }
+  if (card.holder !== actor) {
+    throw new UserError(
+      3,
+      `карточку ${card.id} может взять только держатель (сейчас: ${card.holder ?? '—'})`,
+    )
+  }
+  const unmet = listDeps(db, card.id).filter((dep) => !isSatisfied(db, dep))
+  if (unmet.length > 0) {
+    throw new UserError(3, `зависимость ${unmet.join(', ')} карточки ${card.id} не закрыта`)
+  }
+  const run = getActiveRun(db, actor)
+  if (!run || run.id !== card.runId) {
+    throw new UserError(3, `у исполнителя ${actor} нет активного забега с карточкой ${card.id}`)
+  }
 
-    return startWork(db, card, actor, input.root, run, input.noPlan)
-  })
+  return startWork(db, card, actor, input.root, run, input.noPlan, input.startBranch)
 }
 
 /**
@@ -1006,6 +1006,7 @@ function takeRequest(
   root: string,
   requiredSpecReview: SpecReviewGate = { mode: 'none', reviewerModel: null },
   noPlan = false,
+  startBranch: typeof startCardBranch = startCardBranch,
 ): Card {
   const run = getActiveRun(db, actor)
   if (!run || run.id !== card.runId) {
@@ -1038,78 +1039,92 @@ function takeRequest(
   // Spec review — тот же гейт, что у submitCard: promotion не обходит настройку.
   assertSpecReview(db, card, requiredSpecReview)
 
-  const promoted = startWork(db, card, actor, root, run, noPlan)
-  // Правило забега — авторизация вместо approve: фиксируем её, чтобы resume
-  // вернул карточку в работу, а не в approval.
-  if (promoted.approvedAt === null || promoted.position !== null) {
-    db.prepare(
-      'update cards set approved_at = coalesce(approved_at, ?), position = null where id = ?',
-    ).run(nowIso(), card.id)
-  }
-  const authorized = getCard(db, card.id)!
-  appendEvent(db, {
-    type: 'card.promoted',
-    actor,
-    subject: card.id,
-    before: card,
-    after: authorized,
-    note: `забег ${run.id}: approve пропущен по правилу запроса в забеге`,
-    basis: { kind: 'standing-rule', text: `правило запроса в забеге ${run.id}` },
+  const prepared = prepareStartWork(db, card, actor, root, run, noPlan, startBranch)
+  return takeTx(db, () => {
+    let promoted = applyStartWork(db, prepared, actor, run, noPlan)
+    // Правило забега — авторизация вместо approve: фиксируем её, чтобы resume
+    // вернул карточку в работу, а не в approval.
+    if (promoted.approvedAt === null || promoted.position !== null) {
+      db.prepare(
+        'update cards set approved_at = coalesce(approved_at, ?), position = null where id = ?',
+      ).run(nowIso(), card.id)
+      promoted = getCard(db, card.id)!
+    }
+    appendEvent(db, {
+      type: 'card.promoted',
+      actor,
+      subject: card.id,
+      before: card,
+      after: promoted,
+      note: `забег ${run.id}: approve пропущен по правилу запроса в забеге`,
+      basis: { kind: 'standing-rule', text: `правило запроса в забеге ${run.id}` },
+    })
+    return promoted
   })
-  return authorized
 }
 
-function startWork(
+/** Занятая база — не ошибка ввода: подсказываем повторить, а не менять команду. */
+function takeTx<T>(db: DatabaseSync, fn: () => T): T {
+  try {
+    return tx(db, fn)
+  } catch (error) {
+    if (isSqliteBusy(error)) {
+      throw new UserError(3, 'база занята другим процессом: повторите take')
+    }
+    throw error
+  }
+}
+
+function isSqliteBusy(error: unknown): boolean {
+  const value = error as { code?: string; message?: string }
+  return (
+    value.code === 'ERR_SQLITE_BUSY' ||
+    /SQLITE_BUSY|database is locked/i.test(value.message ?? '')
+  )
+}
+
+/**
+ * Проверки и git — вне транзакции: worktree/checkout могут идти секунды, и
+ * держать на них блокировку базы нельзя. План проверяется до git.
+ */
+function prepareStartWork(
   db: DatabaseSync,
   card: Card,
   actor: string,
   root: string,
   run: Run | null,
   noPlan = false,
+  startBranch: typeof startCardBranch = startCardBranch,
+): { card: Card; branch: string | null } {
+  assertStartable(db, card, actor, run, noPlan)
+  const branch = card.needsMerge ? startBranch(root, actor, card).branch : card.branch
+  return { card, branch }
+}
+
+/** Короткая транзакция: повторно проверяет состояние и пишет все события take. */
+function applyStartWork(
+  db: DatabaseSync,
+  prepared: { card: Card; branch: string | null },
+  actor: string,
+  run: Run | null,
+  noPlan = false,
 ): Card {
-  // Одна карточка в работе на держателя: worktree один, две ветки не живут.
-  if (run) {
-    const otherInProgress = listRunCards(db, run.id).some(
-      (row) => row.status === 'in_progress' && row.cardId !== card.id,
-    )
-    if (otherInProgress) {
-      throw new UserError(
-        3,
-        `в забеге ${run.id} уже есть карточка в работе: сначала finish или block`,
-      )
-    }
-  }
-  const busy = db
-    .prepare("select id from cards where holder = ? and status = 'in_progress' and id != ?")
-    .get(actor, card.id) as { id: string } | undefined
-  if (busy) {
+  const card = requireCard(db, prepared.card.id)
+  if (card.status !== prepared.card.status || card.holder !== prepared.card.holder) {
     throw new UserError(
       3,
-      `у исполнителя ${actor} уже есть карточка в работе: ${busy.id} — сначала finish или block`,
+      `карточку ${card.id} уже взяли: ${card.status}${card.holder ? ` · ${card.holder}` : ''}`,
     )
   }
+  assertStartable(db, card, actor, run, noPlan)
 
-  let branch: string | null = card.branch
-  if (card.needsMerge) {
-    branch = startCardBranch(root, actor, card).branch
-  }
-
-  // План — часть контракта для ревьюируемых карточек. Молча пропустить нельзя:
-  // либо шаг, либо осознанный --no-plan для маленькой задачи.
   const hasPlan = listSteps(db, card.id).length > 0
-  if (card.reviewRequired && !hasPlan && !noPlan) {
-    throw new UserError(
-      3,
-      `у карточки ${card.id} нет шагов плана: добавьте board card step add или возьмите с --no-plan, если задача маленькая`,
-    )
-  }
-
   const at = nowIso()
   const leaseUntil = new Date(Date.now() + RUN_LEASE_MS).toISOString()
   db.prepare(
     `update cards set phase = 'task', status = 'in_progress', holder = ?, branch = ?, lease_until = ?,
      plan_waived = ?, updated_at = ? where id = ?`,
-  ).run(actor, branch, leaseUntil, card.reviewRequired && !hasPlan && noPlan ? 1 : card.planWaived ? 1 : 0, at, card.id)
+  ).run(actor, prepared.branch, leaseUntil, card.reviewRequired && !hasPlan && noPlan ? 1 : card.planWaived ? 1 : 0, at, card.id)
   if (run) {
     db.prepare('update runs set lease_until = ? where id = ?').run(leaseUntil, run.id)
     db.prepare("update run_cards set status = 'in_progress' where run_id = ? and card_id = ?").run(
@@ -1136,6 +1151,60 @@ function startWork(
     })
   }
   return updated
+}
+
+/** Общие проверки до git и повторно в короткой транзакции: занятость и план. */
+function assertStartable(
+  db: DatabaseSync,
+  card: Card,
+  actor: string,
+  run: Run | null,
+  noPlan: boolean,
+): void {
+  // Одна карточка в работе на держателя: worktree один, две ветки не живут.
+  if (run) {
+    const otherInProgress = listRunCards(db, run.id).some(
+      (row) => row.status === 'in_progress' && row.cardId !== card.id,
+    )
+    if (otherInProgress) {
+      throw new UserError(
+        3,
+        `в забеге ${run.id} уже есть карточка в работе: сначала finish или block`,
+      )
+    }
+  }
+  const busy = db
+    .prepare("select id from cards where holder = ? and status = 'in_progress' and id != ?")
+    .get(actor, card.id) as { id: string } | undefined
+  if (busy) {
+    throw new UserError(
+      3,
+      `у исполнителя ${actor} уже есть карточка в работе: ${busy.id} — сначала finish или block`,
+    )
+  }
+
+  // План — часть контракта для ревьюируемых карточек. Молча пропустить нельзя:
+  // либо шаг, либо осознанный --no-plan для маленькой задачи.
+  const hasPlan = listSteps(db, card.id).length > 0
+  if (card.reviewRequired && !hasPlan && !noPlan) {
+    throw new UserError(
+      3,
+      `у карточки ${card.id} нет шагов плана: добавьте board card step add или возьмите с --no-plan, если задача маленькая`,
+    )
+  }
+}
+
+function startWork(
+  db: DatabaseSync,
+  card: Card,
+  actor: string,
+  root: string,
+  run: Run | null,
+  noPlan = false,
+  startBranch: typeof startCardBranch = startCardBranch,
+): Card {
+  const prepared = prepareStartWork(db, card, actor, root, run, noPlan, startBranch)
+  return takeTx(db, () => applyStartWork(db, prepared, actor, run, noPlan))
 }
 
 export interface FinishInput {
