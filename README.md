@@ -98,7 +98,8 @@ board now
 
 - `.board/board.db` — базу (истина доски) и исполнителя `owner`;
 - `.board/settings.json` — локальные настройки (в git не попадает);
-- `docs/board/terminology.md` — термины и команды владельца;
+- `docs/board/terminology.md` — термины проекта;
+- `docs/board/board-terminology.md` — термины доски и команды владельца (генерируется из версии доски);
 - `.opencode/skills/board-spec|board-work|board-run|board-now/SKILL.md`, `.opencode/plugins/board/index.ts`,
   `.opencode/command/review.md`, `.opencode/command/spec-review.md`,
   `.opencode/command/setup.md` — интеграция с OpenCode;
@@ -312,7 +313,8 @@ Superpowers — локальная настройка пользователя, 
 ## Решения и терминология
 
 - `docs/board/decisions.md` — общий журнал решений и допущений; пишется командой `decision` и перезаписывается атомарно.
-- `docs/board/terminology.md` — живой документ (источник истины для языка проекта); читают все, термины пишут все, команды владельца — только owner.
+- `docs/board/terminology.md` — живой документ проекта: термины пишут все, читают все.
+- `docs/board/board-terminology.md` — термины доски и команды владельца; генерируется из установленной версии доски, вручную не редактируется и обновляется при обновлении доски.
 
 ```bash
 board decision add UI-1 "Используем VK API" --kind decision --as developer
