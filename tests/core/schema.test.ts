@@ -185,7 +185,9 @@ test('база v14 сливает позиции запросов и задач'
     insert into cards values ('DEV-R', 'request', 'new', 'dev', 1, '2026-01-01', 1, 1);
     insert into cards values ('DEV-T1', 'task', 'ready', 'dev', 1, '2026-01-02', 1, 1);
     insert into cards values ('DEV-T2', 'task', 'ready', 'dev', 2, '2026-01-03', 1, 1);
-    insert into cards values ('MKT', 'task', 'ready', 'marketing', 1, '2026-01-04', 1, 1);`)
+    insert into cards values ('DEV-A', 'task', 'approval', 'dev', 3, '2026-01-04', 1, 1);
+    insert into cards values ('DEV-ACC', 'task', 'acceptance', 'dev', 4, '2026-01-05', 1, 1);
+    insert into cards values ('MKT', 'task', 'ready', 'marketing', 1, '2026-01-06', 1, 1);`)
 
   assert.equal(migrate(db), 16)
   const dev = (
@@ -197,7 +199,10 @@ test('база v14 сливает позиции запросов и задач'
     { id: 'DEV-R', position: 1 },
     { id: 'DEV-T1', position: 2 },
     { id: 'DEV-T2', position: 3 },
+    { id: 'DEV-A', position: 4 },
+    { id: 'DEV-ACC', position: 5 },
   ])
+  assert.equal((db.prepare('select count(*) as n from cards').get() as { n: number }).n, 6)
   const mkt = db.prepare("select position from cards where id = 'MKT'").get() as {
     position: number
   }

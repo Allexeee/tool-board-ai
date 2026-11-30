@@ -735,15 +735,17 @@ export function reopenCard(
     const ready = listDeps(db, card.id).every((dep) => isSatisfied(db, dep))
     const status = ready ? 'ready' : 'waiting'
     const at = nowIso()
+    // Позиция done уже пересобрана без него; возвращать её нельзя.
+    const saved = card.status === 'done' ? null : card.position
 
     db.prepare(
       `update cards set status = ?, attempt = attempt + 1, reverted_at = null,
        previous_holder = ?, holder = null, run_id = null, lease_until = null,
-       updated_at = ? where id = ?`,
-    ).run(status, card.holder, at, card.id)
+       position = ?, updated_at = ? where id = ?`,
+    ).run(status, card.holder, saved, at, card.id)
 
     // Owner-карточка не встаёт в очередь: её закрывает и переоткрывает владелец.
-    if (card.skill !== OWNER && card.position === null) insertIntoQueue(db, card.id)
+    if (card.skill !== OWNER && saved === null) insertIntoQueue(db, card.id)
 
     refreshReadiness(db)
     revalidateDependents(db, card.id)
@@ -1324,6 +1326,8 @@ export function acceptCard(
         card.id,
       )
     }
+    if (card.skill !== OWNER) bubbleAfterLeave(db, card)
+    db.prepare('update cards set position = null where id = ?').run(card.id)
     refreshReadiness(db)
     const updated = getCard(db, card.id)!
     appendEvent(db, {

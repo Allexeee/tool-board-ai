@@ -6,6 +6,7 @@ import { ask, answer, listDiscussion, openQuestions } from '../../src/core/discu
 import { listEvents } from '../../src/core/events.ts'
 import { nowIso } from '../../src/core/clock.ts'
 import {
+  acceptCard,
   addScope,
   amendCard,
   applyShapeFile,
@@ -844,6 +845,34 @@ test('approve сохраняет позицию, на которой стоял 
   const approved = approveCard(db, { id: card.id, actor: 'owner' })
   assert.equal(approved.status, 'ready')
   assert.equal(approved.position, 5)
+})
+
+test('acceptCard поднимает очередь и не оставляет дыр', (t) => {
+  const { db } = board(t)
+  seedExecutor(db, { id: 'developer', skills: ['dev'] })
+  const first = seedCard(db, { phase: 'task', status: 'ready', position: 1 })
+  const accepted = seedCard(db, { phase: 'task', status: 'acceptance', position: 2 })
+  const last = seedCard(db, { phase: 'task', status: 'ready', position: 3 })
+
+  acceptCard(db, { id: accepted.id, actor: 'owner' })
+
+  assert.equal(getCard(db, accepted.id)!.position, null)
+  assert.equal(getCard(db, first.id)!.position, 1)
+  assert.equal(getCard(db, last.id)!.position, 2)
+})
+
+test('reopen из done встаёт в конец без дубля позиции', (t) => {
+  const { db } = board(t)
+  seedExecutor(db, { id: 'developer', skills: ['dev'] })
+  const first = seedCard(db, { phase: 'task', status: 'ready', position: 1 })
+  const oldDone = seedCard(db, { phase: 'task', status: 'done', position: 2 })
+  const last = seedCard(db, { phase: 'task', status: 'ready', position: 3 })
+
+  const reopened = reopenCard(db, { id: oldDone.id, actor: 'owner', reason: 'вернуть' })
+
+  assert.equal(reopened.position, 3)
+  assert.equal(getCard(db, first.id)!.position, 1)
+  assert.equal(getCard(db, last.id)!.position, 2)
 })
 
 test('подтверждение: submit ставит флаг, approve снимает', (t) => {

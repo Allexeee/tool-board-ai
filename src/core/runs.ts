@@ -458,8 +458,9 @@ function releaseRunCards(
 }
 
 /**
- * Вероятные забеги по вариантам: new, improve, review. Запросы идут первыми,
- * затем задачи по position. До runSize карточек на вариант, без fallback.
+ * Вероятные забеги по вариантам: new, improve, review. Кандидаты идут по
+ * позиции внутри навыка; навыки — в порядке исполнителя. До runSize карточек
+ * на вариант, без fallback.
  */
 export function suggestVariantRuns(
   db: DatabaseSync,
