@@ -846,32 +846,22 @@ test('approve сбрасывает позицию запроса и ставит
   assert.equal(approved.position, 1)
 })
 
-test('approve ставит новую задачу в конец, огромный пузырь — на позицию 4', (t) => {
+test('approve возвращает карточку на сохранённое место', (t) => {
   const { db } = board(t)
   seedExecutor(db, { id: 'developer', skills: ['dev'] })
   for (let position = 1; position <= 4; position++) {
     seedCard(db, { phase: 'task', status: 'ready', position, importance: 1, urgency: 1 })
   }
 
-  const normal = seedCard(db, {
+  const card = seedCard(db, {
     phase: 'task',
     status: 'approval',
-    position: 9,
+    position: 2,
     importance: 5,
     urgency: 3,
   })
-  db.prepare("update cards set skill = 'dev' where id = ?").run(normal.id)
-  assert.equal(approveCard(db, { id: normal.id, actor: 'owner' }).position, 5)
-
-  const huge = seedCard(db, {
-    phase: 'task',
-    status: 'approval',
-    position: 9,
-    importance: 4,
-    urgency: 5,
-  })
-  db.prepare("update cards set skill = 'dev' where id = ?").run(huge.id)
-  assert.equal(approveCard(db, { id: huge.id, actor: 'owner' }).position, 4)
+  db.prepare("update cards set skill = 'dev' where id = ?").run(card.id)
+  assert.equal(approveCard(db, { id: card.id, actor: 'owner' }).position, 2)
 })
 
 test('запрос из shape-файла, resume и amend получают позицию', (t) => {
@@ -905,7 +895,7 @@ test('запрос из shape-файла, resume и amend получают по�
   assert.ok(amended.position)
 })
 
-test('block и submit очищают position, reject возвращает новую, resumeAfterAnswer ставит в очередь', (t) => {
+test('block очищает position, submit сохраняет место, reject возвращает на место', (t) => {
   const { db } = board(t)
   seedExecutor(db, { id: 'developer', skills: ['dev'] })
 
@@ -930,7 +920,7 @@ test('block и submit очищают position, reject возвращает но�
   const shaped = shapedRequest(t, db)
   db.prepare('update cards set position = 1 where id = ?').run(shaped.id)
   submitCard(db, { id: shaped.id, actor: 'developer' })
-  assert.equal(getCard(db, shaped.id)!.position, null)
+  assert.equal(getCard(db, shaped.id)!.position, 1)
 
   const approval = seedCard(db, { phase: 'task', status: 'approval', position: 1 })
   rejectCard(db, { id: approval.id, actor: 'owner', reason: 'не так' })

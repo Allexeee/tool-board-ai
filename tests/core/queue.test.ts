@@ -113,7 +113,7 @@ test('карточка с наибольшей оценкой встаёт в н
   assert.deepEqual(positions(listQueue(db)), [1, 2])
 })
 
-test('в очередь ставятся задачи waiting/ready и запросы new/shaping', (t) => {
+test('в очередь ставятся задачи и запросы; approval/done — нет', (t) => {
   const { db } = board(t)
   const request = task(db, { phase: 'request', status: 'new' })
   const approval = task(db, { phase: 'task', status: 'approval' })
@@ -124,18 +124,19 @@ test('в очередь ставятся задачи waiting/ready и запр�
   assert.equal(listQueue(db, {}, 'request').length, 1)
   assert.throws(() => insertIntoQueue(db, approval.id), /new или shaping|waiting или ready/)
   assert.throws(() => insertIntoQueue(db, done.id), /new или shaping|waiting или ready/)
-  assert.equal(listQueue(db).length, 0)
+  assert.equal(listQueue(db).length, 1)
 })
 
-test('listQueue показывает все статусы очереди и не показывает approval, done и запросы', (t) => {
+test('listQueue показывает запросы и задачи, не показывает approval/done', (t) => {
   const { db } = board(t)
   const visible: CardStatus[] = ['waiting', 'ready', 'booked', 'in_progress', 'blocked', 'review']
   const queue = visible.map((status, index) =>
     task(db, { status, position: index + 1, importance: 1, urgency: 1 }),
   )
+  const request = task(db, { phase: 'request', status: 'new', position: 7 })
+  queue.push(request)
 
   const hidden = [
-    task(db, { phase: 'request', status: 'new', position: 7 }),
     task(db, { phase: 'task', status: 'approval', position: 8 }),
     task(db, { phase: 'task', status: 'done', position: 9 }),
     task(db, { phase: 'task', status: 'cancelled', position: 10 }),
@@ -229,7 +230,7 @@ test('listQueue фильтрует по статусу, группе, навык
   assert.deepEqual(ids(listQueue(db, { status: [] })), [])
 })
 
-test('очередь запросов: вставка по оценке, move и отдельность от задач', (t) => {
+test('запросы в общей очереди: вставка, move и отдельные позиции', (t) => {
   const { db } = board(t)
   const low = task(db, { phase: 'request', status: 'new', importance: 1, urgency: 1 })
   const high = task(db, { phase: 'request', status: 'new', importance: 3, urgency: 3 })
@@ -243,7 +244,7 @@ test('очередь запросов: вставка по оценке, move и
 
   moveCard(db, low.id, { top: true })
   assert.deepEqual(ids(listQueue(db, {}, 'request')), [low.id, high.id, mid.id])
-  assert.equal(listQueue(db).length, 0)
+  assert.equal(listQueue(db).length, 3)
 
   const deferred = task(db, { phase: 'request', status: 'new', importance: 3, urgency: 3 })
   insertIntoQueue(db, deferred.id)

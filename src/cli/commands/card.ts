@@ -185,7 +185,7 @@ export default async function command(args: ParsedArgs) {
     if (waiverReason) {
       waiveReview(db, { cardId: card.id, actor: 'owner', reason: waiverReason })
     }
-    insertIntoQueue(db, card.id)
+    insertIntoQueue(db, card.id, { bubble: true })
     let created = getCard(db, card.id)!
     if (acceptanceFlag === undefined) created = autoAcceptance(created)
     ok(created, `${created.id} создана: ${created.title}`)

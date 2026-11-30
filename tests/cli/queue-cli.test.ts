@@ -141,7 +141,7 @@ test('queue move отказывает без цели, с двумя целям�
   assert.match(usage.err, /использование/)
 })
 
-test('card add с оценками ставит запрос по приоритету, reorder пересобирает запросы', (t) => {
+test('card add ставит запросы в очередь, reorder сохраняет порядок', (t) => {
   const dir = project(t)
   const high = json(dir, [
     'card', 'add', '--group', 'UI', '--title', 'Высокий', '--skill', 'dev',
@@ -161,8 +161,8 @@ test('card add с оценками ставит запрос по приорит
 
   const lowAfter = json(dir, ['card', 'show', low.id]) as { position: number }
   const highAfter = json(dir, ['card', 'show', high.id]) as { position: number }
-  assert.equal(lowAfter.position, 1)
-  assert.equal(highAfter.position, 2)
+  assert.equal(highAfter.position, 1)
+  assert.equal(lowAfter.position, 2)
 })
 
 test('queue reorder печатает и запросы', (t) => {
@@ -171,6 +171,6 @@ test('queue reorder печатает и запросы', (t) => {
 
   const out = run(dir, ['queue', 'reorder'])
   assert.equal(out.code, 0, out.err)
-  assert.match(out.out, /запросы: 1/)
+  assert.match(out.out, /очередь пересобрана: 1/)
   assert.match(out.out, /UI-1/)
 })

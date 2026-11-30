@@ -512,7 +512,16 @@ export function suggestVariantRuns(
         left.id.localeCompare(right.id),
     )
 
-  const candidates = [...requests, ...tasks]
+  const candidates = [...requests, ...tasks].sort(
+    (left, right) =>
+      (executor.skills.indexOf(left.skill ?? '') + 1 || 999) -
+        (executor.skills.indexOf(right.skill ?? '') + 1 || 999) ||
+      Number(left.position === null) - Number(right.position === null) ||
+      (left.position ?? 0) - (right.position ?? 0) ||
+      score(right) - score(left) ||
+      left.createdAt.localeCompare(right.createdAt) ||
+      left.id.localeCompare(right.id),
+  )
   const used = new Set<string>()
   const suggestions: RunSuggestion[] = []
 
