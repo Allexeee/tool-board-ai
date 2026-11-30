@@ -544,16 +544,16 @@ export function submitVerdict(
           card.id,
         )
       }
-      if (card.skill !== OWNER) bubbleAfterLeave(db, card)
+      if (next === 'done' && card.skill !== OWNER) bubbleAfterLeave(db, card)
     } else {
       db.prepare(
         `update cards set status = 'ready', previous_holder = ?, holder = null, run_id = null,
-         lease_until = null, position = null, attempt = attempt + 1,
+         lease_until = null, attempt = attempt + 1,
          review_reopens = review_reopens + 1, updated_at = ? where id = ?`,
       ).run(card.holder, at, card.id)
 
-      // Переоткрытая карточка возвращается на своё место в очереди.
-      if (card.skill !== OWNER) restoreQueuePosition(db, card.id, card.position)
+      // Переоткрытая карточка остаётся на своём месте в очереди.
+      if (card.skill !== OWNER && card.position === null) insertIntoQueue(db, card.id)
 
       for (const finding of findings) {
         if (finding.severity === 'critical') {

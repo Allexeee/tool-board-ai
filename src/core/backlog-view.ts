@@ -132,6 +132,17 @@ tr[class*="status-"] td:first-child { box-shadow: inset 3px 0 0 var(--row); }
   background: var(--row);
   box-shadow: 0 0 0 1px var(--line);
 }
+.owner-mark {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+.owner-confirmation { background: #f472b6; }
+.owner-acceptance { background: #fb923c; }
+.legend .owner-mark { margin-right: 0; }
 `
 
 function esc(value: string): string {
@@ -168,9 +179,22 @@ function idLabel(item: BacklogRow): string {
   return item.demons > 0 ? `${item.id} 👿 ${item.demons}` : item.id
 }
 
+function ownerMark(item: BacklogRow): string {
+  const titles: Record<string, string> = {
+    confirmation: 'Понадобится подтверждение владельца',
+    acceptance: 'Понадобится приёмка владельцем',
+  }
+  return item.ownerActions
+    .map(
+      (action) =>
+        `<span class="owner-mark owner-${action}" title="${titles[action]}"></span>`,
+    )
+    .join('')
+}
+
 function rowsFor(rows: BacklogRow[]): string[][] {
   return rows.map((item) => [
-    `<td class="id">${esc(idLabel(item))}</td>`,
+    `<td class="id">${ownerMark(item)}${esc(idLabel(item))}</td>`,
     `<td>${esc(item.title)}</td>`,
     `<td class="status">${esc(item.status)}</td>`,
     `<td class="note">${esc(item.note)}</td>`,
@@ -188,6 +212,13 @@ function renderLegend(): string {
       `<li style="--row: ${item.color}"><span class="swatch"></span>${esc(legendLabel(item.status))}</li>`,
   ).join('\n')
   return `<section class="legend"><h2>Цвета</h2><ul>${items}</ul></section>`
+}
+
+function renderMarkers(): string {
+  return `<section class="legend markers"><h2>Маркеры</h2><ul>` +
+    '<li><span class="owner-mark owner-confirmation"></span>Понадобится подтверждение</li>' +
+    '<li><span class="owner-mark owner-acceptance"></span>Понадобится приёмка</li>' +
+    '</ul></section>'
 }
 
 /** Самодостаточный HTML-снимок бэклога. refreshSeconds > 0 — страница сама подтягивает изменения. */
@@ -360,6 +391,7 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
   }
 
   parts.push(renderLegend())
+  parts.push(renderMarkers())
 
   return `<!doctype html>
 <html lang="ru">

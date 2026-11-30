@@ -48,6 +48,27 @@ test('renderBacklogPage: цвета статусов и легенда в кон
   assert.match(html, /tr\.status-done \{ --row: #16a34a; \}/)
 })
 
+test('маркеры владельца в бэклоге и легенде', (t) => {
+  const board = makeBoard()
+  t.after(board.close)
+  const request = seedCard(board.db, { phase: 'request', status: 'new', skill: 'dev' })
+  board.db.prepare('update cards set needs_confirmation = 1 where id = ?').run(request.id)
+  const acceptance = seedCard(board.db, { phase: 'task', status: 'review', skill: 'dev' })
+  board.db.prepare('update cards set owner_acceptance = 1 where id = ?').run(acceptance.id)
+
+  const data = buildBacklog(board.db)
+  const rows = data.skills.flatMap((section) => section.rows)
+  assert.deepEqual(rows.find((row) => row.id === request.id)!.ownerActions, ['confirmation'])
+  assert.deepEqual(rows.find((row) => row.id === acceptance.id)!.ownerActions, ['acceptance'])
+
+  const html = renderBacklogPage(data)
+  assert.match(html, /owner-confirmation/)
+  assert.match(html, /owner-acceptance/)
+  assert.match(html, /<h2>Маркеры<\/h2>/)
+  assert.match(html, /Понадобится подтверждение/)
+  assert.match(html, /Понадобится приёмка/)
+})
+
 test('неизвестный статус не ломает бэклог', (t) => {
   const board = makeBoard()
   t.after(board.close)

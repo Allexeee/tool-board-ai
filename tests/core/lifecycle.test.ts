@@ -836,14 +836,27 @@ test('продвижение запроса правилом забега фик
   assert.equal(resumed.status, 'ready')
 })
 
-test('approve сбрасывает позицию запроса и ставит задачу по оценке', (t) => {
+test('approve сохраняет позицию, на которой стоял запрос', (t) => {
   const { db } = board(t)
   seedExecutor(db, { id: 'developer', skills: ['dev'] })
   const card = seedCard(db, { phase: 'task', status: 'approval', position: 5, importance: 3, urgency: 3 })
 
   const approved = approveCard(db, { id: card.id, actor: 'owner' })
   assert.equal(approved.status, 'ready')
-  assert.equal(approved.position, 1)
+  assert.equal(approved.position, 5)
+})
+
+test('подтверждение: submit ставит флаг, approve снимает', (t) => {
+  const { db } = board(t)
+  seedExecutor(db, { id: 'developer', skills: ['dev'] })
+  const card = shapedRequest(t, db)
+  db.prepare('update cards set position = 1 where id = ?').run(card.id)
+
+  const submitted = submitCard(db, { id: card.id, actor: 'developer' })
+  assert.equal(submitted.needsConfirmation, true)
+
+  const approved = approveCard(db, { id: card.id, actor: 'owner' })
+  assert.equal(approved.needsConfirmation, false)
 })
 
 test('approve возвращает карточку на сохранённое место', (t) => {

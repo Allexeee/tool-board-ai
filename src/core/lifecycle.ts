@@ -222,16 +222,15 @@ export function submitCard(
       if (card.skill === OWNER) {
         db.prepare(
           `update cards set phase = 'task', status = 'ready', needs_merge = 0, review_required = 0,
-           holder = null, lease_until = null, position = null, approved_at = ?, updated_at = ?
-           where id = ?`,
+           needs_confirmation = 0, holder = null, lease_until = null, position = null,
+           approved_at = ?, updated_at = ? where id = ?`,
         ).run(at, at, card.id)
       } else {
-        const saved = card.position
         db.prepare(
           `update cards set phase = 'task', status = 'waiting', holder = null, lease_until = null,
-           position = null, approved_at = ?, updated_at = ? where id = ?`,
+           needs_confirmation = 0, approved_at = ?, updated_at = ? where id = ?`,
         ).run(at, at, card.id)
-        restoreQueuePosition(db, card.id, saved)
+        if (card.position === null) insertIntoQueue(db, card.id, { bubble: true })
         refreshReadiness(db)
       }
       const updated = getCard(db, card.id)!
@@ -247,8 +246,8 @@ export function submitCard(
     }
 
     db.prepare(
-      `update cards set phase = 'task', status = 'approval', holder = null, lease_until = null,
-       updated_at = ? where id = ?`,
+      `update cards set phase = 'task', status = 'approval', needs_confirmation = 1,
+       holder = null, lease_until = null, updated_at = ? where id = ?`,
     ).run(at, card.id)
 
     const updated = getCard(db, card.id)!
@@ -286,18 +285,17 @@ export function approveCard(
     )
 
     const at = nowIso()
-    const saved = card.position
     if (card.skill === OWNER) {
       db.prepare(
-        `update cards set status = 'ready', needs_merge = 0, review_required = 0, position = null,
-         approved_at = ?, updated_at = ? where id = ?`,
+        `update cards set status = 'ready', needs_merge = 0, review_required = 0,
+         needs_confirmation = 0, position = null, approved_at = ?, updated_at = ? where id = ?`,
       ).run(at, at, card.id)
     } else {
       db.prepare(
-        `update cards set status = 'waiting', approved_at = ?, position = null, updated_at = ?
-         where id = ?`,
+        `update cards set status = 'waiting', approved_at = ?, needs_confirmation = 0,
+         updated_at = ? where id = ?`,
       ).run(at, at, card.id)
-      restoreQueuePosition(db, card.id, saved)
+      if (card.position === null) insertIntoQueue(db, card.id, { bubble: true })
       refreshReadiness(db)
     }
 
@@ -328,12 +326,12 @@ export function rejectCard(
     const reason = requireReason(input.reason)
 
     const at = nowIso()
-    const saved = card.position
     db.prepare(
       `update cards set status = 'new', phase = 'request', holder = null, lease_until = null,
-       approved_at = null, spec_rev = spec_rev + 1, position = null, updated_at = ? where id = ?`,
+       approved_at = null, needs_confirmation = 1, spec_rev = spec_rev + 1,
+       updated_at = ? where id = ?`,
     ).run(at, card.id)
-    restoreQueuePosition(db, card.id, saved)
+    if (card.position === null) insertIntoQueue(db, card.id)
 
     // Причина отказа остаётся в обсуждении, как требует §10.1.
     comment(db, { cardId: card.id, author: actor, text: reason })
@@ -378,23 +376,22 @@ export function amendCard(
 
     const now = new Date()
     const at = now.toISOString()
-    const saved = card.position
     if (card.skill === 'owner') {
       // Owner-карточку не держит shaping-lease: владелец сам решит, когда брать.
       db.prepare(
         `update cards set phase = 'request', status = 'new', holder = null, lease_until = null,
-         approved_at = null, spec_rev = spec_rev + 1, position = null, shaped_at = null,
-         updated_at = ? where id = ?`,
+         approved_at = null, needs_confirmation = 1, spec_rev = spec_rev + 1, position = null,
+         shaped_at = null, updated_at = ? where id = ?`,
       ).run(at, card.id)
     } else {
       const leaseUntil = new Date(now.getTime() + SHAPING_LEASE_MS).toISOString()
       db.prepare(
         `update cards set phase = 'request', status = 'shaping', holder = ?, lease_until = ?,
-         approved_at = null, spec_rev = spec_rev + 1, position = null, shaped_at = ?,
-         updated_at = ? where id = ?`,
+         approved_at = null, needs_confirmation = 1, spec_rev = spec_rev + 1,
+         shaped_at = ?, updated_at = ? where id = ?`,
       ).run(actor, leaseUntil, at, at, card.id)
-      // Возвращённый в разбор запрос снова стоит в общей очереди.
-      restoreQueuePosition(db, card.id, saved)
+      // Возвращённый в разбор запрос остаётся на своём месте в общей очереди.
+      if (card.position === null) insertIntoQueue(db, card.id)
     }
 
     comment(db, {
@@ -738,16 +735,15 @@ export function reopenCard(
     const ready = listDeps(db, card.id).every((dep) => isSatisfied(db, dep))
     const status = ready ? 'ready' : 'waiting'
     const at = nowIso()
-    const saved = card.position
 
     db.prepare(
       `update cards set status = ?, attempt = attempt + 1, reverted_at = null,
        previous_holder = ?, holder = null, run_id = null, lease_until = null,
-       position = null, updated_at = ? where id = ?`,
+       updated_at = ? where id = ?`,
     ).run(status, card.holder, at, card.id)
 
     // Owner-карточка не встаёт в очередь: её закрывает и переоткрывает владелец.
-    if (card.skill !== OWNER) restoreQueuePosition(db, card.id, saved)
+    if (card.skill !== OWNER && card.position === null) insertIntoQueue(db, card.id)
 
     refreshReadiness(db)
     revalidateDependents(db, card.id)
@@ -810,6 +806,7 @@ export interface ShapeFileNewCard {
   acceptance?: string[]
   needs_merge?: boolean
   review_required?: boolean
+  needs_confirmation?: boolean
   scope?: string[]
   tags?: string[]
 }
@@ -824,6 +821,7 @@ export interface ShapeFile {
   urgency?: number
   needs_merge?: boolean
   review_required?: boolean
+  needs_confirmation?: boolean
   scope?: string[]
   tags?: string[]
   refs?: Array<{ kind: string; value: string; title?: string }>
@@ -872,9 +870,11 @@ export function applyShapeFile(
     if (file.urgency !== undefined) patch.urgency = file.urgency
     if (file.needs_merge !== undefined) patch.needsMerge = file.needs_merge
     if (file.review_required !== undefined) patch.reviewRequired = file.review_required
+    if (file.needs_confirmation !== undefined) patch.needsConfirmation = file.needs_confirmation
     if (file.scope !== undefined) patch.scope = file.scope
     if (file.tags !== undefined) patch.tags = file.tags
     if (Object.keys(patch).length > 0) editCard(db, { id: card.id, actor, patch })
+    if (file.skill !== undefined && file.skill !== card.skill) reorderQueue(db)
     for (const ref of file.refs ?? []) {
       addRef(db, {
         cardId: card.id,
@@ -905,6 +905,9 @@ export function applyShapeFile(
       const createdPatch: CardPatch = {}
       if (item.needs_merge !== undefined) createdPatch.needsMerge = item.needs_merge
       if (item.review_required !== undefined) createdPatch.reviewRequired = item.review_required
+      if (item.needs_confirmation !== undefined) {
+        createdPatch.needsConfirmation = item.needs_confirmation
+      }
       if (item.scope !== undefined) createdPatch.scope = item.scope
       if (Object.keys(createdPatch).length > 0) {
         editCard(db, { id: created.id, actor, patch: createdPatch })
@@ -1278,8 +1281,8 @@ export function finishCard(db: DatabaseSync, input: FinishInput): Card {
       )
     }
 
-    // Ревью остаётся в очереди на своём месте; done и приёмка освобождают его.
-    if (status !== 'review' && current.skill !== OWNER) bubbleAfterLeave(db, current)
+    // Ревью и приёмка остаются в очереди на своём месте; done освобождает его.
+    if (status === 'done' && current.skill !== OWNER) bubbleAfterLeave(db, current)
 
     refreshReadiness(db)
 
@@ -1379,9 +1382,9 @@ export function rejectAcceptance(
     } else {
       db.prepare(
         `update cards set status = 'ready', holder = null, run_id = null, lease_until = null,
-         done_at = null, position = null, note = ?, updated_at = ? where id = ?`,
+         done_at = null, note = ?, updated_at = ? where id = ?`,
       ).run(reason, at, card.id)
-      restoreQueuePosition(db, card.id, card.position)
+      if (card.position === null) insertIntoQueue(db, card.id)
     }
 
     refreshReadiness(db)

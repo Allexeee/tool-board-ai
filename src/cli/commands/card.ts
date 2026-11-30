@@ -23,6 +23,7 @@ import {
   submitCard,
   type ShapeFile,
 } from '../../core/lifecycle.ts'
+import { reorderQueue } from '../../core/queue.ts'
 import { findProject } from '../../core/project.ts'
 import { listGroups, normalizeGroupPrefix } from '../../core/groups.ts'
 import { insertIntoQueue } from '../../core/queue.ts'
@@ -325,6 +326,7 @@ export default async function command(args: ParsedArgs) {
     const needsMerge = switchFlag(args, 'needs-merge', 'no-needs-merge')
     const reviewRequired = switchFlag(args, 'review', 'no-review')
     const acceptanceFlag = switchFlag(args, 'owner-acceptance', 'no-owner-acceptance')
+    const confirmationFlag = switchFlag(args, 'needs-confirmation', 'no-needs-confirmation')
     const existing = requireCard(id, 'board card edit UI-1')
     const effectiveNeedsMerge = needsMerge ?? existing.needsMerge
     const profile = resolveReviewProfile(settings, reviewContext)
@@ -353,6 +355,7 @@ export default async function command(args: ParsedArgs) {
       patch.ownerAcceptance = acceptanceFlag
       patch.ownerAcceptanceManual = true
     }
+    if (confirmationFlag !== undefined) patch.needsConfirmation = confirmationFlag
 
     if (args.flags['scope'] !== undefined) patch.scope = stringsFlag(args, 'scope')
     if (args.flags.tag !== undefined) patch.tags = assertKnownTags(db, stringsFlag(args, 'tag'))
@@ -366,6 +369,9 @@ export default async function command(args: ParsedArgs) {
     }
 
     const card = editCard(db, { id, actor: stringFlag(args, 'as') ?? 'owner', patch })
+    if (patch.skill !== undefined && patch.skill.trim() !== existing.skill) {
+      reorderQueue(db)
+    }
     if (waiverReason) {
       waiveReview(db, { cardId: card.id, actor: 'owner', reason: waiverReason })
     }
