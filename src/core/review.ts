@@ -8,6 +8,7 @@ import { appendEvent, listEvents } from './events.ts'
 import type { Basis } from './events.ts'
 import { ownerBasis } from './authority.ts'
 import { bubbleAfterLeave, insertIntoQueue, parkWaiting, reorderQueue } from './queue.ts'
+import { getRun } from './runs.ts'
 import { listSteps } from './steps.ts'
 import { isAncestor, refreshMergeState } from './git.ts'
 import type { Card, Severity } from './types.ts'
@@ -497,7 +498,8 @@ export function submitVerdict(
     const actor = requiredText(input.actor ?? input.reviewer, 'нужен исполнитель вердикта')
     // self-ревью — записанный режим забега, а не свободный флаг: держатель
     // может записать вердикт только когда забег явно идёт в режиме self.
-    const selfReview = input.mode === 'self'
+    const run = card.runId ? getRun(db, card.runId) : null
+    const selfReview = input.mode === 'self' && run?.reviewMode === 'self'
     if (
       reviewer !== OWNER &&
       !selfReview &&
