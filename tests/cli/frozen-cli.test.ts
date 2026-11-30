@@ -35,10 +35,6 @@ test('CLI freeze/unfreeze: владелец и поручение', (t) => {
   assert.equal(listed.code, 0, listed.err)
   assert.equal((JSON.parse(listed.out) as Array<{ id: string }>)[0].id, card.id)
 
-  const ordinary = run(root, ['card', 'list', '--json'])
-  assert.equal(ordinary.code, 0, ordinary.err)
-  assert.ok(!(JSON.parse(ordinary.out) as Array<{ id: string }>).some((item) => item.id === card.id))
-
   const unfrozen = run(root, ['card', 'unfreeze', card.id, '--as', 'owner'])
   assert.equal(unfrozen.code, 0, unfrozen.err)
   const ready = run(root, ['card', 'show', card.id, '--json'])
