@@ -33,6 +33,7 @@ import {
   stringsFlag,
   type ParsedArgs,
 } from '../args.ts'
+import { actorFlag, instructionFlag } from '../authority.ts'
 import { UserError } from '../errors.ts'
 import { fail, ok } from '../output.ts'
 
@@ -224,7 +225,8 @@ export default async function command(args: ParsedArgs) {
 
     const released = releaseRun(db, {
       runId,
-      actor: stringFlag(args, 'as') ?? 'owner',
+      actor: actorFlag(args, 'board run release RUN-1 --as <исполнитель> --on-instruction «…» --reason "..."'),
+      basis: instructionFlag(args),
       reason,
     })
     ok(released, `${released.id} снят · причина: ${released.note}`)
@@ -248,7 +250,7 @@ export default async function command(args: ParsedArgs) {
     const updated = noteRun(db, {
       runId: id,
       text,
-      actor: stringFlag(args, 'as') ?? 'owner',
+      actor: actorFlag(args, 'board run note RUN-1 --text "..." --as <ревьюер>'),
     })
     ok(updated, `${updated.id} · итоги записаны`)
     return 0

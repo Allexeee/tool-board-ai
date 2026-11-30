@@ -21,7 +21,7 @@
     "board": "bin/board.ts"
   },
   "scripts": {
-    "test": "node --test",
+    "test": "node --import ./tests/setup.ts --test",
     "typecheck": "tsc --noEmit"
   },
   "engines": {

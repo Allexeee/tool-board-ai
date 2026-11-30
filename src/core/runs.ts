@@ -6,6 +6,8 @@ import { tx } from './db.ts'
 import { isSatisfied, listDeps } from './deps.ts'
 import { openQuestions } from './discussion.ts'
 import { appendEvent } from './events.ts'
+import type { Basis } from './events.ts'
+import { ownerBasis } from './authority.ts'
 import { getExecutor } from './executors.ts'
 import { runGit } from './git.ts'
 import { allocateId } from './ids.ts'
@@ -946,10 +948,11 @@ export function noteRun(
 /** Ручное снятие брони владельцем §8.5: закрывает забег как cancelled. */
 export function releaseRun(
   db: DatabaseSync,
-  input: { runId: string; actor: string; reason: string },
+  input: { runId: string; actor: string; reason: string; basis?: Basis | null },
 ): Run {
   return tx(db, () => {
     const actor = requiredActor(input.actor)
+    const basis = ownerBasis(actor, input.basis, 'снятие забега')
     const run = getRun(db, input.runId)
     if (!run) throw new UserError(3, `забег ${input.runId} не найден`)
     if (run.status !== 'active') {
@@ -977,6 +980,7 @@ export function releaseRun(
       before: run,
       after: released,
       note: reason,
+      basis,
     })
 
     return released

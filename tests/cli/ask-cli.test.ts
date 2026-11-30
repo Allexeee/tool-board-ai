@@ -46,12 +46,12 @@ test('ask задаёт вопрос от имени исполнителя', (t)
   assert.equal(question.text, 'Нужен ли SSO?')
 })
 
-test('ask по умолчанию действует от owner', (t) => {
+test('ask без --as берёт BOARD_ACTOR', (t) => {
   const dir = project(t)
 
   const question = json(dir, ['ask', 'UI-1', 'Нужен ли SSO?'])
 
-  assert.equal(question.author, 'owner')
+  assert.equal(question.author, 'developer')
 })
 
 test('answer закрывает вопрос владельца и виден в card show', (t) => {

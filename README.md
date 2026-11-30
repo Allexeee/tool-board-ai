@@ -130,24 +130,37 @@ board init --refresh
 Создавать может кто угодно, выполнять — только носитель нужного навыка.
 
 ```bash
-board card add --group UI --title "Форма входа" --skill dev
+board card add --group UI --title "Форма входа" --skill dev --as developer
 ```
 
 - **Запрос** (`phase=request`) → разбор: `card shape UI-1 --as developer [--from card.json]`.
 - Разбирающий заполняет **spec** (`body`): проблему/why, результат, non-goals, ограничения, риски и **критерии приёмки** (`acceptance`). План (`steps`) здесь не пишется.
 - **Spec review** (если включён): `/spec-review` или `card spec-review UI-1 --as developer --mode self|subagent --verdict done`.
 - **Scope** задаётся здесь же: `card edit UI-1 --scope 'src/**' --scope 'tests/**'`.
-- **На подтверждение**: `card submit UI-1 --as developer`. Владелец подтверждает **spec**: `card approve UI-1` или `card reject UI-1 --reason "..."`.
+- **На подтверждение**: `card submit UI-1 --as developer`. Владелец подтверждает **spec**: `card approve UI-1`; агент — по поручению: `card approve UI-1 --as developer --on-instruction "владелец сказал: утверждай"` или `card reject UI-1 --reason "..."`.
 - После approve менять spec/acceptance/scope нельзя; изменение — `card amend UI-1 --as developer --reason "..."`, затем повторный review и approve.
-- `card reopen` — команда владельца; агент может вернуть в работу `review` или `acceptance` с причиной, если владелец просит правки; `done` — только владелец.
+- `card reopen` — команда владельца; агент может вернуть в работу `review` или `acceptance` с причиной, если владелец просит правки; `done` — только владелец или агент по его поручению.
 
 `needs_merge=true` требует непустой `scope`; `importance`/`urgency` — 1–5. Зависимости — `card dep`.
 
-`needs_merge=true` по умолчанию включает ревью (`review_required`). Отказ — только владелец: `--no-review --reason "..." --as owner`, пишется событие `card.review_waived`. `release` блокируется, если в dev и не в main есть done без вердикта `done`, waiver или покрытия пакетным проходом.
+`needs_merge=true` по умолчанию включает ревью (`review_required`). Отказ — решение владельца: `--no-review --reason "..." --on-instruction "формулировка"` (или `--as owner`), пишется событие `card.review_waived`. `release` блокируется, если в dev и не в main есть done без вердикта `done`, waiver или покрытия пакетным проходом.
 
 Профиль ревью: `board setup --profile auto|low|default|high|max|custom`. `auto` берёт профиль по варианту модели (`low/default/high/max`). Встроенные: `low` — spec self, run none, без реревью; `default` — spec auto 500 слов, run auto, реревью 1; `high` — spec auto 250 слов, run subagent, реревью 2; `max` — spec subagent, run subagent, реревью 3, каждая карточка в ревью. Important-находки чинятся сразу во всех профилях и релиз не блокируют; блокирует только critical. Пакетное ревью перед релизом нужно всегда и от профиля не зависит; отменяет его только явный отказ владельца от ревью. Свои профили — `review.profiles` в `.board/settings.json`; старые флаги `--spec-review`/`--run-review` переключают на `custom`.
 
 Из shell контекст модели не виден: `setup --profile auto` и `adopt --check` принимают `--model-variant low|default|high|max` и `--session-model provider/model`. Без варианта `setup --profile auto` завершается ошибкой, `setup --show` поясняет «вариант модели не передан», а `adopt --check` не советует `auto`, пока вариант неизвестен.
+
+## Актор и основание
+
+У действия два разных поля: **кто его выполнил** и **по чьему решению**. Агент всегда пишет от себя, владелец — от себя. Действия, которые по смыслу принадлежат владельцу — approve, reject, accept и отклонение приёмки, done owner-карточки, reopen done, cancel чужой карточки, waive ревью, finish без ревью, release, изменение исполнителей, — требуют явного основания: прямой команды владельца в чате, постоянного правила или действия самого владельца. Без основания команда падает.
+
+```bash
+board card accept UI-1 --as developer --on-instruction "владелец сказал в чате: принимай"
+board release --as developer --on-instruction "владелец сказал: выпускай"
+```
+
+В плагине то же основание передаётся полем `instruction`. В журнале и `card show --events` видно: «по поручению владельца: …», «постоянное правило: …», «своё решение» или «владелец». Неявного владельца по умолчанию нет: без `--as` (или настроенного `BOARD_ACTOR`) команда, которая пишет журнал, завершается ошибкой.
+
+Запись основания — декларация агента, а не криптографическое доказательство. Её ценность в том, что действие нельзя сделать молча и владелец видит его в журнале.
 
 ## Очередь и забег
 
@@ -262,7 +275,7 @@ board setup --backlog-refresh 5                     # автообновлени
 
 ## Границы продукта
 
-Доска — **local-only**: одна машина, один владелец. База `.board/board.db` живёт локально и не шарится; `--as owner` — маркер в журнале, а не аутентификация; ограничения ревьюера держатся на правах harness, а не на песочнице.
+Доска — **local-only**: одна машина, один владелец. База `.board/board.db` живёт локально и не шарится; `--as` называет реального исполнителя, а не аутентифицирует его; owner-действия требуют поручения, но запись поручения — декларация, а не доказательство. Ограничения ревьюера держатся на правах harness, а не на песочнице.
 
 Чего здесь нет и не планируется: синхронизации базы между машинами, ролей и доступа для команды, сервера. Копию базы для доступа с другого ПК держите в приватном git-репозитории (`sync push/pull`) или в облачной папке; публичный репозиторий проекта для данных не годится.
 
@@ -270,15 +283,15 @@ board setup --backlog-refresh 5                     # автообновлени
 
 ## Релиз
 
-`release` — команда владельца: проверяет, что в `dev` нет незавершённых карточек и открытых `critical`-находок, и мержит `dev` в `main` (`--no-ff`).
+`release` — команда владельца: проверяет, что в `dev` нет незавершённых карточек и открытых `critical`-находок, и мержит `dev` в `main` (`--no-ff`). Агент выпускает релиз по поручению: `--as developer --on-instruction "..."`.
 
 Версия проекта — semver: major — ломающие изменения, minor — новые возможности, patch — исправления, документация и внутренние правки. `board bump patch|minor|major` обновляет `package.json`, lock и CHANGELOG; `release` требует версию новее последнего тега.
 
 ```bash
 board bump minor
-board release
-board release --package developer   # только карточки навыков исполнителя
-board release --package content     # или навык, если исполнителя с таким id нет
+board release --as owner
+board release --as owner --package developer   # только карточки навыков исполнителя
+board release --as owner --package content     # или навык, если исполнителя с таким id нет
 ```
 
 `--package` собирает временную ветку от `main`, переносит в неё только merge-коммиты выбранных карточек (`cherry-pick -m 1`) и мержит в `main`. Невыбранные изменения остаются в `dev`; `in_main` и тег отражают только пакет. При конфликте релиз откатывается, `main` не меняется. Гейты ревью и находок считаются по выбранному набору.

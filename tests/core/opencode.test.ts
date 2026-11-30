@@ -388,7 +388,11 @@ test('плагин объявляет tool-ы touch, doctor, backup, release, qu
   }
   assert.match(plugin, /name: 'run'/)
   assert.match(plugin, /a === 'note'/)
-  assert.match(plugin, /input\.as !== 'owner'/)
+  assert.match(plugin, /ownerActions/)
+  assert.match(plugin, /input\.as === 'owner'/)
+  assert.match(plugin, /--on-instruction/)
+  assert.match(plugin, /no_review/)
+  assert.match(plugin, /release',\s*'--as'/)
 })
 
 test('ревьюер: shell только read-only, мутации отклонены', () => {

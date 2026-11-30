@@ -3,6 +3,7 @@ import { findProject } from '../../core/project.ts'
 import { release } from '../../core/release.ts'
 import type { Card } from '../../core/types.ts'
 import { boolFlag, stringFlag, type ParsedArgs } from '../args.ts'
+import { authorityFlags } from '../authority.ts'
 import { UserError } from '../errors.ts'
 import { ok } from '../output.ts'
 
@@ -12,12 +13,15 @@ export default async function command(args: ParsedArgs) {
   const db = openDb(project.dbPath)
 
   try {
-    const actor = stringFlag(args, 'as') ?? 'owner'
+    const { actor, basis } = authorityFlags(
+      args,
+      'board release --as <исполнитель> --on-instruction «…»',
+    )
     const result = release(db, project.root, actor, {
       noReview: boolFlag(args, 'no-review'),
       reason: stringFlag(args, 'reason'),
       package: stringFlag(args, 'package'),
-    })
+    }, basis)
     ok(result, formatRelease(result))
     return 0
   } finally {

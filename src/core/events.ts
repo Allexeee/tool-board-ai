@@ -1,6 +1,14 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { nowIso } from './clock.ts'
 
+export type BasisKind = 'owner-instruction' | 'standing-rule' | 'owner'
+
+/** Основание действия: поручение владельца, постоянное правило или сам владелец. */
+export interface Basis {
+  kind: BasisKind
+  text?: string
+}
+
 export interface EventInput {
   type: string
   actor: string
@@ -8,6 +16,7 @@ export interface EventInput {
   before?: unknown
   after?: unknown
   note?: string
+  basis?: Basis | null
 }
 
 export interface EventRecord {
@@ -19,6 +28,7 @@ export interface EventRecord {
   before: string | null
   after: string | null
   note: string | null
+  basis: Basis | null
 }
 
 export interface EventFilter {
@@ -30,7 +40,7 @@ const json = (value: unknown): string | null => (value === undefined ? null : JS
 
 export function appendEvent(db: DatabaseSync, event: EventInput): void {
   db.prepare(
-    'insert into events (at, type, actor, subject, before, after, note) values (?, ?, ?, ?, ?, ?, ?)',
+    'insert into events (at, type, actor, subject, before, after, note, basis) values (?, ?, ?, ?, ?, ?, ?, ?)',
   ).run(
     nowIso(),
     event.type,
@@ -39,7 +49,32 @@ export function appendEvent(db: DatabaseSync, event: EventInput): void {
     json(event.before),
     json(event.after),
     event.note ?? null,
+    event.basis ? JSON.stringify(event.basis) : null,
   )
+}
+
+interface EventRow {
+  id: number
+  at: string
+  type: string
+  actor: string
+  subject: string
+  before: string | null
+  after: string | null
+  note: string | null
+  basis: string | null
+}
+
+function toEvent(row: EventRow): EventRecord {
+  let basis: Basis | null = null
+  if (row.basis !== null) {
+    try {
+      basis = JSON.parse(row.basis) as Basis
+    } catch {
+      basis = null
+    }
+  }
+  return { ...row, basis }
 }
 
 /** `listEvents(db, 'UI-1')` — журнал карточки, объект — фильтр; без аргумента — весь журнал. */
@@ -61,9 +96,9 @@ export function listEvents(
   }
 
   const sql =
-    'select id, at, type, actor, subject, before, after, note from events' +
+    'select id, at, type, actor, subject, before, after, note, basis from events' +
     (where.length > 0 ? ' where ' + where.join(' and ') : '') +
     ' order by id'
 
-  return db.prepare(sql).all(...params) as unknown as EventRecord[]
+  return (db.prepare(sql).all(...params) as unknown as EventRow[]).map(toEvent)
 }

@@ -24,6 +24,7 @@ import {
   type ShapeFile,
 } from '../../core/lifecycle.ts'
 import { reorderQueue } from '../../core/queue.ts'
+import { formatBasis } from '../../core/authority.ts'
 import { findProject } from '../../core/project.ts'
 import { listGroups, normalizeGroupPrefix } from '../../core/groups.ts'
 import { insertIntoQueue } from '../../core/queue.ts'
@@ -53,17 +54,15 @@ import {
   type Step,
 } from '../../core/steps.ts'
 import type { Card, CardPhase, CardStatus } from '../../core/types.ts'
+import type { Basis } from '../../core/events.ts'
 import { boolFlag, numberFlag, stringFlag, stringsFlag, type ParsedArgs } from '../args.ts'
+import { actorFlag, authorityFlags, instructionFlag } from '../authority.ts'
 import { UserError } from '../errors.ts'
 import { ok } from '../output.ts'
 
 /** --no-review для мержа — решение владельца с причиной; иначе waiver не записать. */
 function requireNoReview(args: ParsedArgs): string {
-  const actor = stringFlag(args, 'as') ?? 'owner'
   const reason = stringFlag(args, 'reason')
-  if (actor !== 'owner') {
-    throw new UserError(3, '--no-review — решение владельца: --as owner')
-  }
   if (!reason) {
     throw new UserError(3, '--no-review требует --reason «почему без ревью»')
   }
@@ -142,7 +141,7 @@ export default async function command(args: ParsedArgs) {
       acceptance: stringsFlag(args, 'acceptance'),
       tags: assertKnownTags(db, stringsFlag(args, 'tag')),
       skill,
-      author: stringFlag(args, 'as') ?? 'owner',
+      author: actorFlag(args, 'board card add <P> <title> --skill dev --as <исполнитель>'),
       needsMerge: settings.git ? undefined : false,
     })
     const patch: CardPatch = {}
@@ -166,13 +165,16 @@ export default async function command(args: ParsedArgs) {
           ? false
           : effectiveNeedsMerge
     let waiverReason: string | null = null
+    let waiverBasis: Basis | undefined
     if (reviewFlag === undefined) {
       if (reviewDefault) patch.reviewRequired = true
       else if (profile.profile.card === 'never' && effectiveNeedsMerge) {
         waiverReason = `профиль ${profile.name}`
+        waiverBasis = { kind: 'standing-rule', text: waiverReason }
       }
     } else if (reviewFlag === false && effectiveNeedsMerge) {
       waiverReason = requireNoReview(args)
+      waiverBasis = instructionFlag(args)
       patch.reviewRequired = false
     } else {
       patch.reviewRequired = reviewFlag
@@ -181,10 +183,19 @@ export default async function command(args: ParsedArgs) {
     const note = stringFlag(args, 'note')
     if (note !== undefined) patch.note = note
     if (Object.keys(patch).length > 0) {
-      editCard(db, { id: card.id, actor: stringFlag(args, 'as') ?? 'owner', patch })
+      editCard(db, {
+        id: card.id,
+        actor: actorFlag(args, 'board card add <P> <title> --skill dev --as <исполнитель>'),
+        patch,
+      })
     }
     if (waiverReason) {
-      waiveReview(db, { cardId: card.id, actor: 'owner', reason: waiverReason })
+      waiveReview(db, {
+        cardId: card.id,
+        actor: actorFlag(args, 'board card add <P> <title> --skill dev --as <исполнитель>'),
+        reason: waiverReason,
+        basis: waiverBasis,
+      })
     }
     insertIntoQueue(db, card.id, { bubble: true })
     let created = getCard(db, card.id)!
@@ -233,6 +244,7 @@ export default async function command(args: ParsedArgs) {
       throw new UserError(3, 'использование: board card tag add|remove|list <ID> [тег]')
     }
     const name = assertKnownTags(db, [rawTag ?? ''])[0]
+    const actor = actorFlag(args, 'board card tag add|remove <ID> <тег> --as <исполнитель>')
     if (action === 'add') {
       if (card.tags.includes(name)) {
         ok(card, `${card.id}: тег ${name} уже стоит`)
@@ -240,7 +252,7 @@ export default async function command(args: ParsedArgs) {
       }
       const updated = editCard(db, {
         id: card.id,
-        actor: stringFlag(args, 'as') ?? 'owner',
+        actor,
         patch: { tags: [...card.tags, name] },
       })
       const after = autoAcceptance(updated)
@@ -253,7 +265,7 @@ export default async function command(args: ParsedArgs) {
     }
     const updated = editCard(db, {
       id: card.id,
-      actor: stringFlag(args, 'as') ?? 'owner',
+      actor,
       patch: { tags: card.tags.filter((tagName) => tagName !== name) },
     })
     const after = autoAcceptance(updated)
@@ -307,6 +319,7 @@ export default async function command(args: ParsedArgs) {
   const edit = (args: ParsedArgs): number => {
     const id = args.positionals[0]
     if (!id) throw new UserError(3, 'использование: board card edit UI-1 --title «...»')
+    const actor = actorFlag(args, 'board card edit UI-1 --as <исполнитель>')
 
     const patch: CardPatch = {}
 
@@ -337,15 +350,18 @@ export default async function command(args: ParsedArgs) {
           ? false
           : effectiveNeedsMerge
     let waiverReason: string | null = null
+    let waiverBasis: Basis | undefined
     if (reviewRequired === undefined) {
       if (needsMerge !== undefined) {
         patch.reviewRequired = reviewDefault
         if (!reviewDefault && profile.profile.card === 'never' && effectiveNeedsMerge) {
           waiverReason = `профиль ${profile.name}`
+          waiverBasis = { kind: 'standing-rule', text: waiverReason }
         }
       }
     } else if (reviewRequired === false && effectiveNeedsMerge) {
       waiverReason = requireNoReview(args)
+      waiverBasis = instructionFlag(args)
       patch.reviewRequired = false
     } else {
       patch.reviewRequired = reviewRequired
@@ -368,12 +384,17 @@ export default async function command(args: ParsedArgs) {
       throw new UserError(3, 'нечего менять: укажите хотя бы одно поле карточки')
     }
 
-    const card = editCard(db, { id, actor: stringFlag(args, 'as') ?? 'owner', patch })
+    const card = editCard(db, { id, actor, patch })
     if (patch.skill !== undefined && patch.skill.trim() !== existing.skill) {
       reorderQueue(db)
     }
     if (waiverReason) {
-      waiveReview(db, { cardId: card.id, actor: 'owner', reason: waiverReason })
+      waiveReview(db, {
+        cardId: card.id,
+        actor,
+        reason: waiverReason,
+        basis: waiverBasis,
+      })
     }
     const updated = acceptanceFlag === undefined ? autoAcceptance(card) : card
     ok(updated, `${updated.id} изменена: ${updated.title}`)
@@ -382,16 +403,19 @@ export default async function command(args: ParsedArgs) {
 
   const accept = (args: ParsedArgs): number => {
     const id = args.positionals[0]
-    if (!id) throw new UserError(3, 'использование: board card accept UI-1 [--note "..."] | --reject --reason "..."')
-    const actor = stringFlag(args, 'as') ?? 'owner'
+    if (!id) throw new UserError(3, 'использование: board card accept UI-1 --as <исполнитель> [--on-instruction «…»] [--note "..."] | --reject --reason "..."')
+    const { actor, basis } = authorityFlags(
+      args,
+      'board card accept UI-1 --as <исполнитель> --on-instruction «…»',
+    )
     if (boolFlag(args, 'reject')) {
       const reason = stringFlag(args, 'reason')
       if (!reason) throw new UserError(3, 'отклонение требует --reason «почему»')
-      const card = rejectAcceptance(db, { id, actor, reason })
+      const card = rejectAcceptance(db, { id, actor, reason, basis })
       ok(card, `${card.id} отклонена: ${reason}`)
       return 0
     }
-    const card = acceptCard(db, { id, actor, note: stringFlag(args, 'note') })
+    const card = acceptCard(db, { id, actor, note: stringFlag(args, 'note'), basis })
     ok(card, `${card.id} принята`)
     return 0
   }
@@ -402,7 +426,10 @@ export default async function command(args: ParsedArgs) {
       args.positionals[1],
       'использование: board card step add|done|remove|list UI-1 ...',
     )
-    const actor = stringFlag(args, 'as')
+    const actor =
+      action === 'list'
+        ? undefined
+        : actorFlag(args, 'board card step add|done|remove UI-1 ... --as <исполнитель>')
 
     if (action === 'add') {
       const text = args.positionals.slice(2).join(' ')
@@ -452,7 +479,10 @@ export default async function command(args: ParsedArgs) {
       args.positionals[1],
       'использование: board card ref add|remove|list UI-1 ...',
     )
-    const actor = stringFlag(args, 'as')
+    const actor =
+      action === 'list'
+        ? undefined
+        : actorFlag(args, 'board card ref add|remove UI-1 ... --as <исполнитель>')
 
     if (action === 'add') {
       const kind = stringFlag(args, 'kind')
@@ -496,7 +526,10 @@ export default async function command(args: ParsedArgs) {
       args.positionals[1],
       'использование: board card dep add|remove|list UI-1 UI-5',
     )
-    const actor = stringFlag(args, 'as') ?? 'owner'
+    const actor =
+      action === 'list'
+        ? undefined
+        : actorFlag(args, 'board card dep add|remove UI-1 UI-5 --as <исполнитель>')
     const reason = stringFlag(args, 'reason')
 
     if (action === 'add' || action === 'remove') {
@@ -628,13 +661,18 @@ export default async function command(args: ParsedArgs) {
 
   const approve = (args: ParsedArgs): number => {
     const id = args.positionals[0]
-    if (!id) throw new UserError(3, 'использование: board card approve UI-1')
+    if (!id) throw new UserError(3, 'использование: board card approve UI-1 --as <исполнитель> --on-instruction «…»')
 
     const existing = requireCard(id, 'board card approve UI-1')
     const { gate } = specGate(existing)
+    const { actor, basis } = authorityFlags(
+      args,
+      'board card approve UI-1 --as <исполнитель> --on-instruction «…»',
+    )
     const card = approveCard(db, {
       id,
-      actor: stringFlag(args, 'as') ?? 'owner',
+      actor,
+      basis,
       requiredSpecReview: gate,
     })
     ok(card, `${card.id} утверждена: ${card.status}`)
@@ -645,9 +683,14 @@ export default async function command(args: ParsedArgs) {
     const id = args.positionals[0]
     if (!id) throw new UserError(3, 'использование: board card reject UI-1 --reason «...»')
 
+    const { actor, basis } = authorityFlags(
+      args,
+      'board card reject UI-1 --as <исполнитель> --on-instruction «…» --reason «...»',
+    )
     const card = rejectCard(db, {
       id,
-      actor: stringFlag(args, 'as') ?? 'owner',
+      actor,
+      basis,
       reason: stringFlag(args, 'reason') ?? '',
     })
     ok(card, `${card.id} отклонена: ${card.status}`)
@@ -673,9 +716,14 @@ export default async function command(args: ParsedArgs) {
     const id = args.positionals[0]
     if (!id) throw new UserError(3, 'использование: board card done UI-9 --summary «...»')
 
+    const { actor, basis } = authorityFlags(
+      args,
+      'board card done UI-9 --as <исполнитель> --on-instruction «…» --summary «...»',
+    )
     const card = ownerDone(db, {
       id,
-      actor: stringFlag(args, 'as') ?? 'owner',
+      actor,
+      basis,
       summary: stringFlag(args, 'summary') ?? '',
     })
     ok(card, `${card.id} закрыта: ${card.title}`)
@@ -691,9 +739,14 @@ export default async function command(args: ParsedArgs) {
       )
     }
 
+    const { actor, basis } = authorityFlags(
+      args,
+      'board card cancel UI-1 --as <исполнитель> --reason «...»',
+    )
     const card = cancelCard(db, {
       id,
-      actor: stringFlag(args, 'as') ?? 'owner',
+      actor,
+      basis,
       reason: stringFlag(args, 'reason') ?? '',
       waiveDeps: boolFlag(args, 'waive-dependents'),
       root: project.root,
@@ -706,9 +759,14 @@ export default async function command(args: ParsedArgs) {
     const id = args.positionals[0]
     if (!id) throw new UserError(3, 'использование: board card reopen UI-1 --reason «...»')
 
+    const { actor, basis } = authorityFlags(
+      args,
+      'board card reopen UI-1 --as <исполнитель> --reason «...»',
+    )
     const card = reopenCard(db, {
       id,
-      actor: stringFlag(args, 'as') ?? 'owner',
+      actor,
+      basis,
       reason: stringFlag(args, 'reason') ?? '',
     })
     ok(card, `${card.id} переоткрыта: попытка ${card.attempt}`)
@@ -751,6 +809,8 @@ export default async function command(args: ParsedArgs) {
     const result = submitVerdict(db, {
       cardId: id,
       reviewer,
+      actor: reviewer,
+      basis: instructionFlag(args),
       verdict: done ? 'done' : 'reopen',
       note: stringFlag(args, 'note') ?? '',
       planCompliance,
@@ -771,7 +831,7 @@ export default async function command(args: ParsedArgs) {
     if (paths.length === 0) throw new UserError(3, 'нужен хотя бы один путь')
     const updated = addScope(db, {
       id: card.id,
-      actor: stringFlag(args, 'as') ?? 'owner',
+      actor: actorFlag(args, usage),
       paths,
     })
     ok(updated, `${updated.id} · scope: ${updated.scope.join(', ')}`)
@@ -785,7 +845,7 @@ export default async function command(args: ParsedArgs) {
     )
     const updated = deferCard(db, {
       id: card.id,
-      actor: stringFlag(args, 'as') ?? 'owner',
+      actor: actorFlag(args, 'board card defer UI-1 --as <исполнитель>'),
       note: stringFlag(args, 'note'),
     })
     ok(updated, `${updated.id} отложена: ${updated.title}`)
@@ -799,7 +859,7 @@ export default async function command(args: ParsedArgs) {
     )
     const updated = resumeCard(db, {
       id: card.id,
-      actor: stringFlag(args, 'as') ?? 'owner',
+      actor: actorFlag(args, 'board card resume UI-1 --as <исполнитель>'),
     })
     ok(updated, `${updated.id} возвращена: ${updated.status}`)
     return 0
@@ -1017,9 +1077,47 @@ function formatEvents(events: EventRecord[]): string {
   if (events.length === 0) lines.push('  событий нет')
   for (const event of events) {
     const note = event.note === null ? '' : ` — ${event.note}`
-    lines.push(`  ${shortTime(event.at)} ${event.type} ${event.actor}${note}`)
+    lines.push(`  ${shortTime(event.at)} ${event.type} ${event.actor} · ${basisLabel(event)}${note}`)
   }
   return lines.join('\n')
+}
+
+/** События, которые без основания означают действие владельца. */
+const OWNER_EVENTS = new Set([
+  'card.approved',
+  'card.rejected',
+  'card.accepted',
+  'card.acceptance_rejected',
+  'card.done',
+  'card.review_waived',
+  'release',
+  'release.review_waived',
+  'executor.added',
+  'executor.updated',
+  'executor.removed',
+])
+
+function beforeOf(raw: string | null): { status?: string; holder?: string | null } | null {
+  if (raw === null) return null
+  try {
+    return JSON.parse(raw) as { status?: string; holder?: string | null }
+  } catch {
+    return null
+  }
+}
+
+function isOwnerEvent(event: EventRecord): boolean {
+  if (event.type === 'card.reopened') return beforeOf(event.before)?.status === 'done'
+  if (event.type === 'card.cancelled') return beforeOf(event.before)?.holder !== event.actor
+  return OWNER_EVENTS.has(event.type)
+}
+
+/** Основание в журнале: явное, владелец, «своё решение» или старый след без записи. */
+function basisLabel(event: EventRecord): string {
+  if (event.basis !== null) return formatBasis(event.basis)
+  if (event.actor === 'owner') return 'владелец'
+  if (isOwnerEvent(event)) return 'основание не записано'
+  return 'своё решение'
 }
 
 function formatList(cards: Card[]): string {

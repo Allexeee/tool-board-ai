@@ -3,6 +3,7 @@ import { openDb } from '../../core/db.ts'
 import { findProject } from '../../core/project.ts'
 import type { Card } from '../../core/types.ts'
 import { stringFlag, type ParsedArgs } from '../args.ts'
+import { actorFlag } from '../authority.ts'
 import { UserError } from '../errors.ts'
 import { ok } from '../output.ts'
 
@@ -13,12 +14,12 @@ export default async function command(args: ParsedArgs) {
   const project = findProject(process.cwd())
   if (!project) throw new UserError(3, 'проект не найден: выполните board init')
   const db = openDb(project.dbPath)
-  const actor = stringFlag(args, 'as') ?? 'owner'
+  const actor = (): string => actorFlag(args, `${USAGE} --as <исполнитель>`)
 
   const add = (args: ParsedArgs): number => {
     const text = args.positionals.join(' ').trim()
     if (text === '') throw new UserError(3, 'нужен текст идеи')
-    const card = addIdea(db, { text, title: stringFlag(args, 'title'), actor })
+    const card = addIdea(db, { text, title: stringFlag(args, 'title'), actor: actor() })
     ok(card, `${card.id} · идея: ${card.title}`)
     return 0
   }
@@ -37,7 +38,7 @@ export default async function command(args: ParsedArgs) {
     if (text === undefined && title === undefined) {
       throw new UserError(3, 'нужен --text или --title')
     }
-    const card = editIdea(db, { id, text, title, actor })
+    const card = editIdea(db, { id, text, title, actor: actor() })
     ok(card, `${card.id} · идея обновлена: ${card.title}`)
     return 0
   }
@@ -45,7 +46,7 @@ export default async function command(args: ParsedArgs) {
   const drop = (args: ParsedArgs): number => {
     const id = args.positionals[0]
     if (!id) throw new UserError(3, USAGE)
-    const card = dropIdea(db, { id, actor })
+    const card = dropIdea(db, { id, actor: actor() })
     ok(card, `${card.id} · идея убрана`)
     return 0
   }

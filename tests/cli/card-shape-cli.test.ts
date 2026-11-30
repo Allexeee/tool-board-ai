@@ -99,7 +99,7 @@ test('shape --from с ошибкой внутри разбора откатыв�
 
 test('submit --no-decisions ставит карточку в очередь без approve', (t) => {
   const dir = project(t)
-  assert.equal(run(dir, ['executor', 'add', 'developer', '--kind', 'agent', '--skills', 'dev']).code, 0)
+  assert.equal(run(dir, ['executor', 'add', 'developer', '--kind', 'agent', '--skills', 'dev', '--as', 'owner']).code, 0)
   const add = run(dir, [
     'card', 'add', '--group', 'UI', '--title', 'x', '--skill', 'dev',
     '--spec', 'spec', '--acceptance', 'готово', '--importance', '2', '--urgency', '2',

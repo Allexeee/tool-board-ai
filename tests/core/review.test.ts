@@ -486,7 +486,7 @@ test('waiveReview: только владелец, причина, идемпот
 
   assert.throws(
     () => waiveReview(db, { cardId: card.id, actor: 'developer', reason: 'x' }),
-    /владельц|owner/,
+    /владел/,
   )
   assert.throws(
     () => waiveReview(db, { cardId: card.id, actor: 'owner', reason: '  ' }),

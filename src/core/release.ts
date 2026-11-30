@@ -6,6 +6,8 @@ import { listCards } from './cards.ts'
 import { nowIso } from './clock.ts'
 import { tx } from './db.ts'
 import { appendEvent } from './events.ts'
+import type { Basis } from './events.ts'
+import { ownerBasis } from './authority.ts'
 import { getExecutor } from './executors.ts'
 import {
   refreshMergeState,
@@ -103,8 +105,9 @@ export function release(
   root: string,
   actor: string,
   options: ReleaseOptions = {},
+  basis?: Basis | null,
 ): { commit: string; cards: Card[]; reviewWaived: boolean } {
-  if (actor !== 'owner') throw new UserError(3, 'release — команда владельца')
+  const authority = ownerBasis(actor, basis, 'релиз')
   const reason = options.reason?.trim() ?? ''
   if (options.noReview && reason === '') {
     throw new UserError(3, 'release --no-review требует --reason «почему без ревью»')
@@ -218,6 +221,7 @@ export function release(
       note: commit,
       before: selector === null ? undefined : { package: selector },
       after: cards.filter((card) => card.inMain).map((card) => card.id),
+      basis: authority,
     })
 
     if (options.noReview) {
@@ -227,6 +231,7 @@ export function release(
         subject: 'board',
         note: reason,
         after: { commit },
+        basis: authority,
       })
     }
 
