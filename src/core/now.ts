@@ -515,7 +515,7 @@ function renderOwner(lines: string[], data: NowView, painter: Painter): void {
   if (data.ownerCards && data.ownerCards.length > 0) {
     lines.push(`ЗАДАЧИ (${data.ownerCards.length})`)
     for (const card of data.ownerCards) {
-      const mark = card.status === 'acceptance' ? '  · ждёт приёмки' : ''
+      const mark = card.status === 'acceptance' ? '  · ТРЕБУЕТ ПРИЕМКИ' : ''
       lines.push(`  ${card.id.padEnd(7)} ${card.title}${mark}`)
     }
   }
