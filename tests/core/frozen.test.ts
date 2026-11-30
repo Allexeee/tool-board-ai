@@ -64,6 +64,7 @@ test('freeze done с merge: revert, маркеры и целая ветка', (t
   assert.equal(frozen.status, 'frozen')
   assert.equal(frozen.inDev, false)
   assert.equal(frozen.mergeCommit, finished.mergeCommit)
+  assert.equal(frozen.note, 'перенести на следующий релиз')
   assert.ok(frozen.revertedAt)
   assert.ok(frozen.revertCommit)
   assert.match(
@@ -147,6 +148,17 @@ test('freeze booked, in_progress, main и зависимости', (t) => {
     () => freezeCard(db, { id: active.id, actor: 'owner', reason: 'пауза' }),
     /finish или block/,
   )
+
+  const request = seedCard(db, { phase: 'request', status: 'blocked' })
+  assert.throws(
+    () => freezeCard(db, { id: request.id, actor: 'owner', reason: 'пауза' }),
+    /только задачу/,
+  )
+
+  const first = seedCard(db, { phase: 'task', status: 'ready', position: 1 })
+  const second = seedCard(db, { phase: 'task', status: 'ready', position: 2 })
+  freezeCard(db, { id: first.id, actor: 'owner', reason: 'пауза' })
+  assert.equal(getCard(db, second.id)!.position, 1)
 
   const dependency = seedCard(db, { phase: 'task', status: 'done' })
   const dependent = seedCard(db, { phase: 'task', status: 'ready' })
@@ -271,6 +283,7 @@ test('frozen виден в бэклоге отдельно и не попада�
 
   const backlog = buildBacklog(db)
   assert.equal(backlog.frozen.length, 1)
+  assert.equal(backlog.frozen[0].note, 'ждёт релиза')
   assert.match(renderBacklog(db), /Замороженные/)
   assert.match(renderBacklogPage(backlog), /Замороженные/)
   assert.ok(
