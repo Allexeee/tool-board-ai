@@ -11,7 +11,7 @@ import { ownerBasis } from './authority.ts'
 import { getExecutor } from './executors.ts'
 import { runGit } from './git.ts'
 import { allocateId } from './ids.ts'
-import { insertIntoQueue, score } from './queue.ts'
+import { insertIntoQueue, parkWaiting, reorderQueue, score } from './queue.ts'
 import { RUN_VARIANTS, variantOf } from './tags.ts'
 import type {
   Card,
@@ -306,7 +306,8 @@ function bookCard(
   }
   const updatedAt = nowIso()
   db.prepare(
-    `update cards set status = 'booked', holder = ?, run_id = ?, lease_until = ?, updated_at = ?
+    `update cards set status = 'booked', holder = ?, run_id = ?, lease_until = ?,
+     saved_position = null, updated_at = ?
      where id = ?`,
   ).run(run.executorId, run.id, run.leaseUntil, updatedAt, card.id)
 
@@ -1056,6 +1057,7 @@ export function reclaimExpired(db: DatabaseSync, now: Date = new Date()): number
       )
       .all(cutoff) as Array<{ id: string }>
 
+    let parked = false
     for (const { id } of workingIds) {
       const before = getCard(db, id)
       if (!before) continue
@@ -1064,6 +1066,10 @@ export function reclaimExpired(db: DatabaseSync, now: Date = new Date()): number
       db.prepare(
         'update cards set status = ?, holder = null, lease_until = null, updated_at = ? where id = ?',
       ).run(ready ? 'ready' : 'waiting', cutoff, id)
+      if (!ready) {
+        parkWaiting(db, id)
+        parked = true
+      }
 
       appendEvent(db, {
         type: 'card.lease_expired',
@@ -1074,6 +1080,7 @@ export function reclaimExpired(db: DatabaseSync, now: Date = new Date()): number
         note: `${cutoff}; board touch ${id} продлевает аренду`,
       })
     }
+    if (parked) reorderQueue(db)
 
     return rows.length + shapingIds.length + workingIds.length
   })

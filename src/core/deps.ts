@@ -4,7 +4,7 @@ import { getCard } from './cards.ts'
 import { nowIso } from './clock.ts'
 import { tx } from './db.ts'
 import { appendEvent } from './events.ts'
-import { parkWaiting, reorderQueue, restoreWaiting } from './queue.ts'
+import { cardQueueClass, listQueue, parkWaiting, reorderQueue, restoreWaiting } from './queue.ts'
 import type { Card } from './types.ts'
 
 /** Зависимость — направленное ребро `from → to`: `from` ждёт закрытия `to`. */
@@ -195,7 +195,26 @@ export function refreshReadiness(db: DatabaseSync): number {
         left.before.createdAt.localeCompare(right.before.createdAt) ||
         left.before.id.localeCompare(right.before.id),
     )
-    for (const item of restores) restoreWaiting(db, item.id, item.saved)
+    const placed = new Map<number, Set<string>>()
+    for (const item of restores) {
+      if (item.saved === null) {
+        restoreWaiting(db, item.id, null)
+        continue
+      }
+      const card = getCard(db, item.id)
+      if (!card) continue
+      const queue = listQueue(db, { class: cardQueueClass(card) })
+      const same = placed.get(item.saved) ?? new Set<string>()
+      const index =
+        queue.filter(
+          (row) =>
+            !same.has(row.id) &&
+            (row.position ?? Number.MAX_SAFE_INTEGER) < item.saved!,
+        ).length + same.size
+      restoreWaiting(db, item.id, item.saved, index)
+      same.add(item.id)
+      placed.set(item.saved, same)
+    }
     if (parked) reorderQueue(db)
     for (const item of restores) {
       const after = getCard(db, item.before.id)!
