@@ -148,6 +148,17 @@ test('freeze booked, in_progress, main и зависимости', (t) => {
     /finish или block/,
   )
 
+  const request = seedCard(db, { phase: 'request', status: 'blocked' })
+  assert.throws(
+    () => freezeCard(db, { id: request.id, actor: 'owner', reason: 'пауза' }),
+    /только задачу/,
+  )
+
+  const first = seedCard(db, { phase: 'task', status: 'ready', position: 1 })
+  const second = seedCard(db, { phase: 'task', status: 'ready', position: 2 })
+  freezeCard(db, { id: first.id, actor: 'owner', reason: 'пауза' })
+  assert.equal(getCard(db, second.id)!.position, 1)
+
   const dependency = seedCard(db, { phase: 'task', status: 'done' })
   const dependent = seedCard(db, { phase: 'task', status: 'ready' })
   addDep(db, dependent.id, dependency.id, 'owner', 'зависит')

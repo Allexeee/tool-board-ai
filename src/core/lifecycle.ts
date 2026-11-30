@@ -949,6 +949,7 @@ export function freezeCard(
          reverted_at = ?, revert_commit = ?, in_dev = 0, updated_at = ? where id = ?`,
       ).run(fresh.holder ?? fresh.previousHolder, revertedAt, revertCommit, at, fresh.id)
 
+      reorderQueue(db)
       refreshReadiness(db)
       revalidateDependents(db, fresh.id)
 
