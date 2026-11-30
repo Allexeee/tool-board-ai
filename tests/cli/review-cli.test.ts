@@ -4,6 +4,8 @@ import { spawnSync } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { makeBoard, seedCard } from '../helpers/board.ts'
+import { initProject } from '../../src/core/project.ts'
+import { makeRepo } from '../helpers/repo.ts'
 
 const bin = resolve('bin/board.ts')
 
@@ -28,6 +30,34 @@ function fixture(t: { after: (fn: () => void) => void }) {
   t.after(board.close)
   return board
 }
+
+test('review shell: allow-list git/board и запрет обхода', (t) => {
+  const repo = makeRepo()
+  t.after(repo.close)
+  initProject(repo.root)
+
+  const head = run(repo.root, ['review', 'shell', 'git', 'rev-parse', 'HEAD'])
+  assert.equal(head.code, 0, head.err)
+  assert.match(head.out, /^[0-9a-f]{40}/)
+
+  const list = run(repo.root, ['review', 'shell', 'board', 'card', 'list', '--json'])
+  assert.equal(list.code, 0, list.err)
+
+  const difftool = run(repo.root, ['review', 'shell', 'git', 'difftool'])
+  assert.equal(difftool.code, 3)
+  assert.match(difftool.err, /запрещена|git diff/)
+
+  const output = run(repo.root, ['review', 'shell', 'git', 'diff', '--output=x'])
+  assert.equal(output.code, 3)
+  assert.match(output.err, /--output/)
+
+  const add = run(repo.root, [
+    'review', 'shell', 'board', 'card', 'add',
+    '--group', 'UI', '--title', 'x', '--skill', 'dev',
+  ])
+  assert.equal(add.code, 3)
+  assert.match(add.err, /не разрешена/)
+})
 
 test('review list отдаёт reopens, прошлые вердикты и открытые findings', (t) => {
   const { root, db } = fixture(t)

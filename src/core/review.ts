@@ -191,11 +191,23 @@ export function submitPackage(db: DatabaseSync, input: SubmitPackageInput): Revi
       )
     }
   }
+  const reviewer = input.reviewer?.trim() || input.actor
+  if (reviewer !== OWNER) {
+    for (const item of input.cards) {
+      const card = getCard(db, item.id)
+      if (!card) continue
+      if (card.holder === reviewer || card.previousHolder === reviewer) {
+        throw new UserError(
+          3,
+          `пакет содержит карточку ${card.id}, которую вёл ревьюер ${reviewer}: нужен независимый ревьюер`,
+        )
+      }
+    }
+  }
   const basis =
-    (input.reviewer?.trim() || input.actor) === OWNER
+    reviewer === OWNER
       ? ownerBasis(input.actor, input.basis, 'пакет ревью')
       : null
-  const reviewer = input.reviewer?.trim() || input.actor
 
   return tx(db, () => {
     const at = nowIso()
@@ -470,6 +482,12 @@ export function submitVerdict(
     const card = requireCard(db, input.cardId)
     const reviewer = requiredText(input.reviewer, 'нужен ревьюер')
     const actor = requiredText(input.actor ?? input.reviewer, 'нужен исполнитель вердикта')
+    if (reviewer !== OWNER && (card.holder === reviewer || card.previousHolder === reviewer)) {
+      throw new UserError(
+        3,
+        `карточку ${card.id} вёл ${reviewer}: нужен независимый ревьюер`,
+      )
+    }
     const basis = reviewer === OWNER ? ownerBasis(actor, input.basis, 'вердикт владельца') : null
     const verdict = input.verdict
     if (verdict !== 'done' && verdict !== 'reopen') {

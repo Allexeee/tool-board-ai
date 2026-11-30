@@ -53,7 +53,7 @@ export const AGENTS_BLOCK = [
   '- Перед релизом — `board review package`: пакет done-карточек dev вне main, проход записывается `--verdict done|reopen`. Release без пакета — только `--no-review --reason` владельца.',
   '- В отчёте не пиши «suite»: «все тесты прошли» или «полный прогон тестов».',
   '- Пользователю не показывай команды, флаги и внутренние параметры доски: только простой язык. Команды выполняй сам и пересказывай результат по-человечески.',
-  '- Ревьюер не гоняет тесты и не пишет в доску; его shell ограничен read-only командами, каждая команда — отдельный вызов.',
+  '- Ревьюер не гоняет тесты и не пишет в доску; его shell — только `board review shell git …` и `board review shell board …`, прямые git/board запрещены; итоги и вердикт записывает оркестратор.',
   '- Ревьюеры-субагенты работают на default-варианте `reviewer.model`; режимы задаёт `/setup`.',
   '- После `board init` сразу покажи мастер окном выбора: «Оставить умолчания / Поменять / Не сейчас». Умолчания — `board setup --defaults`; недостающих исполнителей и области — `board executor add` / `board group add`.',
   '- Коммит делаешь сам в ветке карточки; мерж в `dev` делает `finish`. `main` меняется только `release` владельцем.',
@@ -171,7 +171,7 @@ description: Доска: исполнить карточку — take, план 
 ## Ревью
 
 - \`/spec-review\` — полнота spec до approve; self или субагент по настройке.
-- \`/review\` — проход по пакету (\`board review list --json\`): все карточки в \`review\` с прошлого прохода. Субагент \`board-reviewer\` только читает: карточек не создаёт, итоги прохода пишет в \`run note\`.
+- \`/review\` — проход по пакету (\`board review list --json\`): все карточки в \`review\` с прошлого прохода. Субагент \`board-reviewer\` только читает: карточек не создаёт, итог возвращает текстом; \`run note\`, вердикт и ссылку пишет оркестратор.
 - Первый проход полный. Повторный — только дельта: исправлены ли перечисленные находки и нет ли регрессий от фикса; новых находок он не ищет, полный \`node --test\` не перезапускает — верит прогону исполнителя и гоняет целевые тесты.
 - critical и регрессии этого diff — чинятся сразу, карточка reopen; critical блокирует release.
 - important — чинятся сразу после прохода; finding-карточка нужна для следа, но работа не откладывается и release не блокируется.
@@ -241,7 +241,7 @@ description: Доска: забег — «Ран», состав, порядок
 
 Бюджет прохода: critical и регрессии этого diff — всегда и сразу; important — сразу после прохода, без ожидания следующего рана; other — один сборник \`review notes: <пакет>\` в deferred. Больше 7 находок на проход не перечисляй. Повторный проход — только дельта: исправлены ли находки и нет ли регрессий, новых он не ищет и полный прогон тестов не перезапускает.
 
-Ревьюер только читает: карточек не создаёт. Итоги прохода — \`board run note <RUN> --text "..." --as <ревьюер>\` (или \`board review submit <ID> --plan done --verdict done --reviewer <ревьюер> --as <ревьюер> --note "ИТОГИ: ..."\` для одиночной карточки), в карточке — вердикт и ссылка \`board card ref add <ID> --kind review --value <RUN> --title "итоги прохода"\`. Оформляет находки агент: critical и important — через \`review finding\` и сразу чинит; critical блокирует release; other — в сборник.
+Ревьюер только читает: карточек не создаёт. Итоги прохода (пишет оркестратор) — \`board run note <RUN> --text "..." --as <ревьюер>\` (или \`board review submit <ID> --plan done --verdict done --reviewer <ревьюер> --as <ревьюер> --note "ИТОГИ: ..."\` для одиночной карточки), в карточке — вердикт и ссылка \`board card ref add <ID> --kind review --value <RUN> --title "итоги прохода"\`. Оформляет находки агент: critical и important — через \`review finding\` и сразу чинит; critical блокирует release; other — в сборник.
 `
 
 export const SKILL_NOW_SOURCE = `---
@@ -1398,26 +1398,14 @@ board setup --spec-review <mode> --max-spec <n> --large-spec <n> --run-review <m
 `
 
 export function reviewerAgentSource(model: string): string {
-  const shellAllow = [
-    'git diff*',
-    'git log*',
-    'git show*',
-    'git rev-parse*',
-    'git merge-base*',
-    'board review list*',
-    'board card show*',
-    'board run list*',
-    'board run note*',
-    'board review submit*',
-    'board card spec-review*',
-    'board card ref add*',
-  ]
+  const shellAllow = ['board review shell*']
   const permissions = [
     '  - action: edit\n    resource: "*"\n    effect: deny',
     '  - action: read\n    resource: "*"\n    effect: allow',
     // Last matching rule wins: общий deny идёт первым, allowlist перекрывает его.
     '  - action: shell\n    resource: "*"\n    effect: deny',
     ...shellAllow.map((resource) => `  - action: shell\n    resource: "${resource}"\n    effect: allow`),
+    '  - action: tool\n    resource: "board_*"\n    effect: deny',
   ].join('\n')
 
   return `---
@@ -1428,42 +1416,31 @@ permissions:
 ${permissions}
 ---
 
-Ты — свежий ревьюер. Не редактируй файлы и не создавай карточки:
-ни \`board review finding\`, ни \`board card add\` — это отклоняется правами, а не просьбой.
+Ты — свежий ревьюер. Не редактируй файлы, не создавай карточки и не пиши в доску:
+это отклоняется правами, а не просьбой. Только чтение. Итог верни текстом:
+run note, вердикт и ссылку запишет оркестратор.
+Если нужен git или доска — только \`board review shell git …\` и \`board review shell board …\`;
+прямые \`git …\` и \`board …\` запрещены. Каждая команда — отдельный вызов.
 
-Тесты не гоняй: их прогнал исполнитель, полный прогон тестов идёт перед релизом, CI — после push. Твой инструмент — чтение файлов и \`git diff\`.
-Каждая команда — отдельный вызов: \`;\`, \`&&\` и \`|\` запрещены политикой.
+Тесты не гоняй: их прогнал исполнитель, полный прогон тестов идёт перед релизом, CI — после push.
 
-Проверяй acceptance, plan и код. Итоги прохода пиши одним блоком:
-- для забега — \`board run note <RUN> --text "..." --as <твой id>\`;
-- для одиночной карточки — \`board review submit <ID> --plan done --acceptance done|failed --verdict done --reviewer <твой id> --as <твой id> --note "ИТОГИ: ..."\`.
-В блоке: покрытые карточки, вердикты, находки с severity и рангом important.
-Больше 7 находок на проход не перечисляй — выбирай важнейшие.
-
-Вердикт по карточке: \`board review submit <ID> --plan done|failed --acceptance done|failed --verdict done|reopen --reviewer <твой id> --as <твой id> --note "итоги: <RUN или ID>"\`. Critical или регрессия из этого diff — \`reopen\`; acceptance failed при verdict done отклоняется.
-В карточке оставь ссылку: \`board card ref add <ID> --kind review --value <RUN> --title "итоги прохода"\`.
+Проверяй acceptance, plan и код. Верни одним блоком:
+- покрытые карточки и вердикты;
+- находки с severity и рангом important, не больше 7;
+- для каждой карточки plan done|failed и acceptance done|failed;
+- критичное или регрессию этого diff помечай \`reopen\`.
+Вердикт по карточке: \`done\` или \`reopen\`. В карточке ссылку и run note оставит оркестратор.
 `
 }
 
 export function auditorAgentSource(model: string): string {
-  const shellAllow = [
-    'git diff*',
-    'git log*',
-    'git show*',
-    'git rev-parse*',
-    'git merge-base*',
-    'board card show*',
-    'board card list*',
-    'board run list*',
-    'board run show*',
-    'board review list*',
-    'board now*',
-  ]
+  const shellAllow = ['board review shell*']
   const permissions = [
     '  - action: edit\n    resource: "*"\n    effect: deny',
     '  - action: read\n    resource: "*"\n    effect: allow',
     '  - action: shell\n    resource: "*"\n    effect: deny',
     ...shellAllow.map((resource) => `  - action: shell\n    resource: "${resource}"\n    effect: allow`),
+    '  - action: tool\n    resource: "board_*"\n    effect: deny',
   ].join('\n')
 
   return `---
@@ -1475,7 +1452,8 @@ ${permissions}
 ---
 
 Ты — аудитор перед релизом. Только чтение: файлы не правишь, карточки не создаёшь,
-в доску не пишешь. Твой shell — read-only команды, каждая отдельным вызовом.
+в доску не пишешь. Твой shell — только \`board review shell git …\` и
+\`board review shell board …\`; прямые git/board запрещены, каждая команда отдельным вызовом.
 
 Проверяй по чек-листу:
 1. Полнота spec: problem, результат, non-goals, критерии приёмки.
