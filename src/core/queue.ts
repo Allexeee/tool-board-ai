@@ -152,13 +152,23 @@ export function insertIntoQueue(
     }
     if (card.position !== null) return
 
-    // Owner-очередь отдельная и только для задач: новая карточка встаёт в конец.
+    // Owner-очередь отдельная и только для задач: новая карточка встаёт в конец,
+    // а возврат на сохранённое место — по index.
     if (card.skill === 'owner') {
       if (card.phase !== 'task') return
       const owner = listQueue(db, { class: 'owner' }).filter(
         (item) => item.id !== cardId && item.position !== null,
       )
-      renumber(db, [...owner.map((item) => item.id), cardId])
+      if (options.bubble === true && options.index !== undefined) {
+        const index = Math.max(0, Math.min(options.index, owner.length))
+        renumber(db, [
+          ...owner.slice(0, index).map((item) => item.id),
+          cardId,
+          ...owner.slice(index).map((item) => item.id),
+        ])
+      } else {
+        renumber(db, [...owner.map((item) => item.id), cardId])
+      }
       return
     }
 
@@ -306,6 +316,7 @@ export function restoreWaiting(
   db: DatabaseSync,
   cardId: string,
   saved: number | null,
+  index?: number,
 ): void {
   const card = getCard(db, cardId)
   if (!card || card.status !== 'ready') return
@@ -315,11 +326,14 @@ export function restoreWaiting(
     return
   }
   // saved — старое место; в текущей очереди перед ним стоят только карточки
-  // с меньшей позицией. Это не даёт holes и одинаковым saved развернуться.
-  const index = listQueue(db, { class: cardQueueClass(card) }).filter(
-    (item) => item.id !== cardId && (item.position ?? Number.MAX_SAFE_INTEGER) < saved,
-  ).length
-  insertIntoQueue(db, cardId, { bubble: true, index })
+  // с меньшей позицией. index передаёт вызывающий, чтобы одинаковые saved
+  // не разворачивались.
+  const at =
+    index ??
+    listQueue(db, { class: cardQueueClass(card) }).filter(
+      (item) => item.id !== cardId && (item.position ?? Number.MAX_SAFE_INTEGER) < saved,
+    ).length
+  insertIntoQueue(db, cardId, { bubble: true, index: at })
 }
 
 /**

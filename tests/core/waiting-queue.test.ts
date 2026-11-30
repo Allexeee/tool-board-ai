@@ -3,9 +3,10 @@ import assert from 'node:assert/strict'
 import { getCard } from '../../src/core/cards.ts'
 import { buildBacklog } from '../../src/core/backlog.ts'
 import { addDep, refreshReadiness } from '../../src/core/deps.ts'
-import { takeCard } from '../../src/core/lifecycle.ts'
+import { takeCard, submitCard, approveCard } from '../../src/core/lifecycle.ts'
 import { nowData, renderNow } from '../../src/core/now.ts'
 import { ensureSkillQueues, listQueue, moveCard, reorderQueue } from '../../src/core/queue.ts'
+import { reclaimExpired } from '../../src/core/runs.ts'
 import { makeBoard, seedCard, seedExecutor } from '../helpers/board.ts'
 
 function ids(cards: Array<{ id: string }>): string[] {
@@ -151,6 +152,114 @@ test('now 3: waiting отдельным блоком, доступная оче�
 
   const section = buildBacklog(db).skills.find((item) => item.skill === 'dev')!
   assert.deepEqual(ids(section.rows), [ready.id, waiting.id])
+})
+
+test('одинаковые saved_position не разворачивают waiting', (t) => {
+  const { db, close } = makeBoard()
+  t.after(close)
+  seedExecutor(db, { id: 'developer', skills: ['dev'] })
+
+  const anchor = seedCard(db, { phase: 'task', status: 'ready', position: 1 })
+  const blocker = seedCard(db, { phase: 'task', status: 'ready', position: 2 })
+  const first = seedCard(db, { phase: 'task', status: 'ready', position: 3 })
+  const second = seedCard(db, { phase: 'task', status: 'ready', position: 4 })
+  addDep(db, first.id, blocker.id, 'developer')
+  addDep(db, second.id, blocker.id, 'developer')
+
+  db.prepare("update cards set status = 'done' where id = ?").run(blocker.id)
+  refreshReadiness(db)
+
+  assert.deepEqual(ids(listQueue(db)), [anchor.id, first.id, second.id])
+  assert.deepEqual(
+    listQueue(db).map((card) => card.position),
+    [1, 2, 3],
+  )
+})
+
+test('reclaimExpired парковывает waiting и сохраняет место', (t) => {
+  const { db, close } = makeBoard()
+  t.after(close)
+  seedExecutor(db, { id: 'developer', skills: ['dev'] })
+
+  const blocker = seedCard(db, { phase: 'task', status: 'ready', position: 1 })
+  const working = seedCard(db, {
+    phase: 'task',
+    status: 'in_progress',
+    holder: 'developer',
+    position: 2,
+    needsMerge: false,
+    leaseUntil: '2000-01-01T00:00:00.000Z',
+  })
+  addDep(db, working.id, blocker.id, 'developer')
+  db.prepare("update cards set status = 'in_progress' where id = ?").run(working.id)
+
+  reclaimExpired(db)
+
+  const expired = getCard(db, working.id)!
+  assert.equal(expired.status, 'waiting')
+  assert.equal(expired.position, null)
+  assert.equal(expired.savedPosition, 2)
+  assert.ok(!ids(listQueue(db)).includes(working.id))
+})
+
+test('submit без решений и approve парковывают waiting', (t) => {
+  const { db, close } = makeBoard()
+  t.after(close)
+  seedExecutor(db, { id: 'developer', skills: ['dev'] })
+
+  const blocker = seedCard(db, { phase: 'task', status: 'ready', position: 1 })
+  const request = seedCard(db, {
+    phase: 'request',
+    status: 'shaping',
+    holder: 'developer',
+    position: 2,
+    body: 'spec',
+    acceptance: ['ok'],
+    importance: 2,
+    urgency: 2,
+    scope: ['src/**'],
+  })
+  addDep(db, request.id, blocker.id, 'developer')
+  const submitted = submitCard(db, {
+    id: request.id,
+    actor: 'developer',
+    noDecisions: true,
+  })
+  assert.equal(submitted.status, 'waiting')
+  assert.equal(submitted.position, null)
+  assert.equal(submitted.savedPosition, 2)
+
+  const approval = seedCard(db, {
+    phase: 'task',
+    status: 'approval',
+    position: 3,
+  })
+  addDep(db, approval.id, blocker.id, 'developer')
+  const approved = approveCard(db, { id: approval.id, actor: 'owner' })
+  assert.equal(approved.status, 'waiting')
+  assert.equal(approved.position, null)
+  assert.equal(approved.savedPosition, 3)
+})
+
+test('owner-очередь возвращает waiting на сохранённое место', (t) => {
+  const { db, close } = makeBoard()
+  t.after(close)
+
+  const anchor = seedCard(db, { phase: 'task', status: 'ready', skill: 'owner', position: 1 })
+  const waiting = seedCard(db, {
+    phase: 'task',
+    status: 'waiting',
+    skill: 'owner',
+    position: null,
+    savedPosition: 2,
+  })
+
+  refreshReadiness(db)
+
+  const restored = getCard(db, waiting.id)!
+  assert.equal(restored.status, 'ready')
+  assert.equal(restored.position, 2)
+  assert.deepEqual(ids(listQueue(db, { class: 'owner' })), [anchor.id, waiting.id])
 })
 
 test('take waiting с незакрытой зависимостью отказывает', (t) => {

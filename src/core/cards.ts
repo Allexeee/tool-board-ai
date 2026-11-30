@@ -448,6 +448,7 @@ export function editCard(
         params.push(skill)
         // Навык сменился: карточка переедет в конец новой очереди.
         sets.push('position = null')
+        sets.push('saved_position = null')
         if (skill === OWNER_SKILL) {
           // Owner-карточка — сразу задача владельца: без мержа и ревью.
           sets.push('phase = ?')

@@ -385,14 +385,14 @@ export function amendCard(
       db.prepare(
         `update cards set phase = 'request', status = 'new', holder = null, lease_until = null,
          approved_at = null, needs_confirmation = 1, spec_rev = spec_rev + 1, position = null,
-         shaped_at = null, updated_at = ? where id = ?`,
+         saved_position = null, shaped_at = null, updated_at = ? where id = ?`,
       ).run(at, card.id)
     } else {
       const leaseUntil = new Date(now.getTime() + SHAPING_LEASE_MS).toISOString()
       db.prepare(
         `update cards set phase = 'request', status = 'shaping', holder = ?, lease_until = ?,
          approved_at = null, needs_confirmation = 1, spec_rev = spec_rev + 1,
-         shaped_at = ?, updated_at = ? where id = ?`,
+         saved_position = null, shaped_at = ?, updated_at = ? where id = ?`,
       ).run(actor, leaseUntil, at, at, card.id)
       // Возвращённый в разбор запрос остаётся на своём месте в общей очереди.
       if (card.position === null) insertIntoQueue(db, card.id, { bubble: true, index: Number.MAX_SAFE_INTEGER })
