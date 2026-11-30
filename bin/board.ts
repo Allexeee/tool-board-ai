@@ -4,6 +4,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs, boolFlag } from '../src/cli/args.ts'
+import { isReadOnlyCommand } from '../src/cli/flush-policy.ts'
 import { setJsonMode } from '../src/cli/output.ts'
 import { UserError } from '../src/cli/errors.ts'
 import { findLocalBoardCli, findProjectRootForCli } from '../src/core/git.ts'
@@ -38,7 +39,7 @@ const HELP = `board — доска карточек для людей и аге�
   ask / answer
   decision add|list|supersede|obsolete
   term add|list|show
-  command add|list
+  command list
   review list|package|finding|submit|waive
   acceptance rule add|list|remove / check   правила приёмки владельцем
   idea add|list|edit|drop   идеи: карточки вне очереди, мержа и ревью
@@ -64,7 +65,7 @@ const HELP = `board — доска карточек для людей и аге�
 
 const COMMAND_HELP: Record<string, string> = {
   adopt:
-    'board adopt --check — план обновления: области, теги, профиль, приёмка, исполнители, бэклог и задачи из docs/inbox. Ничего не создаёт.',
+    'board adopt --check [--model-variant low|default|high|max] [--session-model provider/model] — план обновления: области, теги, профиль, приёмка, исполнители, бэклог и задачи из docs/inbox. Ничего не создаёт.',
   'card add':
     'board card add [--group <P>] --title "<тип: заголовок>" --skill <s> [--new-group] [--spec "..."] [--acceptance "..."] [--tag new] [--importance 1..5] [--urgency 1..5] [--scope <path>] [--review|--no-review --reason "..."] [--no-needs-merge] [--as <id>]',
   'card edit':
@@ -106,7 +107,7 @@ const COMMAND_HELP: Record<string, string> = {
   'release': 'board release [--package <executor|skill>] [--no-review --reason "..."] --as owner',
   'bump': 'board bump patch|minor|major',
   setup:
-    'board setup [--show] [--defaults] [--profile auto|low|default|high|max|custom] [--spec-review auto|none|self|subagent] [--max-spec N] [--large-spec N] [--branch-main NAME] [--branch-dev NAME] [--sync <git-url>] [--backlog-path <path>] [--backlog-refresh <sec>] [--backlog-auto|--no-backlog-auto] [--run-review ...] [--reviewer-model provider/model]',
+    'board setup [--show] [--defaults] [--profile auto|low|default|high|max|custom] [--model-variant low|default|high|max] [--session-model provider/model] [--spec-review auto|none|self|subagent] [--max-spec N] [--large-spec N] [--branch-main NAME] [--branch-dev NAME] [--sync <git-url>] [--backlog-path <path>] [--backlog-refresh <sec>] [--backlog-auto|--no-backlog-auto] [--run-review ...] [--reviewer-model provider/model]',
   backup: 'board backup [path]',
   export: 'board export [--format json|md] [--out path] [--md]',
   'sync push': 'board sync push — копия базы в приватный git',
@@ -134,15 +135,13 @@ async function main(argv: string[]): Promise<number> {
   const module = await loadCommand(args.command)
   if (!module) throw new UserError(3, `неизвестная команда ${args.command}`)
   const code = (await module.default(args)) ?? 0
-  await flushAfterCommand(args.command)
+  await flushAfterCommand(args)
   return code
 }
 
-const NO_FLUSH = new Set(['adopt', 'backlog', 'init', 'upgrade', 'help', 'version'])
-
-/** После любой команды, меняющей доску, пересобрать бэклог при автообновлении. */
-async function flushAfterCommand(command: string): Promise<void> {
-  if (NO_FLUSH.has(command)) return
+/** После команды, меняющей доску, пересобрать бэклог при автообновлении. */
+async function flushAfterCommand(args: ReturnType<typeof parseArgs>): Promise<void> {
+  if (isReadOnlyCommand(args)) return
   try {
     const [{ findProject }, { openDb }, { refreshBacklogIfAuto }] = await Promise.all([
       import('../src/core/project.ts'),
@@ -151,7 +150,8 @@ async function flushAfterCommand(command: string): Promise<void> {
     ])
     const project = findProject(process.cwd())
     if (!project) return
-    const db = openDb(project.dbPath, { allowOutdated: true, allowNewer: true })
+    // Старый CLI не должен переписывать бэклог по базе новее своей схемы.
+    const db = openDb(project.dbPath, { allowOutdated: true })
     try {
       refreshBacklogIfAuto(db, project.root)
     } finally {
@@ -218,49 +218,8 @@ if (!globalFlag && !allowGlobal && !process.env.BOARD_DELEGATED && !local) {
   }
 }
 
-/** Команды, после которых бэклог заведомо не меняется. */
-const NO_BACKLOG_FLUSH = new Set([
-  'init',
-  'adopt',
-  'backlog',
-  'doctor',
-  'now',
-  'help',
-  'version',
-  'export',
-  'backup',
-])
-
-/**
- * После успешной команды проверяет отметку бэклога и пересобирает файлы,
- * если доска изменилась. Ошибка пересборки — предупреждение, не код выхода.
- */
-async function flushBacklogAfterCommand(argv: string[]): Promise<void> {
-  const command = argv[0]
-  if (!command || NO_BACKLOG_FLUSH.has(command)) return
-  try {
-    const { findProject } = await import('../src/core/project.ts')
-    const project = findProject(process.cwd())
-    if (!project) return
-    const { openDb } = await import('../src/core/db.ts')
-    const { flushBacklog } = await import('../src/core/backlog.ts')
-    const db = openDb(project.dbPath, { allowOutdated: true, allowNewer: true })
-    try {
-      const result = flushBacklog(db, project.root)
-      if (result.error) {
-        process.stderr.write('бэклог не пересобран: ' + result.error + '\n')
-      }
-    } finally {
-      db.close()
-    }
-  } catch (error) {
-    process.stderr.write('бэклог не пересобран: ' + (error as Error).message + '\n')
-  }
-}
-
 try {
   const code = await main(argv)
-  if (code === 0) await flushBacklogAfterCommand(argv)
   process.exitCode = code
 } catch (error) {
   if (error instanceof UserError) {

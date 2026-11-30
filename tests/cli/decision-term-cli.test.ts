@@ -54,7 +54,7 @@ test('decision add/list/supersede пересобирают decisions.md', (t) =>
   assert.equal(list.find((d: { id: string }) => d.id === 'D1').status, 'cancelled')
 })
 
-test('term add/list/show и command add/list через CLI', (t) => {
+test('term add/list/show через CLI', (t) => {
   const dir = project(t)
 
   const added = json(dir, ['term', 'add', 'забег', 'сессия работы агента', '--as', 'developer'])
@@ -70,15 +70,13 @@ test('term add/list/show и command add/list через CLI', (t) => {
   const shown = json(dir, ['term', 'show', 'забег'])
   assert.equal(shown.definition, 'сессия работы агента')
 
-  const forbidden = run(dir, ['command', 'add', 'RUN', 'начать забег', '--as', 'developer'])
-  assert.equal(forbidden.code, 3)
-  assert.match(forbidden.err, /owner/)
-
-  const cmd = json(dir, ['command', 'add', 'RUN', 'начать забег', '--as', 'owner'])
-  assert.equal(cmd.added, true)
+  const refused = run(dir, ['command', 'add', 'RUN', 'начать забег', '--as', 'developer'])
+  assert.equal(refused.code, 3)
+  assert.match(refused.err, /command list/)
 
   const commands = json(dir, ['command', 'list'])
-  assert.equal(commands[0].command, 'RUN')
+  assert.ok(commands.some((item: { command: string }) => item.command === 'Ран'))
 
   assert.ok(existsSync(join(dir, 'docs', 'board', 'terminology.md')))
+  assert.ok(existsSync(join(dir, 'docs', 'board', 'board-terminology.md')))
 })

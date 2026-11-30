@@ -1,4 +1,26 @@
 import type { BacklogData, BacklogRow } from './backlog.ts'
+import { STATUS_LABEL } from './status-labels.ts'
+
+/** Цвета строк и легенды: один источник, чтобы расшифровка не расходилась с таблицей. */
+const ROW_COLORS: Array<{ status: string; color: string }> = [
+  { status: 'new', color: '#7dd3fc' },
+  { status: 'shaping', color: '#7dd3fc' },
+  { status: 'approval', color: '#f472b6' },
+  { status: 'waiting', color: '#94a3b8' },
+  { status: 'ready', color: '#34d399' },
+  { status: 'booked', color: '#34d399' },
+  { status: 'in_progress', color: '#60a5fa' },
+  { status: 'review', color: '#a78bfa' },
+  { status: 'acceptance', color: '#fb923c' },
+  { status: 'blocked', color: '#f87171' },
+  { status: 'deferred', color: '#6b7280' },
+  { status: 'done', color: '#16a34a' },
+  { status: 'idea', color: '#2dd4bf' },
+]
+
+const ROW_STYLE = ROW_COLORS.map(
+  (item) => `tr.status-${item.status} { --row: ${item.color}; }`,
+).join('\n')
 
 /** Тёмная тема в духе панели OpenCode: Inter рядом с HTML, моноширинные ID, спокойные таблицы. */
 const STYLE = `
@@ -52,6 +74,15 @@ td { padding: 12px 16px; border-bottom: 1px solid var(--line); vertical-align: t
 tr:last-child td { border-bottom: none; }
 td.id { font-family: "IBM Plex Mono", "SF Mono", Consolas, monospace; font-size: 20px; color: var(--text); white-space: nowrap; }
 td.status { white-space: nowrap; }
+tr.status-approval td.status,
+tr.status-acceptance td.status {
+  font-size: 17px;
+  font-weight: 700;
+}
+tr.status-approval td:not(.status),
+tr.status-acceptance td:not(.status) {
+  opacity: 0.75;
+}
 td.note { color: var(--muted); }
 td.reason { color: var(--muted); width: 28ch; }
 td.reason .clamp2 { max-width: 28ch; }
@@ -80,21 +111,38 @@ td.reason .clamp2 { max-width: 28ch; }
 .deferred details[open] > summary::before { content: "▾"; }
 .deferred details > summary:hover { color: var(--accent); }
 .deferred details:not([open]) > table { display: none; }
-tr.status-new { --row: #7dd3fc; }
-tr.status-shaping { --row: #7dd3fc; }
-tr.status-approval { --row: #f59e0b; }
-tr.status-waiting { --row: #94a3b8; }
-tr.status-ready { --row: #34d399; }
-tr.status-booked { --row: #34d399; }
-tr.status-in_progress { --row: #60a5fa; }
-tr.status-review { --row: #a78bfa; }
-tr.status-acceptance { --row: #fb923c; }
-tr.status-blocked { --row: #f87171; }
-tr.status-deferred { --row: #6b7280; }
-tr.status-done { --row: #16a34a; }
-tr.status-idea { --row: #2dd4bf; }
+${ROW_STYLE}
 tr[class*="status-"] td { background: color-mix(in srgb, var(--row) 7%, var(--panel)); }
 tr[class*="status-"] td:first-child { box-shadow: inset 3px 0 0 var(--row); }
+.legend { margin-top: 28px; }
+.legend ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.legend li { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 14px; }
+.legend .swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--row);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.owner-mark {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+.owner-confirmation { background: #f472b6; }
+.owner-acceptance { background: #fb923c; }
+.legend .owner-mark { margin-right: 0; }
 `
 
 function esc(value: string): string {
@@ -131,13 +179,46 @@ function idLabel(item: BacklogRow): string {
   return item.demons > 0 ? `${item.id} 👿 ${item.demons}` : item.id
 }
 
+function ownerMark(item: BacklogRow): string {
+  const titles: Record<string, string> = {
+    confirmation: 'Понадобится подтверждение владельца',
+    acceptance: 'Понадобится приёмка владельцем',
+  }
+  return item.ownerActions
+    .map(
+      (action) =>
+        `<span class="owner-mark owner-${action}" title="${titles[action]}"></span>`,
+    )
+    .join('')
+}
+
 function rowsFor(rows: BacklogRow[]): string[][] {
   return rows.map((item) => [
-    `<td class="id">${esc(idLabel(item))}</td>`,
+    `<td class="id">${ownerMark(item)}${esc(idLabel(item))}</td>`,
     `<td>${esc(item.title)}</td>`,
     `<td class="status">${esc(item.status)}</td>`,
     `<td class="note">${esc(item.note)}</td>`,
   ])
+}
+
+function legendLabel(status: string): string {
+  if (status === 'idea') return 'Идея'
+  return STATUS_LABEL[status as keyof typeof STATUS_LABEL] ?? status
+}
+
+function renderLegend(): string {
+  const items = ROW_COLORS.map(
+    (item) =>
+      `<li style="--row: ${item.color}"><span class="swatch"></span>${esc(legendLabel(item.status))}</li>`,
+  ).join('\n')
+  return `<section class="legend"><h2>Цвета</h2><ul>${items}</ul></section>`
+}
+
+function renderMarkers(): string {
+  return `<section class="legend markers"><h2>Маркеры</h2><ul>` +
+    '<li><span class="owner-mark owner-confirmation"></span>Понадобится подтверждение</li>' +
+    '<li><span class="owner-mark owner-acceptance"></span>Понадобится приёмка</li>' +
+    '</ul></section>'
 }
 
 /** Самодостаточный HTML-снимок бэклога. refreshSeconds > 0 — страница сама подтягивает изменения. */
@@ -308,6 +389,9 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
       )}</section>`,
     )
   }
+
+  parts.push(renderLegend())
+  parts.push(renderMarkers())
 
   return `<!doctype html>
 <html lang="ru">

@@ -41,10 +41,10 @@ export default async function command(args: ParsedArgs) {  const project = findP
     })
     const state =
       card.status === 'review'
-        ? 'ждёт финального ревью'
+        ? 'Ждёт финального ревью'
         : card.status === 'acceptance'
-          ? 'ждёт приёмки владельцем'
-          : 'закрыта'
+          ? 'ТРЕБУЕТ ПРИЕМКИ'
+          : 'Закрыта'
     ok(card, `${card.id} ${state}: ${card.title}`)
     try {
       refreshBacklogIfAuto(db, project.root)

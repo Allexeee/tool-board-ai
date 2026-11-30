@@ -4,26 +4,12 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isIdeaCard, listCards } from './cards.ts'
 import { isSatisfied, listDeps } from './deps.ts'
+import { STATUS_LABEL } from './status-labels.ts'
 import { readSettings, type BoardSettings } from './settings.ts'
 import { renderBacklogPage } from './backlog-view.ts'
 import type { Card, CardStatus } from './types.ts'
 
-/** Человеческие статусы */
-export const STATUS_LABEL: Record<CardStatus, string> = {
-  new: 'новый запрос',
-  shaping: 'разбор',
-  approval: 'ждёт утверждения владельцем',
-  waiting: 'ждёт другие карточки',
-  ready: 'в очереди',
-  booked: 'забронирована',
-  in_progress: 'в работе',
-  review: 'ждёт финального ревью',
-  acceptance: 'требует приёмки владельцем',
-  blocked: 'заблокирована',
-  deferred: 'отложена',
-  done: 'готово',
-  cancelled: 'отменена',
-}
+export { STATUS_LABEL } from './status-labels.ts'
 
 const HIDDEN: CardStatus[] = ['cancelled', 'deferred', 'done']
 
@@ -42,6 +28,8 @@ export interface BacklogRow {
   note: string
   /** Счётчик ручных понижений. */
   demons: number
+  /** Будущие действия владельца: подтверждение и/или приёмка. */
+  ownerActions: Array<'confirmation' | 'acceptance'>
   /** Короткая причина для HTML: первая фраза до 90 символов. */
   reason?: string
 }
@@ -115,6 +103,16 @@ function noteFor(db: DatabaseSync, card: Card): string {
   return ''
 }
 
+function ownerActions(card: Card): BacklogRow['ownerActions'] {
+  if (card.status === 'done' || card.status === 'cancelled' || card.status === 'deferred') {
+    return []
+  }
+  const actions: BacklogRow['ownerActions'] = []
+  if (card.status === 'approval' || card.needsConfirmation) actions.push('confirmation')
+  if (card.status === 'acceptance' || card.ownerAcceptance) actions.push('acceptance')
+  return actions
+}
+
 function row(db: DatabaseSync, card: Card): BacklogRow {
   return {
     id: card.id,
@@ -123,6 +121,7 @@ function row(db: DatabaseSync, card: Card): BacklogRow {
     statusKey: card.status,
     note: noteFor(db, card),
     demons: card.demons,
+    ownerActions: ownerActions(card),
   }
 }
 
@@ -243,7 +242,7 @@ export function renderBacklog(db: DatabaseSync, reference: Date = new Date()): s
     '# Бэклог',
     '',
     '> Файл собран из `.board/board.db`. Не редактируйте вручную: изменения перезапишутся.',
-    '> Пересобрать: `board backlog`. «Ждёт утверждения владельцем» — нужен ваш ответ по spec.',
+    '> Пересобрать: `board backlog`. «ТРЕБУЕТ ПОДТВЕРЖДЕНИЯ» — нужен ваш ответ по spec.',
     '',
   ]
 

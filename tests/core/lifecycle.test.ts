@@ -6,6 +6,7 @@ import { ask, answer, listDiscussion, openQuestions } from '../../src/core/discu
 import { listEvents } from '../../src/core/events.ts'
 import { nowIso } from '../../src/core/clock.ts'
 import {
+  acceptCard,
   addScope,
   amendCard,
   applyShapeFile,
@@ -836,42 +837,79 @@ test('продвижение запроса правилом забега фик
   assert.equal(resumed.status, 'ready')
 })
 
-test('approve сбрасывает позицию запроса и ставит задачу по оценке', (t) => {
+test('approve сохраняет позицию, на которой стоял запрос', (t) => {
   const { db } = board(t)
   seedExecutor(db, { id: 'developer', skills: ['dev'] })
   const card = seedCard(db, { phase: 'task', status: 'approval', position: 5, importance: 3, urgency: 3 })
 
   const approved = approveCard(db, { id: card.id, actor: 'owner' })
   assert.equal(approved.status, 'ready')
-  assert.equal(approved.position, 1)
+  assert.equal(approved.position, 5)
 })
 
-test('approve ставит новую задачу в конец, огромный пузырь — на позицию 4', (t) => {
+test('acceptCard поднимает очередь и не оставляет дыр', (t) => {
+  const { db } = board(t)
+  seedExecutor(db, { id: 'developer', skills: ['dev'] })
+  const first = seedCard(db, { phase: 'task', status: 'ready', position: 1 })
+  const accepted = seedCard(db, { phase: 'task', status: 'acceptance', position: 2 })
+  const last = seedCard(db, { phase: 'task', status: 'ready', position: 3 })
+
+  acceptCard(db, { id: accepted.id, actor: 'owner' })
+
+  assert.equal(getCard(db, accepted.id)!.position, null)
+  assert.equal(getCard(db, first.id)!.position, 1)
+  assert.equal(getCard(db, last.id)!.position, 2)
+})
+
+test('reopen из done встаёт в конец без дубля позиции', (t) => {
+  const { db } = board(t)
+  seedExecutor(db, { id: 'developer', skills: ['dev'] })
+  const first = seedCard(db, { phase: 'task', status: 'ready', position: 1 })
+  const oldDone = seedCard(db, {
+    phase: 'task',
+    status: 'done',
+    position: 2,
+    importance: 5,
+    urgency: 5,
+  })
+  const last = seedCard(db, { phase: 'task', status: 'ready', position: 3 })
+
+  const reopened = reopenCard(db, { id: oldDone.id, actor: 'owner', reason: 'вернуть' })
+
+  assert.equal(reopened.position, 3)
+  assert.equal(getCard(db, first.id)!.position, 1)
+  assert.equal(getCard(db, last.id)!.position, 2)
+})
+
+test('подтверждение: submit ставит флаг, approve снимает', (t) => {
+  const { db } = board(t)
+  seedExecutor(db, { id: 'developer', skills: ['dev'] })
+  const card = shapedRequest(t, db)
+  db.prepare('update cards set position = 1 where id = ?').run(card.id)
+
+  const submitted = submitCard(db, { id: card.id, actor: 'developer' })
+  assert.equal(submitted.needsConfirmation, true)
+
+  const approved = approveCard(db, { id: card.id, actor: 'owner' })
+  assert.equal(approved.needsConfirmation, false)
+})
+
+test('approve возвращает карточку на сохранённое место', (t) => {
   const { db } = board(t)
   seedExecutor(db, { id: 'developer', skills: ['dev'] })
   for (let position = 1; position <= 4; position++) {
     seedCard(db, { phase: 'task', status: 'ready', position, importance: 1, urgency: 1 })
   }
 
-  const normal = seedCard(db, {
+  const card = seedCard(db, {
     phase: 'task',
     status: 'approval',
-    position: 9,
+    position: 2,
     importance: 5,
     urgency: 3,
   })
-  db.prepare("update cards set skill = 'dev' where id = ?").run(normal.id)
-  assert.equal(approveCard(db, { id: normal.id, actor: 'owner' }).position, 5)
-
-  const huge = seedCard(db, {
-    phase: 'task',
-    status: 'approval',
-    position: 9,
-    importance: 4,
-    urgency: 5,
-  })
-  db.prepare("update cards set skill = 'dev' where id = ?").run(huge.id)
-  assert.equal(approveCard(db, { id: huge.id, actor: 'owner' }).position, 4)
+  db.prepare("update cards set skill = 'dev' where id = ?").run(card.id)
+  assert.equal(approveCard(db, { id: card.id, actor: 'owner' }).position, 2)
 })
 
 test('запрос из shape-файла, resume и amend получают позицию', (t) => {
@@ -905,7 +943,7 @@ test('запрос из shape-файла, resume и amend получают по�
   assert.ok(amended.position)
 })
 
-test('block и submit очищают position, reject возвращает новую, resumeAfterAnswer ставит в очередь', (t) => {
+test('block очищает position, submit сохраняет место, reject возвращает на место', (t) => {
   const { db } = board(t)
   seedExecutor(db, { id: 'developer', skills: ['dev'] })
 
@@ -930,7 +968,7 @@ test('block и submit очищают position, reject возвращает но�
   const shaped = shapedRequest(t, db)
   db.prepare('update cards set position = 1 where id = ?').run(shaped.id)
   submitCard(db, { id: shaped.id, actor: 'developer' })
-  assert.equal(getCard(db, shaped.id)!.position, null)
+  assert.equal(getCard(db, shaped.id)!.position, 1)
 
   const approval = seedCard(db, { phase: 'task', status: 'approval', position: 1 })
   rejectCard(db, { id: approval.id, actor: 'owner', reason: 'не так' })

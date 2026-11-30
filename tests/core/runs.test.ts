@@ -675,16 +675,16 @@ test('reclaimExpired возвращает просроченную shaping-ка�
   assert.equal(reclaimExpired(db), 0)
 })
 
-test('suggestVariantRuns: три варианта, запросы первыми, без пересечений', (t) => {
+test('suggestVariantRuns: три варианта, общий порядок по позиции, без пересечений', (t) => {
   const { db, close } = makeBoard()
   t.after(close)
   seedExecutor(db, { id: 'dev', skills: ['dev'], runSize: 3 })
 
-  const request = seedCard(db, { phase: 'request', status: 'new', tags: ['new'] })
-  const fresh = seedCard(db, { phase: 'task', status: 'ready', position: 1, tags: ['new'] })
-  const better = seedCard(db, { phase: 'task', status: 'ready', position: 2, tags: ['improve'] })
-  const fix1 = seedCard(db, { phase: 'task', status: 'ready', position: 3, tags: ['review'] })
-  const fix2 = seedCard(db, { phase: 'task', status: 'ready', position: 4, tags: ['review'] })
+  const request = seedCard(db, { phase: 'request', status: 'new', position: 1, tags: ['new'] })
+  const fresh = seedCard(db, { phase: 'task', status: 'ready', position: 2, tags: ['new'] })
+  const better = seedCard(db, { phase: 'task', status: 'ready', position: 3, tags: ['improve'] })
+  const fix1 = seedCard(db, { phase: 'task', status: 'ready', position: 4, tags: ['review'] })
+  const fix2 = seedCard(db, { phase: 'task', status: 'ready', position: 5, tags: ['review'] })
 
   const runs = suggestVariantRuns(db, 'dev')
   assert.deepEqual(runs.map((run) => run.tag), ['new', 'improve', 'review'])
@@ -929,6 +929,17 @@ test('run add возвращает карточку после block → answer 
 
   addToRun(db, { executorId: 'developer', cardId: card.id, actor: 'developer' })
   assert.equal(listRunCards(db, run.id).find((row) => row.cardId === card.id)!.status, 'booked')
+})
+
+test('suggestVariantRuns: задача с меньшей позицией идёт раньше запроса', (t) => {
+  const { db, close } = makeBoard()
+  t.after(close)
+  seedExecutor(db, { id: 'dev', skills: ['dev'], runSize: 3 })
+  const task = seedCard(db, { phase: 'task', status: 'ready', position: 1, tags: ['new'] })
+  const request = seedCard(db, { phase: 'request', status: 'new', position: 2, tags: ['new'] })
+
+  const [run] = suggestVariantRuns(db, 'dev')
+  assert.deepEqual(run.cards.map((card) => card.id), [task.id, request.id])
 })
 
 test('suggestVariantRuns: две карточки без позиции — по score и дате', (t) => {

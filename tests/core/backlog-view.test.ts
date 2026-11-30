@@ -17,11 +17,11 @@ test('buildBacklog: группы по навыку и человеческие �
     data.skills.map((section) => section.label),
     ['владельца', 'dev'],
   )
-  assert.equal(data.skills[1].rows[0].status, 'в очереди')
-  assert.equal(data.skills[0].rows[0].status, 'разбор')
+  assert.equal(data.skills[1].rows[0].status, 'В очереди')
+  assert.equal(data.skills[0].rows[0].status, 'Разбор')
 })
 
-test('renderBacklogPage: цвета статусов остаются, легенды нет', (t) => {
+test('renderBacklogPage: цвета статусов и легенда в конце', (t) => {
   const board = makeBoard()
   t.after(board.close)
   seedCard(board.db, { phase: 'task', status: 'ready', skill: 'dev' })
@@ -29,14 +29,44 @@ test('renderBacklogPage: цвета статусов остаются, леге�
   seedCard(board.db, { phase: 'task', status: 'acceptance', skill: 'dev' })
 
   const html = renderBacklogPage(buildBacklog(board.db))
-  assert.doesNotMatch(html, /class="legend"/)
-  assert.doesNotMatch(html, /legend-item/)
+  assert.match(html, /class="legend"/)
+  assert.match(html, /<h2>Цвета<\/h2>/)
+  assert.match(html, /class="swatch"/)
+  assert.match(html, /\.legend ul \{[^}]*flex-direction: column/)
+  assert.match(html, /tr\.status-approval td\.status,[\s\S]*font-weight: 700/)
+  assert.match(html, /tr\.status-acceptance td:not\(\.status\)/)
+  assert.match(html, /opacity: 0\.75/)
+  assert.match(html, /В очереди/)
+  assert.match(html, /Ждёт финального ревью/)
+  assert.match(html, /ТРЕБУЕТ ПРИЕМКИ/)
+  assert.match(html, /Идея/)
   assert.match(html, /class="status-ready"/)
   assert.match(html, /class="status-review"/)
   assert.match(html, /class="status-acceptance"/)
   assert.match(html, /tr\.status-ready/)
   assert.match(html, /tr\.status-booked \{ --row: #34d399; \}/)
   assert.match(html, /tr\.status-done \{ --row: #16a34a; \}/)
+})
+
+test('маркеры владельца в бэклоге и легенде', (t) => {
+  const board = makeBoard()
+  t.after(board.close)
+  const request = seedCard(board.db, { phase: 'request', status: 'new', skill: 'dev' })
+  board.db.prepare('update cards set needs_confirmation = 1 where id = ?').run(request.id)
+  const acceptance = seedCard(board.db, { phase: 'task', status: 'review', skill: 'dev' })
+  board.db.prepare('update cards set owner_acceptance = 1 where id = ?').run(acceptance.id)
+
+  const data = buildBacklog(board.db)
+  const rows = data.skills.flatMap((section) => section.rows)
+  assert.deepEqual(rows.find((row) => row.id === request.id)!.ownerActions, ['confirmation'])
+  assert.deepEqual(rows.find((row) => row.id === acceptance.id)!.ownerActions, ['acceptance'])
+
+  const html = renderBacklogPage(data)
+  assert.match(html, /owner-confirmation/)
+  assert.match(html, /owner-acceptance/)
+  assert.match(html, /<h2>Маркеры<\/h2>/)
+  assert.match(html, /Понадобится подтверждение/)
+  assert.match(html, /Понадобится приёмка/)
 })
 
 test('неизвестный статус не ломает бэклог', (t) => {
@@ -140,7 +170,7 @@ test('renderBacklogPage: автообновление, кнопка и круп�
   assert.match(html, /<html lang="ru">/)
   assert.match(html, /--bg: #0f0f10/)
   assert.match(html, /font: 16px\/1\.6/)
-  assert.match(html, /в очереди/)
+  assert.match(html, /В очереди/)
   assert.match(html, /location\.reload\(\)/)
   assert.match(html, /sessionStorage/)
   assert.match(html, /setInterval\(/)

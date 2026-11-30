@@ -1,7 +1,7 @@
 ﻿import type { DatabaseSync } from 'node:sqlite'
 import { nowIso } from './clock.ts'
 
-export const SCHEMA_VERSION = 14
+export const SCHEMA_VERSION = 16
 
 /** Схема v2: spec/acceptance, версии spec и режимы ревью. */
 const DDL = `
@@ -61,6 +61,7 @@ create table cards (
   main_commit text,
   owner_acceptance integer not null default 0,
   owner_acceptance_manual integer not null default 0,
+  needs_confirmation integer not null default 0,
   demons integer not null default 0,
   bubbles integer not null default 0,
   in_dev integer not null default 0,
@@ -295,6 +296,26 @@ const MIGRATE_V13_TO_V14 = `
 alter table cards add column bubbles integer not null default 0;
 `
 
+/** v14 → v15: запросы и задачи одного навыка делят одну очередь позиций. */
+const MIGRATE_V14_TO_V15 = `
+with ranked as (
+  select id, row_number() over (
+    partition by coalesce(nullif(trim(skill), ''), 'executors')
+    order by position, case phase when 'request' then 0 else 1 end, created_at, id
+  ) as rn
+  from cards
+  where position is not null
+    and status in ('new', 'shaping', 'waiting', 'ready', 'booked', 'in_progress', 'blocked', 'review', 'approval', 'acceptance')
+)
+update cards set position = (select rn from ranked where ranked.id = cards.id)
+where id in (select id from ranked);
+`
+
+/** v15 → v16: флаг «понадобится подтверждение владельца». */
+const MIGRATE_V15_TO_V16 = `
+alter table cards add column needs_confirmation integer not null default 0;
+`
+
 /** Наполняет реестр служебными тегами и тегами существующих карточек. */
 function seedTags(db: DatabaseSync): void {
   const hasCards = db
@@ -364,7 +385,9 @@ export function migrate(db: DatabaseSync): number {
       from !== 10 &&
       from !== 11 &&
       from !== 12 &&
-      from !== 13
+      from !== 13 &&
+      from !== 14 &&
+      from !== 15
     ) {
       throw new Error(`нет миграции схемы ${from} → ${SCHEMA_VERSION}`)
     }
@@ -419,6 +442,33 @@ export function migrate(db: DatabaseSync): number {
       ).map((row) => row.name)
       if (columns.includes('demons') && !columns.includes('bubbles')) {
         db.exec(MIGRATE_V13_TO_V14)
+      }
+    }
+    if (from >= 1 && from < 15) {
+      const hasCards = db
+        .prepare("select 1 as found from sqlite_master where type = 'table' and name = 'cards'")
+        .get()
+      if (hasCards) {
+        const columns = (
+          db.prepare('pragma table_info(cards)').all() as Array<{ name: string }>
+        ).map((row) => row.name)
+        const needed = ['id', 'phase', 'status', 'skill', 'position', 'created_at']
+        if (needed.every((name) => columns.includes(name))) {
+          db.exec(MIGRATE_V14_TO_V15)
+        }
+      }
+    }
+    if (from >= 1 && from < 16) {
+      const hasCards = db
+        .prepare("select 1 as found from sqlite_master where type = 'table' and name = 'cards'")
+        .get()
+      if (hasCards) {
+        const columns = (
+          db.prepare('pragma table_info(cards)').all() as Array<{ name: string }>
+        ).map((row) => row.name)
+        if (!columns.includes('needs_confirmation')) {
+          db.exec(MIGRATE_V15_TO_V16)
+        }
       }
     }
 

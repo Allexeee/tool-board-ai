@@ -23,23 +23,140 @@ export interface AddResult {
 }
 
 const DOC = 'terminology.md'
+const BOARD_DOC = 'board-terminology.md'
 const TERMS_SECTION = '## Термины'
 const COMMANDS_SECTION = '## Команды владельца'
+const TERMS_HEADER = '| Термин | Значение | Пример | Автор | Дата |'
+const TERMS_SEPARATOR = '|---|---|---|---|---|'
 
-const INITIAL = [
+const BOARD_VERSION = (JSON.parse(
+  readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
+) as { version?: string }).version ?? '0.0.0'
+
+const PROJECT_INITIAL = [
   '# Терминология',
   '',
   TERMS_SECTION,
   '',
-  '| Термин | Значение | Пример | Автор | Дата |',
-  '|---|---|---|---|---|',
-  '',
-  COMMANDS_SECTION,
-  '',
-  '| Команда | Что делает агент |',
-  '|---|---|',
+  TERMS_HEADER,
+  TERMS_SEPARATOR,
   '',
 ].join('\n')
+
+/** Термины самой доски: общие для всех проектов, версия — из установленной доски. */
+const BOARD_TERMS: Array<{ term: string; definition: string; example: string }> = [
+  {
+    term: 'Карточка',
+    definition: 'Одна сущность доски: сначала запрос, после разбора и подтверждения — задача.',
+    example: 'CORE-1',
+  },
+  {
+    term: 'Запрос',
+    definition: 'Карточка до разбора: новая или в shaping.',
+    example: 'card add',
+  },
+  {
+    term: 'Спецификация (spec)',
+    definition: 'Что и зачем нужно, границы, ограничения и критерии приёмки.',
+    example: '«Нужен вход по email»',
+  },
+  {
+    term: 'Допущение',
+    definition: 'Решение исполнителя внутри spec, которое не меняет просьбу владельца.',
+    example: '«Сделал 2 допущения»',
+  },
+  {
+    term: 'Критерий приёмки',
+    definition: 'Проверяемое утверждение, по которому принимается результат.',
+    example: '«Вход работает»',
+  },
+  {
+    term: 'Очередь',
+    definition: 'Общий порядок запросов и задач одного навыка; позиции 1..N.',
+    example: 'dev: 1, 2, 3',
+  },
+  {
+    term: 'Позиция',
+    definition: 'Место карточки в очереди навыка; задаёт порядок работы.',
+    example: 'position = 4',
+  },
+  {
+    term: 'Пузырь',
+    definition: 'Подъём карточки по событиям: уход верхних, демоны, огромный пузырь.',
+    example: 'новая карточка внизу',
+  },
+  {
+    term: 'Демон',
+    definition: 'Задержка подъёма за ручное понижение карточки.',
+    example: 'ID 👿 2',
+  },
+  {
+    term: 'Ран (забег)',
+    definition: 'Набор карточек на один заход исполнителя.',
+    example: 'RUN-1',
+  },
+  {
+    term: 'Ревью',
+    definition: 'Проверка плана и кода; итоги прохода — в run note.',
+    example: '/review',
+  },
+  {
+    term: 'Приёмка',
+    definition: 'Подтверждение результата владельцем после ревью.',
+    example: 'card accept',
+  },
+  {
+    term: 'Подтверждение',
+    definition: 'Согласие владельца на spec до начала работы.',
+    example: 'ПОДТВЕРДИТЕ',
+  },
+  {
+    term: 'Находка',
+    definition: 'Замечание ревью, оформленное отдельной карточкой.',
+    example: 'review finding',
+  },
+  {
+    term: 'Отложение',
+    definition: 'Карточка вне очереди до возврата; место не занимает.',
+    example: 'card defer',
+  },
+]
+
+const OWNER_COMMANDS: Array<{ command: string; action: string }> = [
+  { command: 'Ран', action: 'Запускает забег и печатает «Начинаю RUN-N»: номер, состав и что будет сделано.' },
+  { command: 'Ревью', action: 'Проводит проход по пакету карточек в review: вердикты, итоги в run note, находки.' },
+  { command: 'Подтвердить', action: 'Согласует spec карточки, которая ждёт подтверждения.' },
+  { command: 'Принять', action: 'Закрывает карточку, ожидающую приёмки.' },
+  { command: 'Отклонить', action: 'Возвращает карточку в работу с причиной.' },
+  { command: 'Выпустить', action: 'Мержит dev в main и ставит тег версии.' },
+]
+
+function boardInitial(): string {
+  const termRows = BOARD_TERMS.map(
+    (item) => `| ${escapeCell(item.term)} | ${escapeCell(item.definition)} | ${escapeCell(item.example)} |`,
+  )
+  const commandRows = OWNER_COMMANDS.map(
+    (item) => `| ${escapeCell(item.command)} | ${escapeCell(item.action)} |`,
+  )
+  return [
+    '# Терминология доски',
+    '',
+    `Версия доски ${BOARD_VERSION}. Файл сгенерирован из установленной доски; не редактируйте вручную.`,
+    '',
+    TERMS_SECTION,
+    '',
+    '| Термин | Значение | Пример |',
+    '|---|---|---|',
+    ...termRows,
+    '',
+    COMMANDS_SECTION,
+    '',
+    '| Команда | Что делает агент |',
+    '|---|---|',
+    ...commandRows,
+    '',
+  ].join('\n')
+}
 
 function docsDir(root: string): string {
   return join(root, 'docs', 'board')
@@ -49,20 +166,65 @@ function docPath(root: string): string {
   return join(docsDir(root), DOC)
 }
 
+function boardDocPath(root: string): string {
+  return join(docsDir(root), BOARD_DOC)
+}
+
 function lockPath(root: string): string {
   return join(root, '.board', 'terminology.lock')
 }
 
-/** Создаёт документ, если его нет; существующее содержимое не трогает. */
+/** Создаёт проектный файл, если его нет; существующие проектные термины не трогает. */
 export function ensureTerminology(root: string): void {
   mkdirSync(docsDir(root), { recursive: true })
   const path = docPath(root)
-  if (existsSync(path)) return
-  writeFileSync(path, INITIAL, 'utf8')
+  if (existsSync(path)) migrateProjectTerminology(root)
+  else writeFileSync(path, PROJECT_INITIAL, 'utf8')
+  // Терминология доски всегда соответствует установленной версии.
+  writeFileSync(boardDocPath(root), boardInitial(), 'utf8')
+}
+
+/** Убирает из проектного файла только досковые строки и старый раздел команд. */
+function migrateProjectTerminology(root: string): void {
+  const path = docPath(root)
+  const text = readFileSync(path, 'utf8')
+  const definitions = new Map(BOARD_TERMS.map((item) => [item.term, item.definition]))
+  const eol = text.includes('\r\n') ? '\r\n' : '\n'
+  const lines = text.split(/\r?\n/)
+  const kept: string[] = []
+  let section = ''
+  let skipping = false
+  for (const line of lines) {
+    const trimmed = line.trim()
+    if (/^##\s/.test(trimmed)) {
+      section = trimmed
+      if (trimmed === COMMANDS_SECTION) {
+        skipping = true
+        continue
+      }
+      skipping = false
+      kept.push(line)
+      continue
+    }
+    if (skipping) continue
+    if (section === TERMS_SECTION && trimmed.startsWith('|')) {
+      const cells = trimmed.split('|').slice(1, -1).map((cell) => cell.trim())
+      const [term, definition] = cells
+      if (term && definitions.get(term) === definition) continue
+    }
+    kept.push(line)
+  }
+  const next = kept.join(eol).replace(/\n{3,}/g, '\n\n').replace(/\s+$/, '') + '\n'
+  if (next !== text) writeFileSync(path, next, 'utf8')
 }
 
 function readText(root: string): string {
   const path = docPath(root)
+  return existsSync(path) ? readFileSync(path, 'utf8') : ''
+}
+
+function readBoardText(root: string): string {
+  const path = boardDocPath(root)
   return existsSync(path) ? readFileSync(path, 'utf8') : ''
 }
 
@@ -162,8 +324,8 @@ export function addTerm(
   if (!definition) throw new UserError(3, 'нужно значение термина')
   if (!author) throw new UserError(3, 'нужен автор термина')
 
-  ensureTerminology(root)
   return withFileLock(lockPath(root), () => {
+    ensureTerminology(root)
     const text = readText(root)
     const duplicate = tableRows(text, TERMS_SECTION).some((cells) => cells[0] === term)
     const cells = [term, definition, input.example?.trim() ?? '', author, nowIso().slice(0, 10)]
@@ -184,33 +346,36 @@ export function listTerms(root: string): Term[] {
 }
 
 export function showTerm(root: string, term: string): Term | null {
-  return listTerms(root).find((item) => item.term === term) ?? null
+  ensureTerminology(root)
+  const project = listTerms(root).find((item) => item.term === term)
+  if (project) return project
+  const board = tableRows(readBoardText(root), TERMS_SECTION).find(
+    (cells) => cells[0] === term,
+  )
+  if (!board) return null
+  return {
+    term: board[0] ?? '',
+    definition: board[1] ?? '',
+    example: board[2] ?? '',
+    author: 'доска',
+    date: BOARD_VERSION,
+  }
 }
 
+/** Команды владельца теперь часть терминологии доски и генерируются в ней. */
 export function addOwnerCommand(
-  root: string,
-  input: { command: string; action: string; author: string },
+  _root: string,
+  _input: { command: string; action: string; author: string },
 ): AddResult {
-  if (input.author !== 'owner') {
-    throw new UserError(3, 'команды владельца может добавлять только owner')
-  }
-  const command = input.command.trim()
-  const action = input.action.trim()
-  if (!command) throw new UserError(3, 'нужна команда')
-  if (!action) throw new UserError(3, 'нужно описание команды')
-
-  ensureTerminology(root)
-  return withFileLock(lockPath(root), () => {
-    const text = readText(root)
-    const duplicate = tableRows(text, COMMANDS_SECTION).some((cells) => cells[0] === command)
-    const row = `| ${escapeCell(command)} | ${escapeCell(action)} |`
-    writeFileSync(docPath(root), appendRow(text, COMMANDS_SECTION, row), 'utf8')
-    return { added: true, duplicate }
-  })
+  throw new UserError(
+    3,
+    'команды владельца задаются доской и лежат в docs/board/board-terminology.md',
+  )
 }
 
 export function listOwnerCommands(root: string): OwnerCommand[] {
-  return tableRows(readText(root), COMMANDS_SECTION).map((cells) => ({
+  ensureTerminology(root)
+  return tableRows(readBoardText(root), COMMANDS_SECTION).map((cells) => ({
     command: cells[0] ?? '',
     action: cells[1] ?? '',
   }))

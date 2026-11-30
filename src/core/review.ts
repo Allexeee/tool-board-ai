@@ -429,7 +429,7 @@ export function addFinding(db: DatabaseSync, input: AddFindingInput): Card {
     )
 
     const updated = getCard(db, finding.id)!
-    insertIntoQueue(db, finding.id)
+    insertIntoQueue(db, finding.id, { bubble: true })
     appendEvent(db, {
       type: 'review.finding',
       actor: reviewer,
@@ -444,8 +444,8 @@ export function addFinding(db: DatabaseSync, input: AddFindingInput): Card {
 /**
  * Вердикт ревью §9.3/§9.6 — одна транзакция: находки, строка `reviews` и переход
  * проверяемой карточки. `done` ставит `done`; `reopen` ставит `ready`, запоминает
- * `previous_holder`, возвращает в начало очереди и вешает зависимости на критические
- * находки. `refreshReadiness` пересчитывает `ready`/`waiting` самой карточки и её
+ * `previous_holder`, возвращает на сохранённое место в очереди и вешает зависимости
+ * на критические находки. `refreshReadiness` пересчитывает `ready`/`waiting` самой карточки и её
  * зависимых; `revalidateDependents` снимает забронированных зависимых с забега.
  */
 export function submitVerdict(
@@ -544,16 +544,16 @@ export function submitVerdict(
           card.id,
         )
       }
-      if (card.skill !== OWNER) bubbleAfterLeave(db, card)
+      if (next === 'done' && card.skill !== OWNER) bubbleAfterLeave(db, card)
     } else {
       db.prepare(
         `update cards set status = 'ready', previous_holder = ?, holder = null, run_id = null,
-         lease_until = null, position = null, attempt = attempt + 1,
+         lease_until = null, attempt = attempt + 1,
          review_reopens = review_reopens + 1, updated_at = ? where id = ?`,
       ).run(card.holder, at, card.id)
 
-      // Переоткрытая карточка возвращается на своё место в очереди.
-      if (card.skill !== OWNER) restoreQueuePosition(db, card.id, card.position)
+      // Переоткрытая карточка остаётся на своём месте в очереди.
+      if (card.skill !== OWNER && card.position === null) insertIntoQueue(db, card.id, { bubble: true })
 
       for (const finding of findings) {
         if (finding.severity === 'critical') {

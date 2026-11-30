@@ -110,7 +110,7 @@ test('now 3: очередь — 15 строк и счётчик «ещё»', (t)
   assert.equal(data.queue![14].position, 15)
 })
 
-test('now 3: запросы — только открытые, до 10 по времени создания и счётчик «ещё»', (t) => {
+test('now 3: открытые запросы в общей очереди, без отменённых и закрытых', (t) => {
   const { db, root } = board(t)
 
   for (let i = 0; i < 12; i++) {
@@ -122,16 +122,16 @@ test('now 3: запросы — только открытые, до 10 по вр
   db.prepare("update cards set created_at = '2026-01-01T00:00:00.000Z' where phase = 'request'").run()
 
   const data = nowData(db, { view: 3, executorId: 'owner', root })
-  assert.equal(data.requests!.length, 10)
-  assert.equal(data.moreRequests, 2)
-  assert.ok(data.requests!.every((card) => card.phase === 'request'))
+  assert.equal(data.queue!.length, 12)
+  assert.equal(data.moreQueue, 0)
+  assert.ok(data.queue!.every((card) => card.phase === 'request'))
   assert.ok(
-    data.requests!.every((card) => card.status !== 'cancelled' && card.status !== 'done'),
+    data.queue!.every((card) => card.status !== 'cancelled' && card.status !== 'done'),
   )
   // порядок — по created_at, при равенстве — по числовому номеру
   assert.deepEqual(
-    data.requests!.map((card) => card.title),
-    Array.from({ length: 10 }, (_, index) => `Запрос ${index}`),
+    data.queue!.map((card) => card.title),
+    Array.from({ length: 12 }, (_, index) => `Запрос ${index}`),
   )
 })
 
@@ -156,7 +156,7 @@ test('now 3: фильтры по группе, статусу, навыку и �
   assert.deepEqual(mine.queue!.map((card) => card.id), [blocked.id])
 })
 
-test('now 0: утвердить, задачи владельца и открытые вопросы', (t) => {
+test('now 0: подтвердить, задачи владельца и открытые вопросы', (t) => {
   const { db, root } = board(t)
 
   const approval = seedCard(db, { phase: 'task', status: 'approval', skill: 'dev', importance: 3, urgency: 2 })
@@ -169,6 +169,7 @@ test('now 0: утвердить, задачи владельца и открыт
   const data = nowData(db, { view: 0, executorId: 'owner', root })
 
   assert.deepEqual(data.approvals!.map((card) => card.id), [approval.id])
+  assert.match(stripAnsi(renderNow(data)), /ПОДТВЕРДИТЕ \(1\)/)
   assert.deepEqual(data.ownerCards!.map((card) => card.id).sort(), [ownerCard.id, ownerWaiting.id].sort())
   assert.equal(data.questions!.length, 2)
   assert.ok(data.questions!.every((question) => question.status === 'open'))
@@ -181,13 +182,13 @@ test('now 1: задачи агента на руках и очередь по е
 
   const inWork = seedCard(db, { phase: 'task', status: 'in_progress', holder: 'developer' })
   const review = seedCard(db, { phase: 'task', status: 'review', holder: 'developer' })
-  const request = seedCard(db, { phase: 'request', status: 'new', tags: ['new'] })
-  const ownQueue = readyCard(db, { position: 1, tags: ['new'] })
-  const backendQueue = readyCard(db, { position: 2, skill: 'backend', group: 'API', tags: ['improve'] })
+  const request = seedCard(db, { phase: 'request', status: 'new', position: 1, skill: 'dev', tags: ['new'] })
+  const ownQueue = readyCard(db, { position: 2, tags: ['new'] })
+  const backendQueue = readyCard(db, { position: 3, skill: 'backend', group: 'API', tags: ['improve'] })
   const waiting = seedCard(db, {
     phase: 'task',
     status: 'waiting',
-    position: 3,
+    position: 4,
     skill: 'dev',
     tags: ['review'],
   })
@@ -291,16 +292,15 @@ test('now 1/2: единый список КАРТОЧКИ, без секций �
   assert.doesNotMatch(all, /МОИ ЗАДАЧИ|ФИЧИ|ФИКСЫ/)
 })
 
-test('now 3: текст с открытыми запросами и очередью', (t) => {
+test('now 3: текст с общей очередью', (t) => {
   const { db, root } = board(t)
   seedCard(db, { phase: 'request', status: 'new', title: 'Запрос' })
   readyCard(db, { position: 1 })
 
   const data = nowData(db, { view: 3, executorId: 'owner', root })
   const text = renderNow(data)
-  assert.match(text, /\[3\] ЗАПРОСЫ И ОЧЕРЕДЬ/)
-  assert.match(text, /ЗАПРОСЫ \(1\)/)
-  assert.match(text, /ОЧЕРЕДЬ \(1\)/)
+  assert.match(text, /\[3\] ОЧЕРЕДЬ/)
+  assert.match(text, /ОЧЕРЕДЬ \(2\)/)
   assert.match(text, /СДЕЛАНО СЕГОДНЯ/)
 })
 
@@ -343,20 +343,20 @@ test('отложенные не видны агенту, владелец вид
   )
 
   const queue = nowData(db, { view: 3, executorId: 'developer' })
-  assert.equal(queue.requests?.some((card) => card.id === request.id) ?? false, false)
+  assert.equal(queue.queue?.some((card) => card.id === request.id) ?? false, false)
 
   const owner = nowData(db, { view: 0, executorId: 'owner' })
   assert.equal(owner.deferredCount, 2)
   assert.match(stripAnsi(renderNow(owner)), /ОТЛОЖЕНО \(2\)/)
 })
 
-test('owner-карточка после смены навыка не видна в now 3 и видна владельцу', (t) => {
+test('owner-карточка видна в общей очереди и владельцу', (t) => {
   const { db } = board(t)
   const card = seedCard(db, { phase: 'request', status: 'new', title: 'Стать owner' })
   editCard(db, { id: card.id, actor: 'owner', patch: { skill: 'owner', needsMerge: false } })
 
   const requestsView = nowData(db, { view: 3, executorId: 'owner' })
-  assert.equal(requestsView.requests?.some((item) => item.id === card.id) ?? false, false)
+  assert.equal(requestsView.queue?.some((item) => item.id === card.id) ?? false, true)
 
   const ownerView = nowData(db, { view: 0, executorId: 'owner' })
   assert.equal(ownerView.ownerCards?.some((item) => item.id === card.id) ?? false, true)
@@ -383,7 +383,7 @@ test('now показывает «ждёт финального ревью» у �
   })
 
   const view = nowData(db, { view: 1, executorId: 'developer' })
-  assert.match(stripAnsi(renderNow(view)), /ждёт финального ревью/)
+  assert.match(stripAnsi(renderNow(view)), /Ждёт финального ревью/)
 })
 
 test('now 3: owner после --bottom идёт последним в своей очереди', (t) => {
@@ -437,10 +437,10 @@ test('now 1: карточка на приёмке видна агенту-дер
 
   const view = nowData(db, { view: 1, executorId: 'developer' })
   assert.ok((view.cards ?? []).some((item) => item.id === card.id))
-  assert.match(stripAnsi(renderNow(view)), /ожидает приёмки/)
+  assert.match(stripAnsi(renderNow(view)), /ТРЕБУЕТ ПРИЕМКИ/)
 })
 
-test('now 1: ревью и приёмка идут после очереди', (t) => {
+test('now 1: ревью и приёмка стоят по сохранённой позиции', (t) => {
   const { db } = board(t)
   seedExecutor(db, { id: 'developer', skills: ['dev'] })
   const review = seedCard(db, {
@@ -448,14 +448,14 @@ test('now 1: ревью и приёмка идут после очереди', (
     status: 'review',
     skill: 'dev',
     holder: 'developer',
-    position: 1,
+    position: 2,
   })
   const acceptance = seedCard(db, {
     phase: 'task',
     status: 'acceptance',
     skill: 'dev',
     holder: 'developer',
-    position: 2,
+    position: 3,
   })
   const ready = seedCard(db, {
     phase: 'task',

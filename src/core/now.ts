@@ -5,7 +5,7 @@ import { listCards } from './cards.ts'
 import { todayStartIso } from './clock.ts'
 import { openQuestions, type Discussion } from './discussion.ts'
 import { getExecutor, listExecutors } from './executors.ts'
-import { listQueue, score } from './queue.ts'
+import { isQueueStatus, listQueue, score } from './queue.ts'
 import { reclaimExpired, suggestVariantRuns } from './runs.ts'
 import { variantOf } from './tags.ts'
 import type { Card, CardPhase, CardStatus } from './types.ts'
@@ -60,9 +60,7 @@ export interface NowView {
   approvals?: Card[]
   ownerCards?: Card[]
   questions?: Discussion[]
-  requests?: Card[]
   moreQueue?: number
-  moreRequests?: number
   deferredCount?: number
   reviewCount?: number
   acceptanceCount?: number
@@ -82,30 +80,10 @@ export interface NowRenderOptions {
 }
 
 const OWNER = 'owner'
-const REQUEST_LIMIT = 10
 const QUEUE_LIMIT = 15
 
 /** Карточки, которые агент уже держит. */
 const CURRENT_STATUSES: readonly CardStatus[] = ['booked', 'in_progress', 'blocked', 'review', 'acceptance']
-
-/** Незанятые задачи, которые стоят в очереди. */
-const OPEN_QUEUE_STATUSES: readonly CardStatus[] = ['ready', 'waiting']
-
-/** Запросы, которые ещё открыты: отменённые и закрытые не показываем. */
-const OPEN_REQUEST_STATUSES: readonly CardStatus[] = ['new', 'shaping', 'blocked']
-
-/** Порядок карточек в едином списке: сначала в работе/ревью, затем доступные. */
-const CARD_ORDER: Record<string, number> = {
-  in_progress: 0,
-  booked: 1,
-  ready: 2,
-  waiting: 3,
-  review: 4,
-  acceptance: 5,
-  blocked: 6,
-  new: 7,
-  shaping: 8,
-}
 
 /**
  * Снимок доски §11. Перед чтением снимает истёкшие lease (§8.5), чтобы очереди
@@ -150,7 +128,7 @@ function computeHeader(db: DatabaseSync): NowHeader {
   return { doneToday, devAhead, lastDone }
 }
 
-/** Вкладка владельцу §11.2: на утверждении, owner-карточки в ready, открытые вопросы. */
+/** Вкладка владельцу §11.2: подтверждение, owner-карточки в ready, открытые вопросы. */
 function ownerView(
   db: DatabaseSync,
 ): Pick<
@@ -244,39 +222,31 @@ function cardsForAgent(
   const skills = executor.skills
 
   const current = listCards(db, {
-    phase: 'task',
     status: [...CURRENT_STATUSES],
     holder: executor.id,
     group: filters.group,
     skill: filters.skill,
   })
 
-  const queue = listCards(db, {
-    phase: 'task',
-    status: [...OPEN_QUEUE_STATUSES],
-    group: filters.group,
-    skill: filters.skill,
-  }).filter(
+  const queue = listQueue(db, { group: filters.group }).filter(
     (card) =>
-      card.holder === null &&
       card.skill !== null &&
-      skills.includes(card.skill),
+      skills.includes(card.skill) &&
+      (filters.skill === undefined || card.skill === filters.skill) &&
+      (card.holder === null || card.holder === executor.id),
   )
 
-  const requests = listCards(db, {
-    phase: 'request',
-    status: [...OPEN_REQUEST_STATUSES],
-    group: filters.group,
-    skill: filters.skill,
-  }).filter(
+  const loose = listCards(db, { group: filters.group, skill: filters.skill }).filter(
     (card) =>
+      isQueueStatus(card.status) &&
+      card.position === null &&
       card.skill !== null &&
       skills.includes(card.skill) &&
       (card.holder === null || card.holder === executor.id),
   )
 
   const byId = new Map<string, Card>()
-  for (const card of [...current, ...queue, ...requests]) byId.set(card.id, card)
+  for (const card of [...current, ...queue, ...loose]) byId.set(card.id, card)
   return [...byId.values()].sort(byCardOrder)
 }
 
@@ -285,92 +255,82 @@ function byGroupSeq(left: Card, right: Card): number {
 }
 
 function byCardOrder(left: Card, right: Card): number {
+  const current = (card: Card): number =>
+    card.position === null &&
+    (card.status === 'in_progress' ||
+      card.status === 'booked' ||
+      card.status === 'review' ||
+      card.status === 'acceptance')
+      ? 0
+      : 1
   return (
-    (CARD_ORDER[left.status] ?? 9) - (CARD_ORDER[right.status] ?? 9) ||
+    current(left) - current(right) ||
     Number(left.position === null) - Number(right.position === null) ||
     (left.position ?? 0) - (right.position ?? 0) ||
-    score(right) - score(left) ||
     left.createdAt.localeCompare(right.createdAt) ||
     byGroupSeq(left, right)
   )
 }
 
-/** Вкладка запросов и очереди §11.5: только открытые запросы с лимитами и счётчиками. */
+/** Вкладка запросов и очереди §11.5: один общий список с лимитом и счётчиком. */
 function openCards(
   db: DatabaseSync,
   executorId: string,
   filters: NowFilters,
-): Pick<NowView, 'requests' | 'queue' | 'moreQueue' | 'moreRequests'> {
+): Pick<NowView, 'queue' | 'moreQueue'> {
   const all = filters.all === true
-  const showRequests = filters.phase === undefined || filters.phase === 'request'
-  const showQueue = filters.phase === undefined || filters.phase === 'task'
   const holder = filters.mine ? executorId : undefined
-
-  const result: Pick<NowView, 'requests' | 'queue' | 'moreQueue' | 'moreRequests'> = {}
-
-  if (showRequests) {
-    const limit = all ? Infinity : (filters.limit ?? REQUEST_LIMIT)
-    const requested = filters.status === undefined ? [...OPEN_REQUEST_STATUSES] : asStatuses(filters.status)
-    const statuses = requested.filter((status) => OPEN_REQUEST_STATUSES.includes(status))
-    const requests = statuses.length === 0
-      ? []
-      : listCards(db, {
-          phase: 'request',
-          status: statuses,
-          group: filters.group,
-          skill: filters.skill,
-          holder,
-        }).sort(
-          (left, right) =>
-            (left.position ?? Number.MAX_SAFE_INTEGER) -
-              (right.position ?? Number.MAX_SAFE_INTEGER) ||
-            left.createdAt.localeCompare(right.createdAt) ||
-            byGroupSeq(left, right),
-        )
-    result.requests = requests.slice(0, limit)
-    result.moreRequests = requests.length > limit ? requests.length - limit : 0
-  }
-
-  if (showQueue) {
-    const limit = all ? Infinity : (filters.limit ?? QUEUE_LIMIT)
-    const queue = listQueue(db, {
+  const limit = all ? Infinity : (filters.limit ?? QUEUE_LIMIT)
+  const queue = listQueue(
+    db,
+    {
       status: filters.status,
       group: filters.group,
       skill: filters.skill,
       holder,
-    })
-    result.queue = queue.slice(0, limit)
-    result.moreQueue = queue.length > limit ? queue.length - limit : 0
+    },
+    filters.phase,
+  )
+  const loose = listCards(db, {
+    status: filters.status,
+    group: filters.group,
+    skill: filters.skill,
+    holder,
+  })
+    .filter((card) => isQueueStatus(card.status) && card.position === null)
+    .filter((card) => filters.phase === undefined || card.phase === filters.phase)
+    .sort(
+      (left, right) =>
+        left.createdAt.localeCompare(right.createdAt) || byGroupSeq(left, right),
+    )
+  const cards = [...queue, ...loose]
+  return {
+    queue: cards.slice(0, limit),
+    moreQueue: cards.length > limit ? cards.length - limit : 0,
   }
-
-  return result
-}
-
-function asStatuses(value: CardStatus | CardStatus[]): CardStatus[] {
-  return Array.isArray(value) ? value : [value]
 }
 
 const VIEW_TITLES: Record<NowViewKind, string> = {
   0: 'ЗАДАЧИ ДЛЯ МЕНЯ',
   1: 'МОИ ЗАДАЧИ',
   2: 'ЗАДАЧИ ПО АГЕНТАМ',
-  3: 'ЗАПРОСЫ И ОЧЕРЕДЬ',
+  3: 'ОЧЕРЕДЬ',
 }
 
 const STATUS_WORDS: Record<CardStatus, string> = {
-  new: 'новая',
-  shaping: 'разбор',
-  approval: 'на утверждении',
-  waiting: 'ждёт',
-  ready: 'в очереди',
-  booked: 'забронирована',
-  in_progress: 'в работе',
-  blocked: 'заблокирована',
-  deferred: 'отложена',
-  review: 'ждёт финального ревью',
-  acceptance: 'ожидает приёмки',
-  done: 'сделано',
-  cancelled: 'отменена',
+  new: 'Новая',
+  shaping: 'Разбор',
+  approval: 'ТРЕБУЕТ ПОДТВЕРЖДЕНИЯ',
+  waiting: 'Ждёт',
+  ready: 'В очереди',
+  booked: 'Забронирована',
+  in_progress: 'В работе',
+  blocked: 'Заблокирована',
+  deferred: 'Отложена',
+  review: 'Ждёт финального ревью',
+  acceptance: 'ТРЕБУЕТ ПРИЕМКИ',
+  done: 'Сделано',
+  cancelled: 'Отменена',
 }
 
 /** Цвет статуса: спокойные — серые, живые — цветные, проблема — жёлтая. */
@@ -385,7 +345,7 @@ const STATUS_COLORS: Partial<Record<CardStatus, ColorName>> = {
   acceptance: 'yellow',
   blocked: 'yellow',
   deferred: 'gray',
-  approval: 'yellow',
+  approval: 'blue',
   done: 'green',
   cancelled: 'gray',
 }
@@ -480,21 +440,13 @@ function renderOpen(lines: string[], data: NowView, painter: Painter): void {
     lines.push(`  ${card.id.padEnd(7)} ${card.title}  ${card.skill ?? ''}`)
   }
 
-  if (data.requests && data.requests.length > 0) {
-    lines.push(`ЗАПРОСЫ (${data.requests.length})`)
-    for (const card of data.requests) {
-      const holder = card.holder ? ` ${painter(card.holder, agentColor(card.holder))}` : ''
-      lines.push(`  ${card.id.padEnd(7)} ${card.title}  ${statusWord(card, painter)}${holder}`)
-    }
-    if (data.moreRequests) lines.push('  ...')
-  }
-
   if (data.queue && data.queue.length > 0) {
     lines.push(`ОЧЕРЕДЬ (${data.queue.length})`)
     for (const card of data.queue) {
       const holder = card.holder ? ` ${painter(card.holder, agentColor(card.holder))}` : ''
+      const position = card.position === null ? '—' : String(card.position)
       lines.push(
-        `  ${String(card.position).padStart(2)}  ${card.id.padEnd(7)} ${card.title}  ` +
+        `  ${position.padStart(2)}  ${card.id.padEnd(7)} ${card.title}  ` +
           `${statusWord(card, painter)}${holder}  · ${card.skill ?? 'executors'}`,
       )
     }
@@ -504,7 +456,7 @@ function renderOpen(lines: string[], data: NowView, painter: Painter): void {
 
 function renderOwner(lines: string[], data: NowView, painter: Painter): void {
   if (data.approvals && data.approvals.length > 0) {
-    lines.push(`УТВЕРДИТЬ (${data.approvals.length})`)
+    lines.push(`ПОДТВЕРДИТЕ (${data.approvals.length})`)
     for (const card of data.approvals) {
       lines.push(
         `  ${card.id.padEnd(7)} ${card.title}  ${card.skill ?? ''}  ` +
@@ -515,7 +467,7 @@ function renderOwner(lines: string[], data: NowView, painter: Painter): void {
   if (data.ownerCards && data.ownerCards.length > 0) {
     lines.push(`ЗАДАЧИ (${data.ownerCards.length})`)
     for (const card of data.ownerCards) {
-      const mark = card.status === 'acceptance' ? '  · ждёт приёмки' : ''
+      const mark = card.status === 'acceptance' ? '  · ТРЕБУЕТ ПРИЕМКИ' : ''
       lines.push(`  ${card.id.padEnd(7)} ${card.title}${mark}`)
     }
   }

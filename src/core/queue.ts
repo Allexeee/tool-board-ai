@@ -5,30 +5,37 @@ import { tx } from './db.ts'
 import type { Card, CardPhase, CardStatus } from './types.ts'
 
 /**
- * Статусы задачи, которые видны в очереди §5.1. `approval` ждёт владельца;
- * запросы стоят в своей очереди по тем же правилам.
+ * Статусы, которые видны в общей очереди: и запросы, и задачи. `approval`
+ * ждёт владельца на поверхности; `acceptance` — тоже.
  */
-const QUEUE_STATUSES: readonly CardStatus[] = [
+const REQUEST_QUEUE_STATUSES: readonly CardStatus[] = ['new', 'shaping']
+const TASK_QUEUE_STATUSES: readonly CardStatus[] = [
   'waiting',
   'ready',
   'booked',
   'in_progress',
   'blocked',
   'review',
+  'approval',
+  'acceptance',
 ]
-
-/** Открытые запросы в очереди заявок: new и shaping. */
-const REQUEST_QUEUE_STATUSES: readonly CardStatus[] = ['new', 'shaping']
+const QUEUE_STATUSES: readonly CardStatus[] = [...REQUEST_QUEUE_STATUSES, ...TASK_QUEUE_STATUSES]
 
 const QUEUE = new Set<string>(QUEUE_STATUSES)
-const REQUEST_QUEUE = new Set<string>(REQUEST_QUEUE_STATUSES)
 
-function queueStatuses(phase: CardPhase): readonly CardStatus[] {
-  return phase === 'request' ? REQUEST_QUEUE_STATUSES : QUEUE_STATUSES
+function queueStatuses(phase?: CardPhase): readonly CardStatus[] {
+  if (phase === 'request') return REQUEST_QUEUE_STATUSES
+  if (phase === 'task') return TASK_QUEUE_STATUSES
+  return QUEUE_STATUSES
 }
 
-function inQueue(phase: CardPhase, status: CardStatus): boolean {
-  return (phase === 'request' ? REQUEST_QUEUE : QUEUE).has(status)
+function inQueue(status: CardStatus): boolean {
+  return QUEUE.has(status)
+}
+
+/** Статус входит в общую очередь (даже если позиции ещё нет). */
+export function isQueueStatus(status: CardStatus): boolean {
+  return inQueue(status)
 }
 
 /** Класс очереди — навык карточки; пустой навык идёт в общую очередь. */
@@ -79,7 +86,7 @@ function byPosition(left: Card, right: Card): number {
 export function listQueue(
   db: DatabaseSync,
   filter: QueueFilter = {},
-  phase: CardPhase = 'task',
+  phase?: CardPhase,
 ): Card[] {
   const limit = filter.limit
   if (limit !== undefined && (!Number.isInteger(limit) || limit < 0)) {
@@ -104,7 +111,7 @@ export function listQueue(
 
   const queueClass = filter.class
   const queue = cards
-    .filter((card) => inQueue(phase, card.status))
+    .filter((card) => inQueue(card.status))
     .filter((card) => card.position !== null)
     .filter((card) => queueClass === undefined || cardQueueClass(card) === queueClass)
     .sort(
@@ -134,7 +141,7 @@ export function insertIntoQueue(
   tx(db, () => {
     const card = getCard(db, cardId)
     if (!card) throw new UserError(3, `карточка ${cardId} не найдена`)
-    const statuses = queueStatuses(card.phase)
+    const statuses = queueStatuses()
     if (!statuses.includes(card.status)) {
       throw new UserError(
         3,
@@ -146,20 +153,20 @@ export function insertIntoQueue(
     // Owner-очередь отдельная и только для задач: новая карточка встаёт в конец.
     if (card.skill === 'owner') {
       if (card.phase !== 'task') return
-      const owner = listQueue(db, { class: 'owner' }, card.phase).filter(
+      const owner = listQueue(db, { class: 'owner' }).filter(
         (item) => item.id !== cardId && item.position !== null,
       )
       renumber(db, [...owner.map((item) => item.id), cardId])
       return
     }
 
-    const others = listQueue(db, { class: cardQueueClass(card) }, card.phase).filter(
+    const others = listQueue(db, { class: cardQueueClass(card) }).filter(
       (item) => item.id !== cardId && item.position !== null,
     )
 
-    // Пузыри: новая задача встаёт в конец, огромный пузырь — на позицию 4,
+    // Пузыри: новая карточка встаёт в конец, огромный пузырь — на позицию 4,
     // вернувшаяся с блокировки — в середину.
-    if (options.bubble === true && card.phase === 'task') {
+    if (options.bubble === true) {
       const huge = isHuge(card)
       const ordered = [...others].sort(
         (left, right) =>
@@ -209,12 +216,12 @@ export function insertIntoQueue(
  * в тройку. Позиции перенумеровываются.
  */
 export function bubbleAfterLeave(db: DatabaseSync, card: Card): void {
-  if (card.phase !== 'task' || card.skill === 'owner') return
+  if (card.skill === 'owner') return
   tx(db, () => {
     const current = getCard(db, card.id)
     if (!current || current.position === null || current.skill === 'owner') return
     const position = current.position
-    const queue = listQueue(db, { class: cardQueueClass(current) }, current.phase)
+    const queue = listQueue(db, { class: cardQueueClass(current) })
       .filter((item) => item.id !== card.id)
       .sort(
         (left, right) =>
@@ -290,7 +297,7 @@ export function moveCard(db: DatabaseSync, id: string, target: MoveTarget): void
     if (!card) throw new UserError(3, `карточка ${id} не найдена`)
 
     const queueClass = cardQueueClass(card)
-    const queue = listQueue(db, { class: queueClass }, card.phase)
+    const queue = listQueue(db, { class: queueClass })
     const oldIndex = queue.findIndex((item) => item.id === id)
     if (oldIndex === -1) {
       throw new UserError(3, `карточка ${id} не в очереди`)
@@ -343,18 +350,17 @@ export function moveCard(db: DatabaseSync, id: string, target: MoveTarget): void
  */
 export function reorderQueue(db: DatabaseSync): void {
   tx(db, () => {
-    normalizeClasses(db, listQueue(db), false)
+    const statuses = QUEUE_STATUSES.filter((status) => status !== 'blocked')
     normalizeClasses(
       db,
-      listCards(db, { phase: 'request', status: ['new', 'shaping'] }).filter(
-        (card) => card.skill !== 'owner',
+      listCards(db, { status: statuses }).filter(
+        (card) => !(card.skill === 'owner' && card.phase === 'request'),
       ),
-      true,
     )
   })
 }
 
-function normalizeClasses(db: DatabaseSync, cards: Card[], requests: boolean): void {
+function normalizeClasses(db: DatabaseSync, cards: Card[]): void {
   const groups = new Map<string, Card[]>()
   for (const card of cards) {
     const key = cardQueueClass(card)
@@ -362,30 +368,24 @@ function normalizeClasses(db: DatabaseSync, cards: Card[], requests: boolean): v
   }
   for (const [key, group] of groups) {
     const sorted = [...group].sort((left, right) =>
-      requests
-        ? score(right) - score(left) ||
-          left.createdAt.localeCompare(right.createdAt) ||
-          left.id.localeCompare(right.id)
-        : key === 'owner'
-          ? (left.position ?? Number.MAX_SAFE_INTEGER) -
-              (right.position ?? Number.MAX_SAFE_INTEGER) ||
-            (right.importance ?? 0) - (left.importance ?? 0) ||
-            left.createdAt.localeCompare(right.createdAt) ||
-            left.id.localeCompare(right.id)
-          : (left.position ?? Number.MAX_SAFE_INTEGER) -
-              (right.position ?? Number.MAX_SAFE_INTEGER) ||
-            score(right) - score(left),
+      (left.position ?? Number.MAX_SAFE_INTEGER) -
+        (right.position ?? Number.MAX_SAFE_INTEGER) ||
+      (key === 'owner'
+        ? (right.importance ?? 0) - (left.importance ?? 0)
+        : score(right) - score(left)) ||
+      left.createdAt.localeCompare(right.createdAt) ||
+      left.id.localeCompare(right.id),
     )
     if (sorted.length > 0) renumber(db, sorted.map((card) => card.id))
   }
 }
 
-/** Миграция старых позиций: внутри каждого навыка 1..N, порядок сохраняется. */
+/** Миграция старых позиций: общая очередь навыка 1..N, запрос раньше задачи. */
 export function ensureSkillQueues(db: DatabaseSync): void {
   tx(db, () => {
     const groups = new Map<string, Card[]>()
     const statuses = QUEUE_STATUSES.filter((status) => status !== 'blocked')
-    for (const card of listCards(db, { phase: 'task', status: statuses })) {
+    for (const card of listCards(db, { status: statuses })) {
       const key = cardQueueClass(card)
       groups.set(key, [...(groups.get(key) ?? []), card])
     }
@@ -394,6 +394,7 @@ export function ensureSkillQueues(db: DatabaseSync): void {
         (left, right) =>
           (left.position ?? Number.MAX_SAFE_INTEGER) -
             (right.position ?? Number.MAX_SAFE_INTEGER) ||
+          (left.phase === 'request' ? 0 : 1) - (right.phase === 'request' ? 0 : 1) ||
           (key === 'owner'
             ? (right.importance ?? 0) - (left.importance ?? 0)
             : score(right) - score(left)) ||

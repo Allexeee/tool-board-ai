@@ -40,6 +40,7 @@ export interface CardPatch {
   reviewRequired?: boolean
   ownerAcceptance?: boolean
   ownerAcceptanceManual?: boolean
+  needsConfirmation?: boolean
   scope?: string[]
   tags?: string[]
   note?: string | null
@@ -89,6 +90,7 @@ interface Row {
   needs_merge: number
   review_required: number
   plan_waived: number
+  needs_confirmation: number
   scope: string
   tags: string
   legacy_ids: string
@@ -155,6 +157,7 @@ const toCard = (row: Row): Card => ({
   mainCommit: row.main_commit,
   ownerAcceptance: row.owner_acceptance === 1,
   ownerAcceptanceManual: row.owner_acceptance_manual === 1,
+  needsConfirmation: row.needs_confirmation === 1,
   inDev: row.in_dev === 1,
   inMain: row.in_main === 1,
   revertedAt: row.reverted_at,
@@ -435,9 +438,10 @@ export function editCard(
         }
         sets.push('skill = ?')
         params.push(skill)
+        // Навык сменился: карточка переедет в конец новой очереди.
+        sets.push('position = null')
         if (skill === OWNER_SKILL) {
           // Owner-карточка — сразу задача владельца: без мержа и ревью.
-          // Позиция остаётся: owner-очередь отдельная, порядок сохраняется.
           sets.push('phase = ?')
           params.push('task')
           sets.push('status = ?')
@@ -510,6 +514,10 @@ export function editCard(
     if (patch.ownerAcceptanceManual !== undefined) {
       sets.push('owner_acceptance_manual = ?')
       params.push(patch.ownerAcceptanceManual ? 1 : 0)
+    }
+    if (patch.needsConfirmation !== undefined) {
+      sets.push('needs_confirmation = ?')
+      params.push(patch.needsConfirmation ? 1 : 0)
     }
 
     if (sets.length === 0) return card

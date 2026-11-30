@@ -127,6 +127,8 @@ export interface Card {
   mainCommit: string | null
   ownerAcceptance: boolean
   ownerAcceptanceManual: boolean
+  /** Понадобится подтверждение владельца до старта работы. */
+  needsConfirmation: boolean
   inDev: boolean
   inMain: boolean
   revertedAt: string | null

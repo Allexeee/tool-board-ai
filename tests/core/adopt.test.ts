@@ -10,6 +10,18 @@ import { makeBoard, seedCard, seedExecutor } from '../helpers/board.ts'
 
 const NO_MODEL = { variant: null, sessionModel: null }
 
+test('adopt: при существующих правилах приёмки нет prompt и examples', (t) => {
+  const board = makeBoard()
+  t.after(board.close)
+  updateSettings(board.root, {
+    acceptance: { rules: [{ name: 'ui', include: { tags: ['ui'] } }] },
+  })
+
+  const plan = buildAdoptPlan(board.db, board.root, NO_MODEL)
+  assert.equal(plan.acceptance.prompt, null)
+  assert.deepEqual(plan.acceptance.examples, [])
+})
+
 test('adopt --check: пустой проект получает план и ничего не меняет', (t) => {
   const board = makeBoard()
   t.after(board.close)
