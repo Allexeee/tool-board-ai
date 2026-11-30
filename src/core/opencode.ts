@@ -59,6 +59,7 @@ export const AGENTS_BLOCK = [
   '- После `board init` сразу покажи мастер окном выбора: «Оставить умолчания / Поменять / Не сейчас». Умолчания — `board setup --defaults`; недостающих исполнителей и области — `board executor add` / `board group add`.',
   '- Коммит делаешь сам в ветке карточки; мерж в `dev` делает `finish`. `main` меняется только `release` владельцем.',
   '- Плагин без shell делает версию, синхронизацию, релиз и аварийную сдачу: `board_bump`, `board_sync`, `board_release` с `package`/`no_review`/`reason`, `board_finish` с `no_merge`/`merge_commit`.',
+  '- Заморозка (`board card freeze`) убирает merge из dev и исключает карточку из релиза; frozen виден в бэклоге отдельно. `unfreeze` возвращает merge и вливает dev в ветку; отмена frozen не делает повторный revert.',
   '- Версии — semver: `board bump patch|minor|major`; major — ломающие, minor — новые возможности, patch — исправления, документация и внутренние правки. `release` без версии новее последнего тега не проходит.',
   '- После `board upgrade` или `board init --refresh` перескажи блок «Что нового» человеческим языком: 3–5 пунктов без флагов и CLI-жаргона; изменений нет — так и скажи. Затем одно действие: предложи `board_adopt` (он же `board adopt --check`), если проект ещё не приводили в порядок.',
   '- `board_adopt` ничего не создаёт: покажи план, получи согласие и примени его обычными командами; повторный запуск показывает остаток.',
@@ -546,6 +547,15 @@ function cardArgs(input) {
     if (input.waive_dependents) args.push('--waive-dependents')
     flag(args, 'as', input.as)
     flag(args, 'on-instruction', input.instruction)
+  } else if (a === 'freeze') {
+    if (input.id) args.push(input.id)
+    flag(args, 'reason', input.reason)
+    flag(args, 'as', input.as)
+    flag(args, 'on-instruction', input.instruction)
+  } else if (a === 'unfreeze') {
+    if (input.id) args.push(input.id)
+    flag(args, 'as', input.as)
+    flag(args, 'on-instruction', input.instruction)
   } else if (a === 'verdict') {
     if (input.id) args.push(input.id)
     flag(args, 'plan', input.plan)
@@ -851,7 +861,7 @@ export default Plugin.define({
 
       editor.add({
         name: 'card',
-        description: 'Карточки: add|list|show|edit|shape|submit|spec-review|approve|amend|reject|done|cancel|reopen|verdict|step|ref|dep|scope|tag|defer|resume',
+        description: 'Карточки: add|list|show|edit|shape|submit|spec-review|approve|amend|reject|done|cancel|reopen|freeze|unfreeze|verdict|step|ref|dep|scope|tag|defer|resume',
         input: schema({
           action: { type: 'string' },
           sub: { type: 'string', description: 'Подкоманда для step/ref/dep/scope/tag: add|done|remove|list' },

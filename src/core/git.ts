@@ -410,6 +410,22 @@ export function syncWithDev(root: string, worktree: string, branch: string): voi
   }
 }
 
+/**
+ * Вливает `dev` в размороженную ветку и оставляет конфликт агенту: take уже
+ * состоялся, чинить будет он. Не-конфликтную ошибку пробрасываем.
+ */
+export function mergeDevForResume(root: string, worktree: string): string[] {
+  const { dev } = resolveBranches(root)
+  try {
+    runGit(worktree, ['merge', dev])
+    return []
+  } catch (error) {
+    const conflicted = listUnmerged(worktree)
+    if (conflicted.length === 0) throw error
+    return conflicted
+  }
+}
+
 /** Изменённые относительно `dev` файлы ветки, которые выходят за `scope`. */
 export function outOfScope(root: string, branch: string, scope: string[]): string[] {
   const { dev } = resolveBranches(root)
@@ -451,7 +467,10 @@ export function isAncestor(root: string, commit: string, ref: string): boolean {
  */
 export function refreshMergeState(db: DatabaseSync, root: string, card: Card): Card {
   const { main, dev } = resolveBranches(root)
-  const inDev = card.mergeCommit !== null && isAncestor(root, card.mergeCommit, dev)
+  const inDev =
+    card.revertedAt === null &&
+    card.mergeCommit !== null &&
+    isAncestor(root, card.mergeCommit, dev)
   const inMain =
     (card.mergeCommit !== null && isAncestor(root, card.mergeCommit, main)) ||
     (card.mainCommit !== null && isAncestor(root, card.mainCommit, main))
@@ -507,6 +526,20 @@ export function revertMerge(root: string, mergeCommit: string): string {
     () => runGit(root, ['revert', '-m', '1', '--no-edit', mergeCommit]),
     () => runGit(root, ['revert', '--abort']),
     `конфликт revert ${mergeCommit}`,
+  )
+}
+
+/** Откатывает обычный коммит (например, revert merge) без mainline. */
+export function revertCommit(root: string, commit: string): string {
+  if (!isRepo(root)) throw new UserError(3, `не git-репозиторий: ${root}`)
+  const { dev } = resolveBranches(root)
+
+  return onBranch(
+    root,
+    dev,
+    () => runGit(root, ['revert', '--no-edit', commit]),
+    () => runGit(root, ['revert', '--abort']),
+    `конфликт revert ${commit}`,
   )
 }
 

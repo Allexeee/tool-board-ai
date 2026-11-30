@@ -13,6 +13,7 @@ export const STATUS_LABEL: Record<CardStatus, string> = {
   acceptance: 'ТРЕБУЕТ ПРИЕМКИ',
   blocked: 'Заблокирована',
   deferred: 'Отложена',
+  frozen: 'Заморожена',
   done: 'Готово',
   cancelled: 'Отменена',
 }

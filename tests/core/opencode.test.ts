@@ -305,6 +305,14 @@ test('плагин собирает аргументы подкоманд кар
     'card', 'reopen', 'UI-1', '--reason', 'ошибка', '--defect', '--as', 'developer',
   ])
   assert.deepEqual(
+    cardArgs({ action: 'freeze', id: 'UI-1', reason: 'следующий релиз', as: 'developer', instruction: 'заморозь' }),
+    ['card', 'freeze', 'UI-1', '--reason', 'следующий релиз', '--as', 'developer', '--on-instruction', 'заморозь'],
+  )
+  assert.deepEqual(
+    cardArgs({ action: 'unfreeze', id: 'UI-1', as: 'developer', instruction: 'разморозь' }),
+    ['card', 'unfreeze', 'UI-1', '--as', 'developer', '--on-instruction', 'разморозь'],
+  )
+  assert.deepEqual(
     cardArgs({ action: 'ref', sub: 'add', id: 'UI-1', kind: 'doc', value: 'docs/x.md', title: 't' }),
     ['card', 'ref', 'add', 'UI-1', '--kind', 'doc', '--value', 'docs/x.md', '--title', 't'],
   )

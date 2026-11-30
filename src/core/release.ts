@@ -71,6 +71,7 @@ function selectPackage(db: DatabaseSync, cards: Card[], selector: string): Card[
   const skills = executor ? executor.skills : [selector]
   return cards.filter(
     (card) =>
+      card.status !== 'frozen' &&
       card.skill !== null &&
       skills.includes(card.skill) &&
       card.mergeCommit !== null &&
@@ -132,6 +133,7 @@ export function release(
       card.inDev &&
       card.status !== 'done' &&
       card.status !== 'acceptance' &&
+      card.status !== 'frozen' &&
       card.revertedAt === null,
   )
   if (inDevNotDone.length > 0) {
@@ -150,12 +152,19 @@ export function release(
   // Релиз блокируют только критичные находки: важные чинятся сразу, но не ждут.
   const severities = ['critical']
   const selectedIds = new Set(scoped.map((card) => card.id))
+  const byId = new Map(fresh.map((card) => [card.id, card]))
   const blocking = fresh.filter(
     (card) =>
       card.severity !== null &&
       severities.includes(card.severity) &&
       card.status !== 'done' &&
       card.status !== 'cancelled' &&
+      card.status !== 'frozen' &&
+      card.revertedAt === null &&
+      !(
+        card.originCardId !== null &&
+        byId.get(card.originCardId)?.status === 'frozen'
+      ) &&
       (selector === null ||
         selectedIds.has(card.id) ||
         (card.originCardId !== null && selectedIds.has(card.originCardId))),
@@ -208,7 +217,7 @@ export function release(
 
     const cards: Card[] = []
     for (const card of fresh) {
-      if (card.mergeCommit === null) continue
+      if (card.mergeCommit === null || card.status === 'frozen') continue
       const withMain =
         selector !== null && selectedIds.has(card.id) ? { ...card, mainCommit: commit } : card
       cards.push(refreshMergeState(db, root, withMain))

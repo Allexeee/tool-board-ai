@@ -10,6 +10,7 @@ export type CardStatus =
   | 'in_progress'
   | 'blocked'
   | 'deferred'
+  | 'frozen'
   | 'review'
   | 'acceptance'
   | 'done'

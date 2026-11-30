@@ -14,6 +14,8 @@ import {
   approveCard,
   cancelCard,
   deferCard,
+  freezeCard,
+  unfreezeCard,
   addScope,
   ownerDone,
   rejectCard,
@@ -777,6 +779,36 @@ export default async function command(args: ParsedArgs) {
     return 0
   }
 
+  const freeze = (args: ParsedArgs): number => {
+    const id = args.positionals[0]
+    if (!id) throw new UserError(3, 'использование: board card freeze UI-1 --reason «...» --as ...')
+    const { actor, basis } = authorityFlags(
+      args,
+      'board card freeze UI-1 --reason «...» --as <исполнитель> --on-instruction «…»',
+    )
+    const card = freezeCard(db, {
+      id,
+      actor,
+      basis,
+      reason: stringFlag(args, 'reason') ?? '',
+      root: project.root,
+    })
+    ok(card, `${card.id} заморожена: код исключён из релиза`)
+    return 0
+  }
+
+  const unfreeze = (args: ParsedArgs): number => {
+    const id = args.positionals[0]
+    if (!id) throw new UserError(3, 'использование: board card unfreeze UI-1 --as ...')
+    const { actor, basis } = authorityFlags(
+      args,
+      'board card unfreeze UI-1 --as <исполнитель> --on-instruction «…»',
+    )
+    const card = unfreezeCard(db, { id, actor, basis, root: project.root })
+    ok(card, `${card.id} разморожена: ${card.status}`)
+    return 0
+  }
+
   const verdict = (args: ParsedArgs): number => {
     const id = args.positionals[0]
     if (!id) {
@@ -887,6 +919,8 @@ export default async function command(args: ParsedArgs) {
     if (args.sub === 'done') return done(args)
     if (args.sub === 'cancel') return cancel(args)
     if (args.sub === 'reopen') return reopen(args)
+    if (args.sub === 'freeze') return freeze(args)
+    if (args.sub === 'unfreeze') return unfreeze(args)
     if (args.sub === 'defer') return defer(args)
     if (args.sub === 'scope') return scope(args)
     if (args.sub === 'resume') return resume(args)
@@ -894,7 +928,7 @@ export default async function command(args: ParsedArgs) {
     if (args.sub === 'accept') return accept(args)
     throw new UserError(
       3,
-      'использование: board card add|list|show|edit|step|ref|dep|shape|submit|spec-review|approve|amend|reject|verdict|done|cancel|reopen|defer|resume|scope|tag|accept',
+      'использование: board card add|list|show|edit|step|ref|dep|shape|submit|spec-review|approve|amend|reject|verdict|done|cancel|reopen|freeze|unfreeze|defer|resume|scope|tag|accept',
     )
   } finally {
     db.close()
