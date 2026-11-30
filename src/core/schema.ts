@@ -1,7 +1,7 @@
 ﻿import type { DatabaseSync } from 'node:sqlite'
 import { nowIso } from './clock.ts'
 
-export const SCHEMA_VERSION = 14
+export const SCHEMA_VERSION = 15
 
 /** Схема v2: spec/acceptance, версии spec и режимы ревью. */
 const DDL = `
@@ -295,6 +295,21 @@ const MIGRATE_V13_TO_V14 = `
 alter table cards add column bubbles integer not null default 0;
 `
 
+/** v14 → v15: запросы и задачи одного навыка делят одну очередь позиций. */
+const MIGRATE_V14_TO_V15 = `
+with ranked as (
+  select id, row_number() over (
+    partition by coalesce(nullif(trim(skill), ''), 'executors')
+    order by position, case phase when 'request' then 0 else 1 end, created_at, id
+  ) as rn
+  from cards
+  where position is not null
+    and status in ('new', 'shaping', 'waiting', 'ready', 'booked', 'in_progress', 'blocked', 'review')
+)
+update cards set position = (select rn from ranked where ranked.id = cards.id)
+where id in (select id from ranked);
+`
+
 /** Наполняет реестр служебными тегами и тегами существующих карточек. */
 function seedTags(db: DatabaseSync): void {
   const hasCards = db
@@ -364,7 +379,8 @@ export function migrate(db: DatabaseSync): number {
       from !== 10 &&
       from !== 11 &&
       from !== 12 &&
-      from !== 13
+      from !== 13 &&
+      from !== 14
     ) {
       throw new Error(`нет миграции схемы ${from} → ${SCHEMA_VERSION}`)
     }
@@ -419,6 +435,20 @@ export function migrate(db: DatabaseSync): number {
       ).map((row) => row.name)
       if (columns.includes('demons') && !columns.includes('bubbles')) {
         db.exec(MIGRATE_V13_TO_V14)
+      }
+    }
+    if (from >= 1 && from < 15) {
+      const hasCards = db
+        .prepare("select 1 as found from sqlite_master where type = 'table' and name = 'cards'")
+        .get()
+      if (hasCards) {
+        const columns = (
+          db.prepare('pragma table_info(cards)').all() as Array<{ name: string }>
+        ).map((row) => row.name)
+        const needed = ['id', 'phase', 'status', 'skill', 'position', 'created_at']
+        if (needed.every((name) => columns.includes(name))) {
+          db.exec(MIGRATE_V14_TO_V15)
+        }
       }
     }
 

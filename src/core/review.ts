@@ -429,7 +429,7 @@ export function addFinding(db: DatabaseSync, input: AddFindingInput): Card {
     )
 
     const updated = getCard(db, finding.id)!
-    insertIntoQueue(db, finding.id)
+    insertIntoQueue(db, finding.id, { bubble: true })
     appendEvent(db, {
       type: 'review.finding',
       actor: reviewer,

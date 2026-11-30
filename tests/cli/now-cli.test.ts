@@ -157,7 +157,7 @@ test('now 3: отменённые запросы не показываются',
   db.close()
 
   const data = json(dir, ['now', '3'])
-  assert.deepEqual(data.requests.map((card: { title: string }) => card.title), ['Открытый'])
+  assert.deepEqual(data.queue.map((card: { title: string }) => card.title), ['Открытый'])
 })
 
 test('now с неизвестной вкладкой — код 3', (t) => {
@@ -176,8 +176,8 @@ test('now 3: --phase, --limit и --all через CLI', (t) => {
   db.close()
 
   const phaseRequest = json(dir, ['now', '3', '--phase', 'request'])
-  assert.equal(phaseRequest.requests.length, 2)
-  assert.equal(phaseRequest.queue, undefined)
+  assert.equal(phaseRequest.queue.length, 2)
+  assert.equal(phaseRequest.requests, undefined)
 
   const phaseTask = json(dir, ['now', '3', '--phase', 'task'])
   assert.equal(phaseTask.queue.length, 3)
@@ -185,11 +185,11 @@ test('now 3: --phase, --limit и --all через CLI', (t) => {
 
   const limited = json(dir, ['now', '3', '--limit', '1'])
   assert.equal(limited.queue.length, 1)
-  assert.equal(limited.requests.length, 1)
+  assert.equal(limited.requests, undefined)
 
   const all = json(dir, ['now', '3', '--all'])
-  assert.equal(all.queue.length, 3)
-  assert.equal(all.requests.length, 2)
+  assert.equal(all.queue.length, 5)
+  assert.equal(all.requests, undefined)
 
   const bad = run(dir, ['now', '3', '--phase', 'wat'])
   assert.equal(bad.code, 3)

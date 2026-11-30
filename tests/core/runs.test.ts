@@ -680,11 +680,11 @@ test('suggestVariantRuns: три варианта, запросы первыми
   t.after(close)
   seedExecutor(db, { id: 'dev', skills: ['dev'], runSize: 3 })
 
-  const request = seedCard(db, { phase: 'request', status: 'new', tags: ['new'] })
-  const fresh = seedCard(db, { phase: 'task', status: 'ready', position: 1, tags: ['new'] })
-  const better = seedCard(db, { phase: 'task', status: 'ready', position: 2, tags: ['improve'] })
-  const fix1 = seedCard(db, { phase: 'task', status: 'ready', position: 3, tags: ['review'] })
-  const fix2 = seedCard(db, { phase: 'task', status: 'ready', position: 4, tags: ['review'] })
+  const request = seedCard(db, { phase: 'request', status: 'new', position: 1, tags: ['new'] })
+  const fresh = seedCard(db, { phase: 'task', status: 'ready', position: 2, tags: ['new'] })
+  const better = seedCard(db, { phase: 'task', status: 'ready', position: 3, tags: ['improve'] })
+  const fix1 = seedCard(db, { phase: 'task', status: 'ready', position: 4, tags: ['review'] })
+  const fix2 = seedCard(db, { phase: 'task', status: 'ready', position: 5, tags: ['review'] })
 
   const runs = suggestVariantRuns(db, 'dev')
   assert.deepEqual(runs.map((run) => run.tag), ['new', 'improve', 'review'])
