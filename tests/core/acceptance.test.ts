@@ -122,7 +122,7 @@ test('finish: флаг ведёт в acceptance, приёмка — в done', (t
   assert.ok(accepted.doneAt !== null)
 })
 
-test('reject: возвращает прошлому держателю или в начало очереди', (t) => {
+test('reject: возвращает прошлому держателю или на сохранённое место', (t) => {
   const board = makeBoard()
   t.after(board.close)
   const card = seedCard(board.db, { phase: 'task', status: 'acceptance' })
