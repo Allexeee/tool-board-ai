@@ -49,6 +49,7 @@ test('now --json: по умолчанию вкладка 0 с задачами �
   const data = json(dir, ['now'])
   assert.equal(data.view, 0)
   assert.equal(typeof data.header.doneToday, 'number')
+  assert.equal(typeof data.header.doneLast12h, 'number')
   assert.equal(typeof data.header.devAhead, 'number')
   assert.equal(data.approvals.length, 1)
   assert.equal(data.ownerCards.length, 1)

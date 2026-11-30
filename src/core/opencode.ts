@@ -30,7 +30,7 @@ export const AGENTS_BLOCK = [
   '- Карточка: запрос → `card shape` (spec + критерии приёмки) → `card spec-review` → `card submit` → владелец `card approve`.',
   '- Решений владельца нет — `card submit --no-decisions`: карточка сразу в очередь, approve не нужен. Решения — окно выбора (2–4 варианта) и обычный `card approve`.',
   '- Если в spec есть решения владельца, при разборе отметь `card edit <ID> --needs-confirmation`: бэклог заранее покажет маркер.',
-  '- Правка владельца к уже сделанной работе — продолжение той же карточки: reopen из review/acceptance или amend spec, затем доработка. Новую карточку заводи только для отдельной задачи.',
+  '- Правка к недавней done-карточке — новая карточка-продолжение со ссылкой на прошлую; старая остаётся done. Reopen done — только для ошибочно закрытой: агент в 12 часов с признаком defect, владелец всегда. Реакция: коротко что меняется в spec и что сделаешь, затем работа или очередь.',
   '- Префикс — область проекта (CORE, UI, SITE), не ярлык задачи: сначала `board group list`, новый — только с `--new-group`; в пустом проекте — CARD.',
   '- После approve plan пишет исполнитель при `take`; plan — это steps + scope + проверки.',
   '- Работа: `run start` → `take` (plan) → `finish --summary` → `run next` → `run end`; одиночный `take` без забега тоже работает.',
@@ -42,7 +42,7 @@ export const AGENTS_BLOCK = [
   '- Теги — реестр `board tag add|list|rename|remove` (или `board_tag`); на `card shape` теги берутся из дизайна задачи, `card tag add|remove` — точечно. В плагине `board_card` умеет `tag`, фильтры `list` и `show --events`; `board_setup` принимает `model_variant`/`session_model` вместе с `profile`.',
   '- Приёмка владельцем: флаг `owner_acceptance` и статус `acceptance`; правила — `board acceptance rule add|list|remove` и `check`; владелец закрывает `card accept` или отклоняет `--reject --reason`; релиз ждёт и ревью, и приёмку.',
   '- Агент может переоткрыть карточку в `review` или `acceptance` с причиной, если владелец просит правки; `done` переоткрывает агент только по поручению владельца.',
-  '- Актор — реальный исполнитель: агент пишет от себя, владелец — от себя. Действия владельца (approve, reject, accept/reject, done owner-карточки, reopen done, cancel чужой, waive, finish без ревью, release, исполнители) требуют его команды: `--on-instruction «формулировка»`; без неё отказ. В плагине это поле `instruction`, и плагин никогда не действует как owner.',
+  '- Актор — реальный исполнитель: агент пишет от себя, владелец — от себя. Действия владельца (approve, reject, accept/reject, done owner-карточки, reopen done без признака ошибки, cancel чужой, waive, finish без ревью, release, исполнители) требуют его команды: `--on-instruction «формулировка»`; без неё отказ. В плагине это поле `instruction`, и плагин никогда не действует как owner.',
   '- Исполнение Native: агент делает сам, без субагентов-исполнителей; план — steps карточки.',
   '- Черновики — только `.drafts/<исполнитель>/<тема>/` в корне проекта, не в worktree; папка вне git. Финал копируется в проект и коммитится; чужие черновики — только читать.',
   '- `writing-plans`, `executing-plans` и другие конкурирующие навыки superpowers в проекте выключены правами OpenCode: план — steps карточки, отдельного plan-файла нет.',
@@ -187,9 +187,9 @@ description: Доска: исполнить карточку — take, план 
 - Работай в ветке карточки: коммит делаешь сам, мерж в \`dev\` делает \`board finish\`. В \`main\` не пиши — его меняет \`release\` владельца.
 - Owner-действия (approve, accept, done, waive, release) выполняй по поручению владельца: в плагине поле \`instruction\`, в CLI \`--on-instruction\`; без него инструмент откажет. Актор — ты, не \`owner\`.
 - Причина обязательна у block/cancel/reject/reopen; \`finish\` требует \`--summary\`.
-- Правка владельца к уже сделанной работе — продолжение той же карточки: reopen из review/acceptance или amend spec, затем доработка. Новую карточку заводи только для отдельной задачи.
+- Правка к недавней done-карточке — новая карточка-продолжение со ссылкой на прошлую; старая остаётся done. Коротко напиши, что меняется в spec и что сделаешь, затем бери в работу или ставь в очередь.
 - Черновики — только \`.drafts/<исполнитель>/<тема>/\` в корне проекта, не в worktree; папка вне git. Финал копируется в проект и коммитится; чужие черновики — только читать.
-- \`card reopen\` из \`review\` или \`acceptance\` — агент может с причиной, если владелец просит правки; лимит переоткрытий не обходится. \`done\` переоткрывает только владелец или агент по его поручению.
+- \`card reopen\` из \`review\` или \`acceptance\` — агент может с причиной, если владелец просит правки; лимит переоткрытий не обходится. \`done\` переоткрывает только владелец или агент с признаком defect и в окне 12 часов.
 `
 
 export const SKILL_RUN_SOURCE = `---
@@ -534,7 +534,10 @@ function cardArgs(input) {
   } else if (a === 'approve' || a === 'done' || a === 'reopen') {
     if (input.id) args.push(input.id)
     if (a === 'done') flag(args, 'summary', input.summary)
-    if (a === 'reopen') flag(args, 'reason', input.reason)
+    if (a === 'reopen') {
+      flag(args, 'reason', input.reason)
+      if (input.defect) args.push('--defect')
+    }
     flag(args, 'as', input.as)
     flag(args, 'on-instruction', input.instruction)
   } else if (a === 'reject' || a === 'cancel') {
@@ -894,6 +897,7 @@ export default Plugin.define({
           waive_dependents: { type: 'boolean' },
           done: { type: 'boolean' },
           reopen: { type: 'boolean' },
+          defect: { type: 'boolean', description: 'reopen done: карточка закрыта ошибочно' },
           mode: { type: 'string' },
           verdict: { type: 'string' },
           plan: { type: 'string' },

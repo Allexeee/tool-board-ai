@@ -301,6 +301,9 @@ test('плагин собирает аргументы подкоманд кар
   assert.deepEqual(cardArgs({ action: 'step', sub: 'done', id: 'UI-1', index: 2 }), [
     'card', 'step', 'done', 'UI-1', '2',
   ])
+  assert.deepEqual(cardArgs({ action: 'reopen', id: 'UI-1', reason: 'ошибка', defect: true, as: 'developer' }), [
+    'card', 'reopen', 'UI-1', '--reason', 'ошибка', '--defect', '--as', 'developer',
+  ])
   assert.deepEqual(
     cardArgs({ action: 'ref', sub: 'add', id: 'UI-1', kind: 'doc', value: 'docs/x.md', title: 't' }),
     ['card', 'ref', 'add', 'UI-1', '--kind', 'doc', '--value', 'docs/x.md', '--title', 't'],
@@ -808,6 +811,23 @@ test('команда ревью описывает пакет, бюджет и �
   assert.match(command, /7 находок/)
   assert.match(command, /--kind review/)
   assert.match(command, /только дельта/)
+})
+
+test('AGENTS и board-work: продолжение done-карточки и defect', () => {
+  const root = tmp()
+  writeOpenCodeFiles(root)
+  const agents = readFileSync(join(root, 'AGENTS.md'), 'utf8')
+  const work = readFileSync(join(root, '.opencode', 'skills', 'board-work', 'SKILL.md'), 'utf8')
+  const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8')
+
+  for (const text of [agents, work]) {
+    assert.match(text, /карточка-продолжение/)
+    assert.match(text, /defect/)
+    assert.match(text, /12 часов/)
+  }
+  assert.match(agents, /что меняется в spec/)
+  assert.match(readme, /карточкой-продолжением/)
+  assert.match(readme, /12 часов/)
 })
 
 test('AGENTS и board-work описывают ревью пакетом', () => {

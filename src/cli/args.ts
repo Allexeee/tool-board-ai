@@ -33,6 +33,7 @@ const KNOWN_FLAGS = new Set([
   'large-spec', 'max-spec', 'branch-main', 'branch-dev', 'no-git', 'standalone', 'sync', 'run-review', 'board-version', 'board-source', 'allow-downgrade',
   'format', 'out', 'md', 'events', 'description', 'owner-acceptance', 'no-owner-acceptance',
   'needs-confirmation', 'no-needs-confirmation', 'reject', 'acceptance-only', 'check',
+  'defect',
   'include-group', 'include-tag', 'include-skill', 'include-path',
   'exclude-group', 'exclude-tag', 'exclude-skill', 'exclude-path',
 ])
@@ -44,7 +45,7 @@ const BOOLEAN_FLAGS = new Set([
   'no-review-after-run', 'allow-downgrade', 'clear-tags', 'md', 'events', 'no-git', 'standalone', 'no-plan', 'new-group',
   'backlog-auto', 'no-backlog-auto', 'html', 'open', 'no-decisions', 'defaults', 'merge', 'dry-run',
   'owner-acceptance', 'no-owner-acceptance', 'needs-confirmation', 'no-needs-confirmation',
-  'reject', 'acceptance-only', 'check',
+  'reject', 'acceptance-only', 'check', 'defect',
 ])
 
 export type FlagValue = string | boolean | string[]
