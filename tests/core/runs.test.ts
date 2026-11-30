@@ -675,7 +675,7 @@ test('reclaimExpired возвращает просроченную shaping-ка�
   assert.equal(reclaimExpired(db), 0)
 })
 
-test('suggestVariantRuns: три варианта, запросы первыми, без пересечений', (t) => {
+test('suggestVariantRuns: три варианта, общий порядок по позиции, без пересечений', (t) => {
   const { db, close } = makeBoard()
   t.after(close)
   seedExecutor(db, { id: 'dev', skills: ['dev'], runSize: 3 })
