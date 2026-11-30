@@ -37,7 +37,7 @@ export const AGENTS_BLOCK = [
   '- На старте забега — «Начинаю RUN-N» и по строке на карточку: `- {ID} — {заголовок}. Кратко, что будет сделано`. После finish — «Сделал {ID}: …»; первая карточка забега — без «Сделал» до завершения.',
   '- Взял карточку — «Беру в работу {ID}. Сделаю: …» кратко, человеческим языком. Если запрос пришёл во время работы — «Понял. Вношу … в карточку {Y}. Сейчас продолжаю {X}. {Y} будет в этом забеге / не будет».',
   '- Итог забега — «Завершил {RUN}.», «Что сделано», «Решения, которые я принял сам» и одно предложение с «Утверждаешь?». Без утверждения владельца ничего не запускай; ревью после run end автоматическое — отдельно не предлагай.',
-  '- «Открой/покажи бэклог» — `board backlog --open`; если доступен инструмент браузера, открой `docs/board/BACKLOG.html` в панели Review (`browser.preview`). В чат HTML не вставляй.',
+  '- «Открой/покажи бэклог» — `board backlog --open`; если доступен браузер, открой `docs/board/BACKLOG.html` через `browser.tabs.open({ path })` (панель Review). В чат HTML не вставляй.',
   '- Идеи — `board idea add|list|edit|drop` (или `board_idea`): карточки IDEA, вне очереди, мержа и ревью; в бэклоге отдельная таблица.',
   '- Теги — реестр `board tag add|list|rename|remove` (или `board_tag`); на `card shape` теги берутся из дизайна задачи, `card tag add|remove` — точечно. В плагине `board_card` умеет `tag`, фильтры `list` и `show --events`; `board_setup` принимает `model_variant`/`session_model` вместе с `profile`.',
   '- Приёмка владельцем: флаг `owner_acceptance` и статус `acceptance`; правила — `board acceptance rule add|list|remove` и `check`; владелец закрывает `card accept` или отклоняет `--reject --reason`; релиз ждёт и ревью, и приёмку.',
@@ -256,7 +256,7 @@ description: Доска: посмотреть состояние — now 0/1/2/3
 
 Показывает статусы, держателей и вероятные забеги; ничего не меняет.
 
-Показать бэклог: \`board backlog --open\` (системный браузер); при наличии \`browser.preview\` — открыть \`docs/board/BACKLOG.html\` в панели Review.
+Показать бэклог: \`board backlog --open\` (системный браузер); при наличии браузера — открыть \`docs/board/BACKLOG.html\` через \`browser.tabs.open({ path })\` в панели Review.
 `
 
 export const PLUGIN_SOURCE = `// Инструменты: board_now, board_setup, board_card, board_run, board_take,
@@ -1562,6 +1562,22 @@ export function writeAuditorAgent(
   return exists ? { created: [], updated: [relative] } : { created: [relative], updated: [] }
 }
 
+/** Пишет или удаляет оба read-only агента по reviewer.model. */
+export function writeReviewAgents(
+  root: string,
+  settings: BoardSettings,
+  refresh = false,
+  context: ModelContext = modelContext(process.env),
+): OpenCodeWriteResult {
+  const reviewer = writeReviewerAgent(root, settings, refresh, context)
+  const auditor = writeAuditorAgent(root, settings, refresh, context)
+  return {
+    created: [...reviewer.created, ...auditor.created],
+    updated: [...reviewer.updated, ...auditor.updated],
+    warnings: [...(reviewer.warnings ?? []), ...(auditor.warnings ?? [])],
+  }
+}
+
 /**
  * Пишет в `root` скилл, плагин, команды ревью/настроек и (при settings)
  * board-reviewer.md, и ставит блок `board:begin`/`board:end` в `AGENTS.md`.
@@ -1612,23 +1628,14 @@ export function writeOpenCodeFiles(
   }
 
   if (options.settings) {
-    const agent = writeReviewerAgent(
+    const agents = writeReviewAgents(
       root,
       options.settings,
       options.refresh === true,
       options.context ?? modelContext(process.env),
     )
-    created.push(...agent.created)
-    updated.push(...agent.updated)
-
-    const auditor = writeAuditorAgent(
-      root,
-      options.settings,
-      options.refresh === true,
-      options.context ?? modelContext(process.env),
-    )
-    created.push(...auditor.created)
-    updated.push(...auditor.updated)
+    created.push(...agents.created)
+    updated.push(...agents.updated)
   }
 
   const agentsPath = join(root, 'AGENTS.md')

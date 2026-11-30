@@ -93,6 +93,17 @@ test('закоммиченные .opencode файлы совпадают с ша
   assert.ok(eol(agents).includes(eol(AGENTS_BLOCK)), 'AGENTS.md: блок board совпадает')
 })
 
+test('документация открывает бэклог через browser.tabs.open, а не preview', () => {
+  for (const file of ['AGENTS.md', '.opencode/skills/board-now/SKILL.md', 'README.md']) {
+    const text = readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8')
+    assert.doesNotMatch(text, /browser\.preview/, file)
+  }
+  for (const file of ['AGENTS.md', '.opencode/skills/board-now/SKILL.md', 'README.md']) {
+    const text = readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8')
+    assert.match(text, /browser\.tabs\.open/, file)
+  }
+})
+
 test('примеры префиксов в AGENTS и навыке проходят валидатор', () => {
   const agents = readFileSync(new URL('../../AGENTS.md', import.meta.url), 'utf8')
   const skill = readFileSync(

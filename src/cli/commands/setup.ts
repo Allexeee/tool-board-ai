@@ -1,4 +1,4 @@
-import { writeReviewerAgent } from '../../core/opencode.ts'
+import { writeReviewAgents } from '../../core/opencode.ts'
 import { openDb } from '../../core/db.ts'
 import { findProject } from '../../core/project.ts'
 import { effectiveReviewerModel, modelContext, resolveReviewProfile } from '../../core/review-policy.ts'
@@ -200,7 +200,7 @@ export default async function command(args: ParsedArgs) {
 
   if (Object.keys(patch).length > 0) {
     const next = updateSettings(project.root, patch)
-    writeReviewerAgent(project.root, next, true)
+    writeReviewAgents(project.root, next, true)
     const effective = effectiveReviewerModel(next, context)
     ok({ ...next, effectiveReviewerModel: effective }, human(next, effective, context))
     return 0
@@ -213,7 +213,7 @@ export default async function command(args: ParsedArgs) {
   }
 
   const next = await runSetupWizard(project.root, current)
-  writeReviewerAgent(project.root, next, true)
+  writeReviewAgents(project.root, next, true)
   const effective = effectiveReviewerModel(next, context)
   ok({ ...next, effectiveReviewerModel: effective }, human(next, effective, context))
   return 0

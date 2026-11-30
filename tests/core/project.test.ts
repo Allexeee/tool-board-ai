@@ -125,6 +125,8 @@ test('initProject создаёт docs/board и дописывает .gitignore �
   assert.equal(lines.filter((line) => line === '.worktrees/').length, 1)
   assert.ok(lines.includes('docs/board/Inter.ttf'))
   assert.equal(lines.filter((line) => line === '.drafts/').length, 1)
+  assert.ok(lines.includes('.opencode/agents/board-reviewer.md'))
+  assert.ok(lines.includes('.opencode/agents/auditor.md'))
   assert.ok(lines.includes('node_modules/'))
   assert.match(readFileSync(join(root, '.drafts', 'README.md'), 'utf8'), /Черновики/)
   assert.match(readFileSync(join(root, '.drafts', 'README.md'), 'utf8'), /в корне проекта/)

@@ -1,4 +1,4 @@
-﻿import { writeReviewerAgent } from '../../core/opencode.ts'
+﻿import { writeReviewAgents } from '../../core/opencode.ts'
 import { openDb } from '../../core/db.ts'
 import { join, resolve } from 'node:path'
 import { initProject } from '../../core/project.ts'
@@ -44,7 +44,7 @@ export default async function command(args: ParsedArgs) {
     })
   ) {
     settings = await runSetupWizard(root, settings)
-    writeReviewerAgent(root, settings, true)
+    writeReviewAgents(root, settings, true)
   }
 
   // Отметку пишет каждый вызов init: upgrade заранее запоминает from и не теряет
