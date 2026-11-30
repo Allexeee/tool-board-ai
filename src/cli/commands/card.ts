@@ -759,7 +759,7 @@ export default async function command(args: ParsedArgs) {
 
   const reopen = (args: ParsedArgs): number => {
     const id = args.positionals[0]
-    if (!id) throw new UserError(3, 'использование: board card reopen UI-1 --reason «...»')
+    if (!id) throw new UserError(3, 'использование: board card reopen UI-1 --reason «...» [--defect]')
 
     const { actor, basis } = authorityFlags(
       args,

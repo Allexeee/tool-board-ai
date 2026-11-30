@@ -77,29 +77,34 @@ test('now 3: «сегодня» — локальные сутки, а не UTC',
   const midnight = new Date()
   midnight.setHours(0, 0, 0, 0)
 
-  // за минуту до локальной полуночи — вчера, сейчас — сегодня
+  // за минуту до локальной полуночи — вчера, за минуту после — сегодня
   const before = new Date(midnight.getTime() - 60_000)
-  const after = new Date()
+  const after = new Date(midnight.getTime() + 60_000)
 
   seedCard(db, { phase: 'task', status: 'done', doneAt: before.toISOString(), title: 'Вчера' })
   seedCard(db, { phase: 'task', status: 'done', doneAt: after.toISOString(), title: 'Сегодня' })
 
   const data = nowData(db, { view: 3, executorId: 'owner', root })
   assert.equal(data.header.doneToday, 1)
-  assert.equal(data.header.lastDone[0].title, 'Сегодня')
 })
 
 test('now 3: список готового — ровно 12 часов, без ограничения «пять»', (t) => {
   const { db, root } = board(t)
-  seedCard(db, { phase: 'task', status: 'done', doneAt: hoursAgo(11), title: '11 часов' })
-  seedCard(db, { phase: 'task', status: 'done', doneAt: hoursAgo(1), title: '1 час' })
+  for (let hour = 1; hour <= 6; hour++) {
+    seedCard(db, {
+      phase: 'task',
+      status: 'done',
+      doneAt: hoursAgo(hour),
+      title: `${hour} часов`,
+    })
+  }
   seedCard(db, { phase: 'task', status: 'done', doneAt: hoursAgo(13), title: '13 часов' })
 
   const data = nowData(db, { view: 3, executorId: 'owner', root })
-  assert.equal(data.header.doneLast12h, 2)
+  assert.equal(data.header.doneLast12h, 6)
   assert.deepEqual(
     data.header.lastDone.map((card) => card.title),
-    ['1 час', '11 часов'],
+    ['1 часов', '2 часов', '3 часов', '4 часов', '5 часов', '6 часов'],
   )
 })
 

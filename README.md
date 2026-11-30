@@ -139,7 +139,7 @@ board card add --group UI --title "Форма входа" --skill dev --as devel
 - **Scope** задаётся здесь же: `card edit UI-1 --scope 'src/**' --scope 'tests/**'`.
 - **На подтверждение**: `card submit UI-1 --as developer`. Владелец подтверждает **spec**: `card approve UI-1 --as owner`; агент — по поручению: `card approve UI-1 --as developer --on-instruction "владелец сказал: утверждай"` или `card reject UI-1 --reason "..."`.
 - После approve менять spec/acceptance/scope нельзя; изменение — `card amend UI-1 --as developer --reason "..."`, затем повторный review и approve.
-- `card reopen` — из `review`/`acceptance` агент может вернуть карточку в работу с причиной. `done` переоткрывается только для ошибочно закрытой: агент — с признаком ошибки и в пределах 12 часов, владелец — всегда. Правка к недавней готовой карточке по умолчанию оформляется новой карточкой-продолжением со ссылкой на прошлую; старая остаётся `done`.
+- `card reopen` — из `review`/`acceptance` агент может вернуть карточку в работу с причиной. `done` переоткрывается только для ошибочно закрытой: агент — с признаком ошибки и в пределах 12 часов, владелец — всегда. Правка к недавней готовой карточке по умолчанию оформляется новой карточкой-продолжением со ссылкой на прошлую; старая остаётся `done`. Ссылка — `card ref link`, дальше обычный путь: delta spec → spec review → submit без решений.
 
 `needs_merge=true` требует непустой `scope`; `importance`/`urgency` — 1–5. Зависимости — `card dep`.
 

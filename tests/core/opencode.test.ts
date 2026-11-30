@@ -822,6 +822,8 @@ test('AGENTS и board-work: продолжение done-карточки и defe
 
   for (const text of [agents, work]) {
     assert.match(text, /карточка-продолжение/)
+    assert.match(text, /ref link/)
+    assert.match(text, /spec review/)
     assert.match(text, /defect/)
     assert.match(text, /12 часов/)
   }
