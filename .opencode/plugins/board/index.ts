@@ -226,6 +226,9 @@ function cardArgs(input) {
     if (input.owner_acceptance !== undefined) {
       args.push(input.owner_acceptance ? '--owner-acceptance' : '--no-owner-acceptance')
     }
+    if (input.needs_confirmation !== undefined) {
+      args.push(input.needs_confirmation ? '--needs-confirmation' : '--no-needs-confirmation')
+    }
     if (Array.isArray(input.scope)) for (const s of input.scope) args.push('--scope', String(s))
     if (Array.isArray(input.tags)) for (const tag of input.tags) args.push('--tag', String(tag))
     if (input.clear_tags) args.push('--clear-tags')
@@ -562,6 +565,7 @@ export default Plugin.define({
           needs_merge: { type: 'boolean' },
           review: { type: 'boolean' },
           owner_acceptance: { type: 'boolean' },
+          needs_confirmation: { type: 'boolean' },
           reject: { type: 'boolean' },
           no_decisions: { type: 'boolean', description: 'submit: решений владельца нет' },
           scope: { type: 'array', items: { type: 'string' } },

@@ -181,7 +181,11 @@ export function ensureTerminology(root: string): void {
   if (existsSync(path)) migrateProjectTerminology(root)
   else writeFileSync(path, PROJECT_INITIAL, 'utf8')
   // Терминология доски всегда соответствует установленной версии.
-  writeFileSync(boardDocPath(root), boardInitial(), 'utf8')
+  const board = boardInitial()
+  const boardPath = boardDocPath(root)
+  if (!existsSync(boardPath) || readFileSync(boardPath, 'utf8') !== board) {
+    writeFileSync(boardPath, board, 'utf8')
+  }
 }
 
 /** Убирает из проектного файла только досковые строки и старый раздел команд. */

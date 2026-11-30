@@ -1,7 +1,7 @@
 ﻿import type { DatabaseSync } from 'node:sqlite'
 import { nowIso } from './clock.ts'
 
-export const SCHEMA_VERSION = 16
+export const SCHEMA_VERSION = 17
 
 /** Схема v2: spec/acceptance, версии spec и режимы ревью. */
 const DDL = `
@@ -305,7 +305,7 @@ with ranked as (
   ) as rn
   from cards
   where position is not null
-    and status in ('new', 'shaping', 'waiting', 'ready', 'booked', 'in_progress', 'blocked', 'review', 'approval', 'acceptance')
+    and status in ('new', 'shaping', 'waiting', 'ready', 'booked', 'in_progress', 'review', 'approval', 'acceptance')
 )
 update cards set position = (select rn from ranked where ranked.id = cards.id)
 where id in (select id from ranked);
@@ -314,6 +314,11 @@ where id in (select id from ranked);
 /** v15 → v16: флаг «понадобится подтверждение владельца». */
 const MIGRATE_V15_TO_V16 = `
 alter table cards add column needs_confirmation integer not null default 0;
+`
+
+/** v16 → v17: blocked не занимает место в очереди. */
+const MIGRATE_V16_TO_V17 = `
+update cards set position = null where status = 'blocked';
 `
 
 /** Наполняет реестр служебными тегами и тегами существующих карточек. */
@@ -387,7 +392,8 @@ export function migrate(db: DatabaseSync): number {
       from !== 12 &&
       from !== 13 &&
       from !== 14 &&
-      from !== 15
+      from !== 15 &&
+      from !== 16
     ) {
       throw new Error(`нет миграции схемы ${from} → ${SCHEMA_VERSION}`)
     }
@@ -468,6 +474,19 @@ export function migrate(db: DatabaseSync): number {
         ).map((row) => row.name)
         if (!columns.includes('needs_confirmation')) {
           db.exec(MIGRATE_V15_TO_V16)
+        }
+      }
+    }
+    if (from >= 1 && from < 17) {
+      const hasCards = db
+        .prepare("select 1 as found from sqlite_master where type = 'table' and name = 'cards'")
+        .get()
+      if (hasCards) {
+        const columns = (
+          db.prepare('pragma table_info(cards)').all() as Array<{ name: string }>
+        ).map((row) => row.name)
+        if (columns.includes('status') && columns.includes('position')) {
+          db.exec(MIGRATE_V16_TO_V17)
         }
       }
     }

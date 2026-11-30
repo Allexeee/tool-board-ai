@@ -14,6 +14,7 @@ const ANSI = {
   green: '\u001b[32m',
   yellow: '\u001b[33m',
   blue: '\u001b[94m',
+  pink: '\u001b[95m',
   magenta: '\u001b[35m',
   cyan: '\u001b[36m',
   gray: '\u001b[90m',

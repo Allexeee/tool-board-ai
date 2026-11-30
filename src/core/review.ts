@@ -5,7 +5,7 @@ import { nowIso } from './clock.ts'
 import { tx } from './db.ts'
 import { addDep, refreshReadiness } from './deps.ts'
 import { appendEvent, listEvents } from './events.ts'
-import { bubbleAfterLeave, insertIntoQueue, restoreQueuePosition } from './queue.ts'
+import { bubbleAfterLeave, insertIntoQueue } from './queue.ts'
 import { listSteps } from './steps.ts'
 import { isAncestor, refreshMergeState } from './git.ts'
 import type { Card, Severity } from './types.ts'
@@ -553,7 +553,7 @@ export function submitVerdict(
       ).run(card.holder, at, card.id)
 
       // Переоткрытая карточка остаётся на своём месте в очереди.
-      if (card.skill !== OWNER && card.position === null) insertIntoQueue(db, card.id, { bubble: true })
+      if (card.skill !== OWNER && card.position === null) insertIntoQueue(db, card.id, { bubble: true, index: Number.MAX_SAFE_INTEGER })
 
       for (const finding of findings) {
         if (finding.severity === 'critical') {
