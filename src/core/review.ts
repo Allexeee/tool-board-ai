@@ -179,6 +179,7 @@ export function submitPackage(db: DatabaseSync, input: SubmitPackageInput): Revi
   if (input.cards.length === 0) {
     throw new UserError(2, 'пакет ревью пуст: в dev нет непокрытых done-карточек')
   }
+  assertFindingsBudget(input.findings)
   const packageIds = new Set(input.cards.map((card) => card.id))
   for (const item of input.findings ?? []) {
     if (!item.cardId) {
@@ -323,6 +324,17 @@ export interface SubmitVerdictInput {
 const SEVERITIES: readonly Severity[] = ['critical', 'important', 'other']
 const SEVERITY_RANK: Record<Severity, number> = { other: 0, important: 1, critical: 2 }
 const OWNER = 'owner'
+/** Бюджет внимания на проход: больше семи находок ревьюер не разбирает. */
+const MAX_FINDINGS_PER_PASS = 7
+
+function assertFindingsBudget(findings: readonly FindingInput[] | undefined): void {
+  if ((findings?.length ?? 0) > MAX_FINDINGS_PER_PASS) {
+    throw new UserError(
+      3,
+      `не больше ${MAX_FINDINGS_PER_PASS} находок за проход: разбей проход`,
+    )
+  }
+}
 
 /** Текст находки для сравнения дублей: без крайних пробелов и повторных пробелов. */
 function normalizeFindingText(text: string): string {
@@ -478,6 +490,7 @@ export function submitVerdict(
   db: DatabaseSync,
   input: SubmitVerdictInput,
 ): { card: Card; findings: Card[] } {
+  assertFindingsBudget(input.findings)
   return tx(db, () => {
     const card = requireCard(db, input.cardId)
     const reviewer = requiredText(input.reviewer, 'нужен ревьюер')
