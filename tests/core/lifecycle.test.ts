@@ -465,11 +465,60 @@ test('reopen: агент возвращает review и acceptance, done — т�
 
   assert.throws(
     () => reopenCard(db, { id: done.id, actor: 'developer', reason: 'правки' }),
-    /владелец/,
+    /defect/,
+  )
+  assert.throws(
+    () => reopenCard(db, { id: done.id, actor: 'developer', reason: 'правки', defect: true }),
+    /done_at|владелец/,
   )
   assert.equal(getCard(db, done.id)!.status, 'done')
 
   assert.equal(reopenCard(db, { id: done.id, actor: 'owner', reason: 'правки' }).status, 'ready')
+})
+
+test('reopen done: агент только с defect и в окне 12 часов', (t) => {
+  const { db } = board(t)
+  const fresh = seedCard(db, {
+    phase: 'task',
+    status: 'done',
+    doneAt: nowIso(),
+    title: 'Свежая',
+  })
+  const old = seedCard(db, {
+    phase: 'task',
+    status: 'done',
+    doneAt: new Date(Date.now() - 13 * 60 * 60 * 1000).toISOString(),
+    title: 'Старая',
+  })
+  const ownerCard = seedCard(db, {
+    phase: 'task',
+    status: 'done',
+    skill: 'owner',
+    doneAt: nowIso(),
+    title: 'Владельца',
+  })
+
+  assert.throws(
+    () => reopenCard(db, { id: fresh.id, actor: 'developer', reason: 'без признака' }),
+    /defect/,
+  )
+  assert.throws(
+    () => reopenCard(db, { id: old.id, actor: 'developer', reason: 'поздно', defect: true }),
+    /12 часов/,
+  )
+  assert.throws(
+    () => reopenCard(db, { id: ownerCard.id, actor: 'developer', reason: 'ошибка', defect: true }),
+    /owner-карточку/,
+  )
+
+  const reopened = reopenCard(db, {
+    id: fresh.id,
+    actor: 'developer',
+    reason: 'критерий не выполнен',
+    defect: true,
+  })
+  assert.equal(reopened.status, 'ready')
+  assert.equal(reopened.attempt, fresh.attempt + 1)
 })
 
 test('reopen увеличивает попытку, пишет previous_holder и сохраняет позицию', (t) => {

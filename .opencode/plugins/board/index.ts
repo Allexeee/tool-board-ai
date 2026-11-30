@@ -272,7 +272,10 @@ function cardArgs(input) {
   } else if (a === 'approve' || a === 'done' || a === 'reopen') {
     if (input.id) args.push(input.id)
     if (a === 'done') flag(args, 'summary', input.summary)
-    if (a === 'reopen') flag(args, 'reason', input.reason)
+    if (a === 'reopen') {
+      flag(args, 'reason', input.reason)
+      if (input.defect) args.push('--defect')
+    }
     flag(args, 'as', input.as)
     flag(args, 'on-instruction', input.instruction)
   } else if (a === 'reject' || a === 'cancel') {
@@ -632,6 +635,7 @@ export default Plugin.define({
           waive_dependents: { type: 'boolean' },
           done: { type: 'boolean' },
           reopen: { type: 'boolean' },
+          defect: { type: 'boolean', description: 'reopen done: карточка закрыта ошибочно' },
           mode: { type: 'string' },
           verdict: { type: 'string' },
           plan: { type: 'string' },

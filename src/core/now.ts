@@ -15,6 +15,7 @@ export type NowViewKind = 0 | 1 | 2 | 3
 
 export interface NowHeader {
   doneToday: number
+  doneLast12h: number
   devAhead: number
   lastDone: Card[]
 }
@@ -110,23 +111,26 @@ export function nowData(db: DatabaseSync, options: NowOptions): NowView {
 
 /**
  * Заголовок (§11.1): сделано сегодня — done с `done_at` сегодняшних суток;
- * dev опережает main — `needs_merge` в `dev`, не в `main` и без revert (§7.3);
- * последние пять done — по `done_at` по убыванию.
+ * готово за 12 часов — окно, в котором агент может продолжить или переоткрыть
+ * недавнюю карточку; dev опережает main — `needs_merge` в `dev`, не в `main`
+ * и без revert (§7.3); последние done — только за 12 часов, по убыванию.
  */
 function computeHeader(db: DatabaseSync): NowHeader {
   const all = listCards(db)
   const start = todayStartIso()
+  const twelveHoursAgo = new Date(Date.now() - 12 * 60 * 60 * 1000).toISOString()
 
   const done = all.filter((card) => card.status === 'done' && card.doneAt !== null)
   const doneToday = done.filter((card) => card.doneAt! >= start).length
+  const recent = done.filter((card) => card.doneAt! >= twelveHoursAgo)
   const devAhead = all.filter(
     (card) => card.needsMerge && card.inDev && !card.inMain && card.revertedAt === null,
   ).length
-  const lastDone = [...done]
-    .sort((left, right) => right.doneAt!.localeCompare(left.doneAt!))
-    .slice(0, 5)
+  const lastDone = [...recent].sort((left, right) =>
+    right.doneAt!.localeCompare(left.doneAt!),
+  )
 
-  return { doneToday, devAhead, lastDone }
+  return { doneToday, doneLast12h: recent.length, devAhead, lastDone }
 }
 
 /** Вкладка владельцу §11.2: подтверждение, owner-карточки в ready, открытые вопросы. */
@@ -465,8 +469,10 @@ function cardLine(card: Card, painter: Painter): string {
 
 function renderOpen(lines: string[], data: NowView, painter: Painter): void {
   const { header } = data
-  lines.push(`СДЕЛАНО СЕГОДНЯ: ${header.doneToday} · dev опережает main на ${header.devAhead}`)
-  lines.push('ПОСЛЕДНИЕ 5 DONE')
+  lines.push(
+    `ГОТОВО ЗА 12 ЧАСОВ: ${header.doneLast12h} · сделано сегодня: ${header.doneToday} · dev опережает main на ${header.devAhead}`,
+  )
+  lines.push('ПОСЛЕДНИЕ DONE ЗА 12 ЧАСОВ')
   for (const card of header.lastDone) {
     lines.push(`  ${card.id.padEnd(7)} ${card.title}  ${card.skill ?? ''}`)
   }

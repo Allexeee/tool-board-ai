@@ -19,6 +19,7 @@ import {
   mergeCommitFor,
   mergeToDev,
   outOfScope,
+  refreshMergeState,
   resolveBranches,
   revertMerge,
   runGit,
@@ -50,6 +51,9 @@ const BLOCKABLE_TASK: readonly CardStatus[] = ['booked', 'in_progress']
 
 /** Переоткрытие возвращает карточку в работу из ревью или done. */
 const REOPENABLE: readonly CardStatus[] = ['review', 'acceptance', 'done']
+
+/** Агент может переоткрыть ошибочно закрытую done-карточку только в этом окне. */
+const DONE_REOPEN_WINDOW_MS = 12 * 60 * 60 * 1000
 
 /** Amend меняет уже утверждённый spec; в работе и ревью сначала block/reopen. */
 const AMENDABLE: readonly CardStatus[] = ['approval', 'ready', 'waiting', 'blocked']
@@ -723,56 +727,151 @@ export function cancelCard(
 }
 
 /**
- * Переоткрытие из `review`/`done`: статус `ready` (или `waiting`, если
- * зависимости не закрыты), попытка растёт, `reverted_at` очищается, прежний
+ * Переоткрытие из `review`/`acceptance`/`done`: статус `ready` (или `waiting`,
+ * если зависимости не закрыты), попытка растёт, `reverted_at` очищается, прежний
  * держатель запоминается в `previous_holder`, карточка возвращается на своё
- * сохранённое место в очереди.
+ * сохранённое место в очереди. Done-карточку агент переоткрывает только как
+ * ошибочно закрытую, в окне 12 часов и с признаком defect; владелец — всегда.
+ * Старый merge, ещё не попавший в main, откатывается в dev до короткой транзакции.
  */
 export function reopenCard(
   db: DatabaseSync,
-  input: { id: string; actor: string; reason: string; basis?: Basis | null },
+  input: {
+    id: string
+    actor: string
+    reason: string
+    basis?: Basis | null
+    root?: string
+    defect?: boolean
+  },
 ): Card {
-  return tx(db, () => {
-    const card = requireCard(db, input.id)
-    const actor = requireActor(input.actor)
-    const reason = requireReason(input.reason)
-    if (!REOPENABLE.includes(card.status)) {
-      throw new UserError(3, `карточку ${card.id} в статусе ${card.status} нельзя переоткрыть`)
+  const card = requireCard(db, input.id)
+  const actor = requireActor(input.actor)
+  const reason = requireReason(input.reason)
+  if (!REOPENABLE.includes(card.status)) {
+    throw new UserError(3, `карточку ${card.id} в статусе ${card.status} нельзя переоткрыть`)
+  }
+
+  const isDone = card.status === 'done'
+  const delegated = actor !== OWNER && input.basis?.kind === 'owner-instruction'
+  let basis: Basis | null = null
+
+  if (isDone) {
+    if (card.skill === OWNER && actor !== OWNER && !delegated) {
+      throw new UserError(3, `owner-карточку ${card.id} переоткрывает только владелец`)
     }
-    const basis = card.status === 'done'
-      ? ownerBasis(actor, input.basis, 'переоткрытие завершённой карточки')
-      : null
+    if (actor !== OWNER && !delegated) {
+      if (input.defect !== true) {
+        throw new UserError(
+          3,
+          `переоткрытие done ${card.id}: нужен признак ошибочного закрытия (defect)`,
+        )
+      }
+      assertDoneWindow(card)
+      basis = { kind: 'standing-rule', text: 'ошибочно закрытая карточка в окне 12 часов' }
+    } else {
+      basis = ownerBasis(actor, input.basis, 'переоткрытие завершённой карточки')
+    }
+  }
 
-    const ready = listDeps(db, card.id).every((dep) => isSatisfied(db, dep))
-    const status = ready ? 'ready' : 'waiting'
-    const at = nowIso()
-    // Позиция done уже пересобрана без него; возвращать её нельзя.
-    const saved = card.status === 'done' ? null : card.position
+  // Revert — git-операция, она идёт вне транзакции базы.
+  let revertCommit: string | null = null
+  if (isDone && input.root && card.mergeCommit && card.needsMerge) {
+    const refreshed = refreshMergeState(db, input.root, card)
+    if (refreshed.inDev && !refreshed.inMain) {
+      revertCommit = revertMerge(input.root, card.mergeCommit)
+    }
+  }
 
-    db.prepare(
-      `update cards set status = ?, attempt = attempt + 1, reverted_at = null,
-       previous_holder = ?, holder = null, run_id = null, lease_until = null,
-       position = ?, updated_at = ? where id = ?`,
-    ).run(status, card.holder, saved, at, card.id)
+  try {
+    return tx(db, () => {
+      const fresh = requireCard(db, card.id)
+      if (fresh.status !== card.status) {
+        throw new UserError(3, `карточка ${fresh.id} уже изменилась: ${fresh.status}`)
+      }
+      if (isDone && actor !== OWNER && !delegated) {
+        if (input.defect !== true) {
+          throw new UserError(
+            3,
+            `переоткрытие done ${fresh.id}: нужен признак ошибочного закрытия (defect)`,
+          )
+        }
+        assertDoneWindow(fresh)
+      }
 
-    // Owner-карточка не встаёт в очередь: её закрывает и переоткрывает владелец.
-    if (card.skill !== OWNER && saved === null) insertIntoQueue(db, card.id, { bubble: true, index: Number.MAX_SAFE_INTEGER })
+      const ready = listDeps(db, fresh.id).every((dep) => isSatisfied(db, dep))
+      const status = ready ? 'ready' : 'waiting'
+      const at = nowIso()
+      // Позиция done уже пересобрана без него; возвращать её нельзя.
+      const saved = fresh.status === 'done' ? null : fresh.position
 
-    refreshReadiness(db)
-    revalidateDependents(db, card.id)
+      db.prepare(
+        `update cards set status = ?, attempt = attempt + 1, reverted_at = null,
+         previous_holder = ?, holder = null, run_id = null, lease_until = null,
+         position = ?, merge_commit = case when ? then null else merge_commit end,
+         in_dev = case when ? then 0 else in_dev end, updated_at = ? where id = ?`,
+      ).run(
+        status,
+        fresh.holder,
+        saved,
+        revertCommit ? 1 : 0,
+        revertCommit ? 1 : 0,
+        at,
+        fresh.id,
+      )
 
-    const updated = getCard(db, card.id)!
-    appendEvent(db, {
-      type: 'card.reopened',
-      actor,
-      subject: card.id,
-      before: card,
-      after: updated,
-      note: reason,
-      basis,
+      // Owner-карточка не встаёт в очередь: её закрывает и переоткрывает владелец.
+      if (fresh.skill !== OWNER && saved === null) {
+        insertIntoQueue(db, fresh.id, { bubble: true, index: Number.MAX_SAFE_INTEGER })
+      }
+
+      refreshReadiness(db)
+      revalidateDependents(db, fresh.id)
+
+      const updated = getCard(db, fresh.id)!
+      appendEvent(db, {
+        type: 'card.reopened',
+        actor,
+        subject: fresh.id,
+        before: fresh,
+        after: updated,
+        note: revertCommit ? `${reason} · revert ${revertCommit}` : reason,
+        basis,
+      })
+      if (revertCommit) {
+        comment(db, {
+          cardId: fresh.id,
+          author: actor,
+          text: `Старый merge откатан в dev: ${revertCommit}`,
+        })
+      }
+      return updated
     })
-    return updated
-  })
+  } catch (error) {
+    if (revertCommit && input.root) {
+      try {
+        // Компенсация: возвращаем старый merge в dev, чтобы карточка осталась done.
+        revertMerge(input.root, revertCommit)
+      } catch {
+        throw new UserError(
+          3,
+          `reopen ${card.id} не удался после revert ${revertCommit}: обратный revert не прошёл, dev требует ручной проверки`,
+        )
+      }
+    }
+    throw error
+  }
+}
+
+/** Окно для агента: done_at есть и прошло не больше 12 часов. */
+function assertDoneWindow(card: Card): void {
+  const doneAt = card.doneAt ? Date.parse(card.doneAt) : Number.NaN
+  if (!Number.isFinite(doneAt)) {
+    throw new UserError(3, `у карточки ${card.id} нет done_at: переоткрывает владелец`)
+  }
+  if (Date.now() - doneAt > DONE_REOPEN_WINDOW_MS) {
+    throw new UserError(3, `окно 12 часов для ${card.id} истекло: переоткрывает владелец`)
+  }
 }
 
 /**

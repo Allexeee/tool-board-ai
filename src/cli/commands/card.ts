@@ -770,6 +770,8 @@ export default async function command(args: ParsedArgs) {
       actor,
       basis,
       reason: stringFlag(args, 'reason') ?? '',
+      root: project.root,
+      defect: boolFlag(args, 'defect'),
     })
     ok(card, `${card.id} переоткрыта: попытка ${card.attempt}`)
     return 0
