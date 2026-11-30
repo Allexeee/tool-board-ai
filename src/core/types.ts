@@ -104,6 +104,8 @@ export interface Card {
   importance: number | null
   urgency: number | null
   position: number | null
+  /** Место, с которого карточка ушла в waiting; вернётся туда после зависимости. */
+  savedPosition: number | null
   /** Сколько раз владелец вручную понизил карточку. */
   demons: number
   /** Прогресс пузыря: шаги к следующему подъёму. */

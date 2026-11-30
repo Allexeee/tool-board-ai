@@ -10,7 +10,7 @@ function columns(db: DatabaseSync, table: string): string[] {
 test('новый файл получает схему v3 с полями spec/review и tags', () => {
   const db = new DatabaseSync(':memory:')
   assert.equal(migrate(db), SCHEMA_VERSION)
-  assert.equal(SCHEMA_VERSION, 18)
+  assert.equal(SCHEMA_VERSION, 19)
   assert.ok(columns(db, 'cards').includes('acceptance'))
   assert.ok(columns(db, 'cards').includes('legacy_ids'))
   assert.ok(columns(db, 'cards').includes('main_commit'))
@@ -26,6 +26,7 @@ test('новый файл получает схему v3 с полями spec/re
   assert.ok(columns(db, 'runs').includes('review_mode'))
   assert.ok(columns(db, 'review_packages').includes('commits'))
   assert.ok(columns(db, 'events').includes('basis'))
+  assert.ok(columns(db, 'cards').includes('saved_position'))
 })
 
 test('база v10 получает поля приёмки владельцем', () => {
@@ -260,6 +261,28 @@ test('база v17 получает basis у событий и не теряет
   }
   assert.equal(row.actor, 'developer')
   assert.equal(row.basis, null)
+})
+
+test('база v18 получает saved_position и убирает waiting из очереди', () => {
+  const db = new DatabaseSync(':memory:')
+  db.exec(`create table meta (key text primary key, value text not null);
+    create table cards (id text primary key, status text not null, position integer,
+      phase text not null, skill text, created_at text not null);
+    insert into meta values ('schemaVersion', '18');
+    insert into cards values ('UI-1', 'waiting', 1, 'task', 'dev', '2026-01-01');
+    insert into cards values ('UI-2', 'ready', 2, 'task', 'dev', '2026-01-02');`)
+
+  assert.equal(migrate(db), SCHEMA_VERSION)
+  const waiting = db.prepare("select position, saved_position from cards where id = 'UI-1'").get() as {
+    position: number | null
+    saved_position: number | null
+  }
+  assert.equal(waiting.position, null)
+  assert.equal(waiting.saved_position, 1)
+  const ready = db.prepare("select position from cards where id = 'UI-2'").get() as {
+    position: number
+  }
+  assert.equal(ready.position, 1)
 })
 
 test('база v13 получает bubbles=0', () => {

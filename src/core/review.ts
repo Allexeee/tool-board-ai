@@ -7,7 +7,7 @@ import { addDep, refreshReadiness } from './deps.ts'
 import { appendEvent, listEvents } from './events.ts'
 import type { Basis } from './events.ts'
 import { ownerBasis } from './authority.ts'
-import { bubbleAfterLeave, insertIntoQueue } from './queue.ts'
+import { bubbleAfterLeave, insertIntoQueue, parkWaiting, reorderQueue } from './queue.ts'
 import { listSteps } from './steps.ts'
 import { isAncestor, refreshMergeState } from './git.ts'
 import type { Card, Severity } from './types.ts'
@@ -608,6 +608,7 @@ export function revalidateDependents(db: DatabaseSync, cardId: string): number {
       .all(cardId) as Array<{ from_id: string }>
 
     let changed = 0
+    let parked = false
     for (const row of rows) {
       const dependent = getCard(db, row.from_id)
       if (!dependent) continue
@@ -618,6 +619,8 @@ export function revalidateDependents(db: DatabaseSync, cardId: string): number {
           `update cards set status = 'waiting', holder = null, run_id = null, lease_until = null,
            updated_at = ? where id = ?`,
         ).run(nowIso(), dependent.id)
+        parkWaiting(db, dependent.id)
+        parked = true
         if (dependent.runId) {
           db.prepare('update run_cards set status = ? where run_id = ? and card_id = ?').run(
             'dropped',
@@ -641,6 +644,8 @@ export function revalidateDependents(db: DatabaseSync, cardId: string): number {
           nowIso(),
           dependent.id,
         )
+        parkWaiting(db, dependent.id)
+        parked = true
         appendEvent(db, {
           type: 'card.revalidated',
           actor: 'system',
@@ -652,6 +657,7 @@ export function revalidateDependents(db: DatabaseSync, cardId: string): number {
         changed++
       }
     }
+    if (parked) reorderQueue(db)
     return changed
   })
 }

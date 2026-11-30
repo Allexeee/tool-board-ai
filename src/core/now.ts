@@ -54,6 +54,7 @@ export interface NowView {
   skills?: string[]
   cards?: Card[]
   queue?: Card[]
+  waiting?: Card[]
   probableRuns?: NowProbableRun[]
   untagged?: number
   executors?: NowAgentTasks[]
@@ -239,7 +240,7 @@ function cardsForAgent(
   const loose = listCards(db, { group: filters.group, skill: filters.skill }).filter(
     (card) =>
       isQueueStatus(card.status) &&
-      card.position === null &&
+      (card.position === null || card.status === 'waiting') &&
       card.skill !== null &&
       skills.includes(card.skill) &&
       (card.holder === null || card.holder === executor.id),
@@ -255,6 +256,7 @@ function byGroupSeq(left: Card, right: Card): number {
 }
 
 function byCardOrder(left: Card, right: Card): number {
+  const waiting = (card: Card): number => (card.status === 'waiting' ? 1 : 0)
   const current = (card: Card): number =>
     card.position === null &&
     (card.status === 'in_progress' ||
@@ -264,6 +266,7 @@ function byCardOrder(left: Card, right: Card): number {
       ? 0
       : 1
   return (
+    waiting(left) - waiting(right) ||
     current(left) - current(right) ||
     Number(left.position === null) - Number(right.position === null) ||
     (left.position ?? 0) - (right.position ?? 0) ||
@@ -277,7 +280,7 @@ function openCards(
   db: DatabaseSync,
   executorId: string,
   filters: NowFilters,
-): Pick<NowView, 'queue' | 'moreQueue'> {
+): Pick<NowView, 'queue' | 'waiting' | 'moreQueue'> {
   const all = filters.all === true
   const holder = filters.mine ? executorId : undefined
   const limit = all ? Infinity : (filters.limit ?? QUEUE_LIMIT)
@@ -291,22 +294,50 @@ function openCards(
     },
     filters.phase,
   )
+  const statusFilter = filters.status
+  const waitingAllowed =
+    statusFilter === undefined ||
+    (Array.isArray(statusFilter)
+      ? statusFilter.includes('waiting')
+      : statusFilter === 'waiting')
   const loose = listCards(db, {
     status: filters.status,
     group: filters.group,
     skill: filters.skill,
     holder,
   })
-    .filter((card) => isQueueStatus(card.status) && card.position === null)
+    .filter(
+      (card) =>
+        isQueueStatus(card.status) &&
+        card.position === null &&
+        card.status !== 'waiting',
+    )
     .filter((card) => filters.phase === undefined || card.phase === filters.phase)
     .sort(
       (left, right) =>
         left.createdAt.localeCompare(right.createdAt) || byGroupSeq(left, right),
     )
-  const cards = [...queue, ...loose]
+  const waiting = waitingAllowed
+    ? listCards(db, {
+        status: 'waiting',
+        group: filters.group,
+        skill: filters.skill,
+        holder,
+      })
+        .filter((card) => filters.phase === undefined || card.phase === filters.phase)
+        .sort(
+          (left, right) =>
+            (left.savedPosition ?? Number.MAX_SAFE_INTEGER) -
+              (right.savedPosition ?? Number.MAX_SAFE_INTEGER) ||
+            left.createdAt.localeCompare(right.createdAt) ||
+            byGroupSeq(left, right),
+        )
+    : []
+  const available = [...queue, ...loose]
   return {
-    queue: cards.slice(0, limit),
-    moreQueue: cards.length > limit ? cards.length - limit : 0,
+    queue: available.slice(0, limit),
+    waiting,
+    moreQueue: available.length > limit ? available.length - limit : 0,
   }
 }
 
@@ -451,6 +482,16 @@ function renderOpen(lines: string[], data: NowView, painter: Painter): void {
       )
     }
     if (data.moreQueue) lines.push('  ...')
+  }
+  if (data.waiting && data.waiting.length > 0) {
+    lines.push(`ЖДУТ (${data.waiting.length})`)
+    for (const card of data.waiting) {
+      const saved =
+        card.savedPosition === null ? '' : ` · вернётся на ${card.savedPosition}`
+      lines.push(
+        `  ${card.id.padEnd(7)} ${card.title}  ${statusWord(card, painter)}${saved}`,
+      )
+    }
   }
 }
 
