@@ -32,6 +32,7 @@ test('renderBacklogPage: цвета статусов и легенда в кон
   assert.match(html, /class="legend"/)
   assert.match(html, /<h2>Цвета<\/h2>/)
   assert.match(html, /class="swatch"/)
+  assert.match(html, /\.legend ul \{[^}]*flex-direction: column/)
   assert.match(html, /в очереди/)
   assert.match(html, /ждёт финального ревью/)
   assert.match(html, /требует приёмки владельцем/)
