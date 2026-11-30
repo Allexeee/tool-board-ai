@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   addOwnerCommand,
@@ -145,6 +145,17 @@ test('showTerm ищет точное совпадение', (t) => {
 
   assert.equal(showTerm(board.root, 'забег')?.definition, 'сессия')
   assert.equal(showTerm(board.root, 'заб'), null)
+})
+
+test('command list без доскового файла пересоздаёт его', (t) => {
+  const board = makeBoard()
+  t.after(board.close)
+  const path = join(board.root, 'docs', 'board', 'board-terminology.md')
+  rmSync(path, { force: true })
+
+  const commands = listOwnerCommands(board.root)
+  assert.ok(commands.some((item) => item.command === 'Ран'))
+  assert.ok(existsSync(path))
 })
 
 test('занятый lock приводит к таймауту', (t) => {
