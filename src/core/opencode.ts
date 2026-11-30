@@ -39,7 +39,7 @@ export const AGENTS_BLOCK = [
   '- Итог забега — «Завершил {RUN}.», «Что сделано», «Решения, которые я принял сам» и одно предложение с «Утверждаешь?». Без утверждения владельца ничего не запускай; ревью после run end автоматическое — отдельно не предлагай.',
   '- «Открой/покажи бэклог» — `board backlog --open`; если доступен инструмент браузера, открой `docs/board/BACKLOG.html` в панели Review (`browser.preview`). В чат HTML не вставляй.',
   '- Идеи — `board idea add|list|edit|drop` (или `board_idea`): карточки IDEA, вне очереди, мержа и ревью; в бэклоге отдельная таблица.',
-  '- Теги — реестр `board tag add|list|rename|remove` (или `board_tag`); на `card shape` теги берутся из дизайна задачи, `card tag add|remove` — точечно.',
+  '- Теги — реестр `board tag add|list|rename|remove` (или `board_tag`); на `card shape` теги берутся из дизайна задачи, `card tag add|remove` — точечно. В плагине `board_card` умеет `tag`, фильтры `list` и `show --events`; `board_setup` принимает `model_variant`/`session_model` вместе с `profile`.',
   '- Приёмка владельцем: флаг `owner_acceptance` и статус `acceptance`; правила — `board acceptance rule add|list|remove` и `check`; владелец закрывает `card accept` или отклоняет `--reject --reason`; релиз ждёт и ревью, и приёмку.',
   '- Агент может переоткрыть карточку в `review` или `acceptance` с причиной, если владелец просит правки; `done` переоткрывает агент только по поручению владельца.',
   '- Актор — реальный исполнитель: агент пишет от себя, владелец — от себя. Действия владельца (approve, reject, accept/reject, done owner-карточки, reopen done, cancel чужой, waive, finish без ревью, release, исполнители) требуют его команды: `--on-instruction «формулировка»`; без неё отказ. В плагине это поле `instruction`, и плагин никогда не действует как owner.',
@@ -424,6 +424,13 @@ function cardArgs(input) {
     flag(args, 'on-instruction', input.instruction)
     return args
   }
+  if (a === 'tag') {
+    const args = ['card', 'tag', input.sub]
+    if (input.id) args.push(input.id)
+    if (input.sub !== 'list' && input.value) args.push(input.value)
+    flag(args, 'as', input.as)
+    return args
+  }
   if (a === 'step' || a === 'ref' || a === 'dep' || a === 'scope') {
     const args = ['card', a, input.sub]
     if (input.id) args.push(input.id)
@@ -473,8 +480,14 @@ function cardArgs(input) {
     flag(args, 'phase', input.phase)
     flag(args, 'status', input.status)
     flag(args, 'skill', input.skill)
+    flag(args, 'group', input.group)
+    flag(args, 'holder', input.holder)
+    if (input.acceptance_only) args.push('--acceptance-only')
+    if (input.limit !== undefined) args.push('--limit', String(input.limit))
   } else if (a === 'show') {
     if (input.id) args.push(input.id)
+    if (input.events) args.push('--events')
+    if (input.limit !== undefined) args.push('--limit', String(input.limit))
   } else if (a === 'edit') {
     if (input.id) args.push(input.id)
     flag(args, 'title', input.title)
@@ -781,16 +794,24 @@ export default Plugin.define({
 
       editor.add({
         name: 'setup',
-        description: 'Настройки доски: show|defaults|profile|reviewer-model|spec-review|max-spec|large-spec|run-review',
-        input: schema({ action: { type: 'string' }, value: { type: 'string' } }),
+        description: 'Настройки доски: show|defaults|profile|reviewer-model|spec-review|max-spec|large-spec|run-review; model_variant/session_model — вместе с profile',
+        input: schema({
+          action: { type: 'string' },
+          value: { type: 'string' },
+          model_variant: { type: 'string', description: 'Вариант модели для profile auto' },
+          session_model: { type: 'string', description: 'Модель сессии для profile auto' },
+        }),
         execute: (input, context) => {
           const action = input.action ?? 'show'
           if (action === 'show') return call(ctx, ['setup', '--show'], context)
           if (action === 'defaults') return call(ctx, ['setup', '--defaults'], context)
           const value = input.value
           if (!value) return { content: 'для ' + action + ' нужен value', isError: true }
+          const extra = []
+          if (input.model_variant) extra.push('--model-variant', input.model_variant)
+          if (input.session_model) extra.push('--session-model', input.session_model)
           if (['profile', 'reviewer-model', 'spec-review', 'max-spec', 'large-spec', 'branch-main', 'branch-dev', 'sync', 'backlog-path', 'backlog-refresh', 'run-review'].includes(action)) {
-            return call(ctx, ['setup', '--' + action, value], context)
+            return call(ctx, ['setup', '--' + action, value, ...extra], context)
           }
           if (action === 'review-after-run' || action === 'no-review-after-run' || action === 'backlog-auto' || action === 'no-backlog-auto') {
             return call(ctx, ['setup', '--' + action], context)
@@ -808,17 +829,21 @@ export default Plugin.define({
 
       editor.add({
         name: 'card',
-        description: 'Карточки: add|list|show|edit|shape|submit|spec-review|approve|amend|reject|done|cancel|reopen|verdict|step|ref|dep|scope|defer|resume',
+        description: 'Карточки: add|list|show|edit|shape|submit|spec-review|approve|amend|reject|done|cancel|reopen|verdict|step|ref|dep|scope|tag|defer|resume',
         input: schema({
           action: { type: 'string' },
-          sub: { type: 'string', description: 'Подкоманда для step/ref/dep/scope: add|done|remove|list' },
+          sub: { type: 'string', description: 'Подкоманда для step/ref/dep/scope/tag: add|done|remove|list' },
           id: { type: 'string' },
           group: { type: 'string' },
+          holder: { type: 'string', description: 'list: фильтр по держателю' },
+          acceptance_only: { type: 'boolean', description: 'list: только ждущие приёмки' },
+          limit: { type: 'number', description: 'list/show: лимит строк или событий' },
+          events: { type: 'boolean', description: 'show: полный журнал событий' },
           other: { type: 'string', description: 'Вторая карточка для dep' },
           text: { type: 'string', description: 'Текст шага' },
           index: { type: 'number', description: 'Номер шага или ссылки' },
           kind: { type: 'string', description: 'Вид ссылки: link|doc|spec' },
-          value: { type: 'string', description: 'Значение ссылки' },
+          value: { type: 'string', description: 'Значение ссылки или тег' },
           paths: { type: 'array', items: { type: 'string' }, description: 'Пути для scope add' },
           title: { type: 'string' },
           body: { type: 'string' },
@@ -857,9 +882,13 @@ export default Plugin.define({
           status: { type: 'string' },
         }, ['action']),
         execute: (input, context) => {
+          if (input.action === 'add' && !input.skill) {
+            return { content: 'нужен skill: укажите навык карточки (dev, frontend, …)', isError: true }
+          }
           const readOnly =
             input.action === 'list' ||
             input.action === 'show' ||
+            (input.action === 'tag' && input.sub === 'list') ||
             (['step', 'ref', 'dep'].includes(input.action) && input.sub === 'list')
           if (!readOnly && !input.as) {
             return { content: 'нужен as: <исполнитель>', isError: true }
@@ -888,7 +917,7 @@ export default Plugin.define({
               isError: true,
             }
           }
-          if (['step', 'ref', 'dep', 'scope'].includes(input.action) && !input.sub) {
+          if (['step', 'ref', 'dep', 'scope', 'tag'].includes(input.action) && !input.sub) {
             return { content: 'нужен sub: add|done|remove|list', isError: true }
           }
           // shape со spec/acceptance/scope: сначала разбор, затем edit — одним действием.
