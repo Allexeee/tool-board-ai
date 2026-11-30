@@ -60,9 +60,7 @@ export interface NowView {
   approvals?: Card[]
   ownerCards?: Card[]
   questions?: Discussion[]
-  requests?: Card[]
   moreQueue?: number
-  moreRequests?: number
   deferredCount?: number
   reviewCount?: number
   acceptanceCount?: number
@@ -310,10 +308,6 @@ function openCards(
     queue: cards.slice(0, limit),
     moreQueue: cards.length > limit ? cards.length - limit : 0,
   }
-}
-
-function asStatuses(value: CardStatus | CardStatus[]): CardStatus[] {
-  return Array.isArray(value) ? value : [value]
 }
 
 const VIEW_TITLES: Record<NowViewKind, string> = {
