@@ -39,7 +39,7 @@ const HELP = `board — доска карточек для людей и аге�
   ask / answer
   decision add|list|supersede|obsolete
   term add|list|show
-  command add|list
+  command list
   review list|package|finding|submit|waive
   acceptance rule add|list|remove / check   правила приёмки владельцем
   idea add|list|edit|drop   идеи: карточки вне очереди, мержа и ревью

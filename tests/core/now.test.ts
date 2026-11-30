@@ -343,20 +343,20 @@ test('отложенные не видны агенту, владелец вид
   )
 
   const queue = nowData(db, { view: 3, executorId: 'developer' })
-  assert.equal(queue.requests?.some((card) => card.id === request.id) ?? false, false)
+  assert.equal(queue.queue?.some((card) => card.id === request.id) ?? false, false)
 
   const owner = nowData(db, { view: 0, executorId: 'owner' })
   assert.equal(owner.deferredCount, 2)
   assert.match(stripAnsi(renderNow(owner)), /ОТЛОЖЕНО \(2\)/)
 })
 
-test('owner-карточка после смены навыка не видна в now 3 и видна владельцу', (t) => {
+test('owner-карточка видна в общей очереди и владельцу', (t) => {
   const { db } = board(t)
   const card = seedCard(db, { phase: 'request', status: 'new', title: 'Стать owner' })
   editCard(db, { id: card.id, actor: 'owner', patch: { skill: 'owner', needsMerge: false } })
 
   const requestsView = nowData(db, { view: 3, executorId: 'owner' })
-  assert.equal(requestsView.requests?.some((item) => item.id === card.id) ?? false, false)
+  assert.equal(requestsView.queue?.some((item) => item.id === card.id) ?? false, true)
 
   const ownerView = nowData(db, { view: 0, executorId: 'owner' })
   assert.equal(ownerView.ownerCards?.some((item) => item.id === card.id) ?? false, true)

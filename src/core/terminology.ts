@@ -374,6 +374,7 @@ export function addOwnerCommand(
 }
 
 export function listOwnerCommands(root: string): OwnerCommand[] {
+  ensureTerminology(root)
   return tableRows(readBoardText(root), COMMANDS_SECTION).map((cells) => ({
     command: cells[0] ?? '',
     action: cells[1] ?? '',

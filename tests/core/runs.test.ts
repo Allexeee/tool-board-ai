@@ -931,6 +931,17 @@ test('run add возвращает карточку после block → answer 
   assert.equal(listRunCards(db, run.id).find((row) => row.cardId === card.id)!.status, 'booked')
 })
 
+test('suggestVariantRuns: задача с меньшей позицией идёт раньше запроса', (t) => {
+  const { db, close } = makeBoard()
+  t.after(close)
+  seedExecutor(db, { id: 'dev', skills: ['dev'], runSize: 3 })
+  const task = seedCard(db, { phase: 'task', status: 'ready', position: 1, tags: ['new'] })
+  const request = seedCard(db, { phase: 'request', status: 'new', position: 2, tags: ['new'] })
+
+  const [run] = suggestVariantRuns(db, 'dev')
+  assert.deepEqual(run.cards.map((card) => card.id), [task.id, request.id])
+})
+
 test('suggestVariantRuns: две карточки без позиции — по score и дате', (t) => {
   const { db } = board(t)
   seedExecutor(db, { id: 'developer', skills: ['dev'], runSize: 3 })
