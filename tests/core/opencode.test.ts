@@ -349,6 +349,34 @@ test('плагин собирает аргументы run note, очереди 
   assert.deepEqual(buildArgs(source, 'backupArgs')({ action: 'backup', out: 'C:/x.db' }), [
     'backup', 'C:/x.db',
   ])
+  assert.deepEqual(
+    buildArgs(source, 'releaseArgs')({
+      as: 'developer',
+      instruction: 'выпусти 1.2.0',
+      package: 'dev',
+      no_review: true,
+      reason: 'срочно',
+    }),
+    [
+      'release', '--as', 'developer', '--on-instruction', 'выпусти 1.2.0',
+      '--package', 'dev', '--no-review', '--reason', 'срочно',
+    ],
+  )
+  assert.deepEqual(
+    buildArgs(source, 'finishArgs')({
+      id: 'CORE-1',
+      summary: 'сделано',
+      as: 'developer',
+      no_review: true,
+      instruction: 'закрой без ревью',
+      no_merge: true,
+      merge_commit: 'abc123',
+    }),
+    [
+      'finish', 'CORE-1', '--summary', 'сделано', '--as', 'developer', '--no-review',
+      '--on-instruction', 'закрой без ревью', '--no-merge', '--merge-commit', 'abc123',
+    ],
+  )
 })
 
 test('плагин: setup передаёт model_variant/session_model, card add требует skill', () => {
@@ -427,7 +455,9 @@ test('плагин объявляет tool-ы touch, doctor, backup, release, qu
   assert.match(plugin, /no_review/)
   assert.match(plugin, /--package/)
   assert.match(plugin, /--no-merge/)
-  assert.match(plugin, /--merge-commit/)
+  assert.match(plugin, /merge-commit/)
+  assert.match(plugin, /function releaseArgs/)
+  assert.match(plugin, /function finishArgs/)
   assert.match(plugin, /release',\s*'--as'/)
 })
 
