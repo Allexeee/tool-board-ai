@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { getCard } from '../../src/core/cards.ts'
 import { openDb } from '../../src/core/db.ts'
-import { appendEvent } from '../../src/core/events.ts'
+import { appendEvent, listEvents } from '../../src/core/events.ts'
 import { seedCard } from '../helpers/board.ts'
 
 const bin = resolve('bin/board.ts')
@@ -44,6 +44,14 @@ test('команда без актора падает, с актором — р�
     'card', 'add', '--group', 'UI', '--title', 'x', '--skill', 'dev', '--as', 'developer',
   ])
   assert.equal(added.code, 0, added.err)
+
+  const envOwner = run(
+    dir,
+    ['card', 'add', '--group', 'UI', '--title', 'y', '--skill', 'dev'],
+    { BOARD_ACTOR: 'owner' },
+  )
+  assert.equal(envOwner.code, 3)
+  assert.match(envOwner.err, /--as/)
 })
 
 test('owner-действие требует поручения и показывает основание', (t) => {
@@ -79,7 +87,7 @@ test('старое owner-событие без основания показыв
   const card = seedCard(db, { phase: 'task', status: 'ready' })
   appendEvent(db, {
     type: 'card.approved',
-    actor: 'developer',
+    actor: 'owner',
     subject: card.id,
     before: card,
     after: card,
@@ -89,6 +97,59 @@ test('старое owner-событие без основания показыв
   const shown = run(dir, ['card', 'show', card.id, '--events'])
   assert.equal(shown.code, 0, shown.err)
   assert.match(shown.out, /основание не записано/)
+})
+
+test('card edit --no-review без поручения не меняет карточку', (t) => {
+  const dir = project(t)
+  const db = openDb(join(dir, '.board', 'board.db'))
+  try {
+    const card = seedCard(db, { status: 'new' })
+    db.prepare('update cards set review_required = 1 where id = ?').run(card.id)
+
+    const denied = run(dir, [
+      'card', 'edit', card.id,
+      '--no-review', '--reason', 'маленькая правка', '--as', 'developer',
+    ])
+    assert.equal(denied.code, 3)
+    assert.match(denied.err, /владелец/)
+    assert.equal(getCard(db, card.id)!.reviewRequired, true)
+    assert.equal(
+      listEvents(db, card.id).some((event) => event.type === 'card.review_waived'),
+      false,
+    )
+  } finally {
+    db.close()
+  }
+})
+
+test('review submit с ревьюером owner требует поручения и пишет актора', (t) => {
+  const dir = project(t)
+  const db = openDb(join(dir, '.board', 'board.db'))
+  try {
+    const card = seedCard(db, { phase: 'task', status: 'review' })
+
+    const denied = run(dir, [
+      'review', 'submit', card.id,
+      '--verdict', 'done', '--plan', 'done',
+      '--reviewer', 'owner', '--as', 'developer',
+    ])
+    assert.equal(denied.code, 3)
+    assert.match(denied.err, /владелец/)
+
+    const allowed = run(dir, [
+      'review', 'submit', card.id,
+      '--verdict', 'done', '--plan', 'done',
+      '--reviewer', 'owner', '--as', 'developer',
+      '--on-instruction', 'владелец сказал: прими ревью',
+    ])
+    assert.equal(allowed.code, 0, allowed.err)
+    const event = listEvents(db, card.id).at(-1)
+    assert.equal(event?.actor, 'developer')
+    assert.equal(event?.basis?.kind, 'owner-instruction')
+    assert.equal(event?.basis?.text, 'владелец сказал: прими ревью')
+  } finally {
+    db.close()
+  }
 })
 
 test('release без поручения не проходит', (t) => {

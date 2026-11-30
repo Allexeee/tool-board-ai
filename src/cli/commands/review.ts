@@ -152,9 +152,11 @@ export default async function command(args: ParsedArgs) {
     if (verdict !== 'done' && verdict !== 'reopen') {
       throw new UserError(3, 'нужен --verdict done|reopen')
     }
-    const reviewer = stringFlag(args, 'reviewer') ?? stringFlag(args, 'as')
-    if (!reviewer) throw new UserError(3, 'нужен --reviewer <id> ревьюера')
-    const actor = stringFlag(args, 'as') ?? reviewer
+    const actor = actorFlag(
+      args,
+      'board review submit UI-1 --as <исполнитель> --reviewer <ревьюер> --plan done|failed --verdict done|reopen',
+    )
+    const reviewer = stringFlag(args, 'reviewer') ?? actor
 
     const planCompliance = stringFlag(args, 'plan')
     if (planCompliance !== 'done' && planCompliance !== 'failed') {
@@ -226,12 +228,16 @@ export default async function command(args: ParsedArgs) {
     if (verdict !== 'done' && verdict !== 'reopen') {
       throw new UserError(3, 'нужен --verdict done|reopen')
     }
-    const reviewer = stringFlag(args, 'reviewer') ?? stringFlag(args, 'as')
-    if (!reviewer) throw new UserError(3, 'нужен --reviewer <id> ревьюера')
+    const actor = actorFlag(
+      args,
+      'board review package --as <исполнитель> --reviewer <ревьюер> --verdict done|reopen',
+    )
+    const reviewer = stringFlag(args, 'reviewer') ?? actor
     const findingsPath = stringFlag(args, 'findings')
     const findings = findingsPath ? parseFindings(findingsPath) : []
     const result = submitPackage(db, {
-      actor: reviewer,
+      actor,
+      reviewer,
       basis: instructionFlag(args),
       verdict,
       note: stringFlag(args, 'note') ?? '',

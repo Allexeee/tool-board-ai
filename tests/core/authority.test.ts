@@ -12,7 +12,7 @@ import {
   rejectAcceptance,
   reopenCard,
 } from '../../src/core/lifecycle.ts'
-import { waiveReview } from '../../src/core/review.ts'
+import { waiveReview, submitPackage, submitVerdict } from '../../src/core/review.ts'
 import { makeBoard, seedCard } from '../helpers/board.ts'
 
 const instruction = { kind: 'owner-instruction' as const, text: 'владелец сказал в чате: можно' }
@@ -123,6 +123,59 @@ test('waiveReview: агент по поручению, без поручения
     basis: instruction,
   })
   assert.deepEqual(lastBasis(db, card.id), instruction)
+})
+
+test('вердикт и пакет с ревьюером owner требуют поручения', (t) => {
+  const { db, close } = makeBoard()
+  t.after(close)
+  const card = seedCard(db, { phase: 'task', status: 'review' })
+
+  assert.throws(
+    () =>
+      submitVerdict(db, {
+        cardId: card.id,
+        reviewer: 'owner',
+        actor: 'developer',
+        verdict: 'done',
+        planCompliance: 'done',
+      }),
+    /владелец/,
+  )
+  const verdict = submitVerdict(db, {
+    cardId: card.id,
+    reviewer: 'owner',
+    actor: 'developer',
+    verdict: 'done',
+    planCompliance: 'done',
+    basis: instruction,
+  })
+  assert.equal(verdict.card.status, 'done')
+  const event = listEvents(db, card.id).at(-1)
+  assert.equal(event?.actor, 'developer')
+  assert.deepEqual(event?.basis, instruction)
+
+  const packageCards = [{ id: 'UI-9', title: 'x', commit: 'abc' }]
+  assert.throws(
+    () =>
+      submitPackage(db, {
+        actor: 'developer',
+        reviewer: 'owner',
+        verdict: 'done',
+        cards: packageCards,
+      }),
+    /владелец/,
+  )
+  const pkg = submitPackage(db, {
+    actor: 'developer',
+    reviewer: 'owner',
+    verdict: 'done',
+    cards: packageCards,
+    basis: instruction,
+  })
+  assert.equal(pkg.actor, 'owner')
+  const pkgEvent = listEvents(db, `package/${pkg.id}`).at(-1)
+  assert.equal(pkgEvent?.actor, 'developer')
+  assert.deepEqual(pkgEvent?.basis, instruction)
 })
 
 test('cancel чужой карточки: агент по поручению', (t) => {
