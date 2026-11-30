@@ -169,7 +169,7 @@ function rowsFor(rows: BacklogRow[]): string[][] {
 }
 
 function legendLabel(status: string): string {
-  if (status === 'idea') return 'идея'
+  if (status === 'idea') return 'Идея'
   return STATUS_LABEL[status as keyof typeof STATUS_LABEL] ?? status
 }
 

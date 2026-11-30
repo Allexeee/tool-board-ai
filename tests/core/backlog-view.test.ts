@@ -36,6 +36,7 @@ test('renderBacklogPage: цвета статусов и легенда в кон
   assert.match(html, /В очереди/)
   assert.match(html, /Ждёт финального ревью/)
   assert.match(html, /ТРЕБУЕТ ПРИЕМКИ/)
+  assert.match(html, /Идея/)
   assert.match(html, /class="status-ready"/)
   assert.match(html, /class="status-review"/)
   assert.match(html, /class="status-acceptance"/)
