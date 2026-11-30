@@ -319,7 +319,6 @@ Superpowers — локальная настройка пользователя, 
 ```bash
 board decision add UI-1 "Используем VK API" --kind decision --as developer
 board term add "забег" "сессия агента над 1–3 карточками" --as developer
-board command add "RUN" "начать забег по очереди" --as owner
 ```
 
 ## Git (вариант B)
@@ -350,7 +349,7 @@ board command add "RUN" "начать забег по очереди" --as owner
 | `ask\|answer` | вопросы владельцу |
 | `decision add\|list\|supersede\|obsolete` | журнал решений |
 | `term add\|list\|show` | терминология |
-| `command add\|list` | команды владельца |
+| `command list` | команды владельца из терминологии доски |
 | `review list\|finding\|submit --plan done\|failed` | пакет и вердикты ревью |
 | `release` | слить `dev` в `main` |
 | `backup [path]` | копия `.board/board.db` |

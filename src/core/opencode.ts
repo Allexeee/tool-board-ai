@@ -123,7 +123,7 @@ description: Доска: разобрать запрос в spec и утверд
 
 - \`board decision add [<ID>] "..." --kind decision|assumption --as <исполнитель>\`.
 - \`board term add "термин" "значение" --as <исполнитель>\`.
-- Команды владельца (\`board command list\`) читай, не редактируй: их пишет только owner.
+- Команды владельца (\`board command list\`) сгенерированы доской в \`docs/board/board-terminology.md\`; не редактируй их.
 `
 
 export const SKILL_WORK_SOURCE = `---
