@@ -54,6 +54,7 @@ export const AGENTS_BLOCK = [
   '- В отчёте не пиши «suite»: «все тесты прошли» или «полный прогон тестов».',
   '- Пользователю не показывай команды, флаги и внутренние параметры доски: только простой язык. Команды выполняй сам и пересказывай результат по-человечески.',
   '- Ревьюер не гоняет тесты и не пишет в доску; его shell — только `board review shell git …` и `board review shell board …`, прямые git/board запрещены; итоги и вердикт записывает оркестратор.',
+  '- `/review` и `/spec-review`: self-режим работает без board-reviewer; subagent требует созданный `.opencode/agents/board-reviewer.md`, иначе настрой reviewer.model и обнови файлы.',
   '- Независимость ревью: ревьюер не держатель и не прошлый держатель карточки; только в self-режиме забега держатель пишет собственный вердикт.',
   '- Ревьюеры-субагенты работают на default-варианте `reviewer.model`; режимы задаёт `/setup`.',
   '- После `board init` сразу покажи мастер окном выбора: «Оставить умолчания / Поменять / Не сейчас». Умолчания — `board setup --defaults`; недостающих исполнителей и области — `board executor add` / `board group add`.',
@@ -1354,32 +1355,27 @@ description: Ревью пакета карточек: план, код, ито�
 subagent: false
 ---
 
-Ты — ревьюер. Только читаешь: файлы не редактируй, карточки не создавай
-(ни \`board review finding\`, ни \`board card add\`).
+Ты — оркестратор ревью. Файлы не правишь; итоги записываешь ты, а не ревьюер.
 
-Пакет карточек на ревью (\`board review list --json\`):
+Пакет на ревью (\`board review list --json\`):
 
 !\`board review list --json\`
 
 Порядок:
 
-1. Пакет — все карточки в \`review\` с прошлого прохода. Запусти субагента
-   \`board-reviewer\` и передай ему пакет; проходов может быть несколько.
-2. Каждая карточка: spec и все критерии приёмки, шаги plan, scope, diff.
-3. Итоги прохода — один блок: покрытые карточки, вердикты, находки с severity
-   и рангом important (не больше 7 находок).
-   - для забега: \`board run note <RUN> --text "..." --as <ревьюер>\`;
-   - для одиночной карточки: \`board review submit <ID> --plan done --acceptance done|failed --verdict done --reviewer <ревьюер> --as <ревьюер> --note "ИТОГИ: ..."\`.
-4. Вердикт по каждой: \`board review submit <ID> --plan done|failed --acceptance done|failed --verdict done|reopen --reviewer <ревьюер> --as <ревьюер> --note "итоги: <RUN или ID>"\`.
-   Critical или регрессия этого diff — \`reopen\`; \`plan failed\` или \`acceptance failed\` требуют \`reopen\` (или решения владельца).
-5. В карточке — ссылка: \`board card ref add <ID> --kind review --value <RUN> --title "итоги прохода"\`.
-6. Бюджет прохода: critical и регрессии — всегда и сразу, блокируют release;
+1. Для каждой карточки найди забег по runId в \`board run list --json\` и возьми \`reviewMode\`. Карточка без забега требует независимого ревьюера; self для неё запрещён.
+2. Проверь \`.opencode/agents/board-reviewer.md\`.
+   - Есть: запусти \`board-reviewer\` на весь пакет. Передай карточки и режимы. Ревьюер только читает: git и доска — через \`board review shell\`, карточек не создаёт, в доску не пишет, возвращает итог текстом.
+   - Нет: сам проверь только карточки с \`reviewMode=self\`. Для subagent-забегов и карточек без забега перечисли ID и остановись без вердикта. Скажи: «board-reviewer не создан: задай reviewer.model в setup и выполни init --refresh». Не подменяй ревьюера explore/general.
+3. После ответа ревьюера или своей проверки запиши итоги: \`board run note\` для каждого забега, \`board review submit\`/\`board review package\`, \`board card ref add <ID> --kind review --value <RUN>\`. Это делает оркестратор.
+4. По каждой карточке: verdict done|reopen, \`--plan done|failed\`, \`--acceptance done|failed\`. Critical или регрессия этого diff — reopen; plan failed или acceptance failed требуют reopen (или решения владельца). Находок не больше 7; больше — разбей проход.
+5. Бюджет прохода: critical и регрессии — всегда и сразу, блокируют release;
    important — сразу после прохода, release не блокируют; other — сборник в deferred. Повторный проход — только дельта:
    исправлены ли находки и нет ли регрессий; новых не ищет, полный прогон
    тестов не перезапускает.
-7. Если карточек нет — сообщи, что ревьюить нечего.
-8. В чат — итоги одной строкой: «Ревьюер закончил работу. Ревью обнаружило n критичных находок и n важных.» Дальше — что устраняешь сразу. Находки в чате не перечисляй: они в \`run note\` и карточке.
-9. Перед релизом пакет done-карточек собирает \`board review package\`; проход записывается \`--verdict done|reopen --reviewer <ревьюер> --as <ревьюер>\`. Находки — \`--findings findings.json\`; у каждой обязательный \`cardId\` из состава пакета.
+6. Если карточек нет — сообщи, что ревьюить нечего.
+7. В чат — итоги одной строкой: «Ревьюер закончил работу. Ревью обнаружило n критичных находок и n важных.» Дальше — что устраняешь сразу. Находки в чате не перечисляй: они в \`run note\` и карточке.
+8. Перед релизом пакет done-карточек собирает \`board review package\`; проход записывается \`--verdict done|reopen --reviewer <ревьюер> --as <исполнитель>\`. Находки — \`--findings findings.json\`; у каждой обязательный \`cardId\` из состава пакета.
 `
 
 export const SPEC_REVIEW_COMMAND_SOURCE = `---
@@ -1390,13 +1386,13 @@ subagent: false
 Проверь spec карточки $1. Не редактируй код.
 
 1. Прочитай \`board card show $1 --json\` и возьми \`specReview.mode\`.
-2. \`none\` — скажи, что проверка не требуется.
+2. \`none\` — скажи, что проверка не требуется. Submit этой командой не делай: карточка идёт обычным путём.
 3. \`self\` — проверь сам: problem/why, результат, критерии приёмки, non-goals,
    ограничения, зависимости, риски и возможность написать plan.
-4. \`subagent\` — запусти \`board-reviewer\` и передай ему spec и acceptance.
+4. \`subagent\` — проверь \`.opencode/agents/board-reviewer.md\`. Если файла нет — остановись и скажи: «board-reviewer не создан: задай reviewer.model в setup и выполни init --refresh». Если есть — запусти \`board-reviewer\`; он только читает через \`board review shell\` и возвращает текст.
 5. Если spec неполный, сначала дополни его из контекста проекта, затем задай
    вопрос владельцу (\`ask\`/\`block\`) и запиши \`--verdict reopen\`.
-6. Запиши результат: \`board card spec-review $1 --as <ревьюер> --mode self|subagent --verdict done|reopen --note "..."\`.
+6. Запиши результат: \`board card spec-review $1 --as <исполнитель> --mode self|subagent --verdict done|reopen --note "..."\`.
 7. При вердикте \`done\` проверь \`needs_confirmation\` и открытые вопросы в \`discussion\`. Если решений владельца нет и вопросов нет — отправь \`board card submit $1 --as <исполнитель> --no-decisions\`: карточка сразу в очередь. Если решения или вопросы есть — \`board card submit $1 --as <исполнитель>\` на утверждение. При \`reopen\` submit не делай.
 8. При обычном submit владелец утверждает spec через \`board card approve $1\`; при \`--no-decisions\` approve не нужен.
 `
