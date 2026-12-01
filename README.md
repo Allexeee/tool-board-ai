@@ -176,7 +176,7 @@ board card scope add UI-1 src/extra.ts --as developer  # новый файл в 
 board finish UI-1 --as developer --summary "готово"
 board run next --as developer
 board run end --as developer [--review|--no-review]
-board run note RUN-1 --text "итоги прохода" --as reviewer
+board run note RUN-1 --text "итоги прохода" --as developer
 ```
 
 На старте забега агент пишет «Начинаю RUN-N» и по строке на карточку: `- ID — задача. Кратко, что будет сделано`. При взятии карточки — «Беру в работу ID. Сделаю: …»; если запрос пришёл во время работы — «Понял. Вношу … в карточку Y. Сейчас продолжаю X. Y будет в этом забеге / не будет». После finish — «Сделал ID: …». Ревью после `run end` запускается автоматически, отдельно его предлагать не нужно; любое следующее действие агент предлагает и ждёт утверждения владельца.
@@ -210,7 +210,7 @@ board card ref add UI-1 --kind review --value RUN-1 --as developer --title "ит
 ```bash
 board review package                       # состав: ID, заголовок, merge-коммит
 board review package --since <ref>         # другая база вместо main
-board review package --verdict done --reviewer reviewer --as reviewer --note "ИТОГИ: ..."
+board review package --verdict done --reviewer reviewer --as developer --note "ИТОГИ: ..."
 ```
 
 Проход пишется одной записью `review.package`: карточки, коммиты, вердикт, находки. Пакет собирает карточки, чьи коммиты ещё не покрыты проходом с `done`; `release` требует, чтобы все коммиты релиза были покрыты. Отказ владельца — `release --no-review --reason "..."` с событием `release.review_waived`.

@@ -244,13 +244,13 @@ export default async function command(args: ParsedArgs) {
 
   const note = (args: ParsedArgs): number => {
     const id = args.positionals[0]
-    if (!id) throw new UserError(3, 'использование: board run note RUN-1 --text "..." --as <ревьюер>')
+    if (!id) throw new UserError(3, 'использование: board run note RUN-1 --text "..." --as <исполнитель>')
     const text = stringFlag(args, 'text')
     if (!text) throw new UserError(3, 'нужен текст итогов: --text «...»')
     const updated = noteRun(db, {
       runId: id,
       text,
-      actor: actorFlag(args, 'board run note RUN-1 --text "..." --as <ревьюер>'),
+      actor: actorFlag(args, 'board run note RUN-1 --text "..." --as <исполнитель>'),
     })
     ok(updated, `${updated.id} · итоги записаны`)
     return 0
