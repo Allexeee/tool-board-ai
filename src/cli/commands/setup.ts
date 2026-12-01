@@ -45,6 +45,7 @@ function human(
   const lines = [
     ...review,
     `Ветки: ${settings.branches.main ?? 'авто'} / ${settings.branches.dev ?? 'авто'}`,
+    `Пакет проекта: ${settings.package.path}`,
     `Синхронизация базы: ${settings.sync.remote ?? 'не настроена'}`,
     `Бэклог: ${settings.backlog.path}${settings.backlog.auto ? ' (авто)' : ''}${
       settings.backlog.refreshSeconds > 0
@@ -93,6 +94,7 @@ export default async function command(args: ParsedArgs) {
   const branchDev = stringFlag(args, 'branch-dev')
   const syncRemote = stringFlag(args, 'sync')
   const backlogPath = stringFlag(args, 'backlog-path')
+  const packagePath = stringFlag(args, 'package-path')
   const backlogRefresh = numberFlag(args, 'backlog-refresh')
   const backlogAuto = boolFlag(args, 'backlog-auto')
   const noBacklogAuto = boolFlag(args, 'no-backlog-auto')
@@ -113,6 +115,7 @@ export default async function command(args: ParsedArgs) {
     branchDev !== undefined ||
     syncRemote !== undefined ||
     backlogPath !== undefined ||
+    packagePath !== undefined ||
     backlogRefresh !== undefined ||
     backlogAuto ||
     noBacklogAuto ||
@@ -175,6 +178,7 @@ export default async function command(args: ParsedArgs) {
   if (branchDev !== undefined) patch.branches = { ...patch.branches, dev: branchDev }
   if (syncRemote !== undefined) patch.sync = { remote: syncRemote }
   if (backlogPath !== undefined) patch.backlog = { ...patch.backlog, path: backlogPath }
+  if (packagePath !== undefined) patch.package = { path: packagePath }
   if (backlogRefresh !== undefined) {
     patch.backlog = { ...patch.backlog, refreshSeconds: backlogRefresh }
   }

@@ -30,11 +30,27 @@ test('settings: v2 defaults', (t) => {
   assert.equal(first.settings.specReview.maxSpecChars, 1500)
   assert.equal(first.settings.specReview.largeSpecChars, 6000)
   assert.equal(first.settings.runReview.mode, 'none')
+  assert.equal(first.settings.package.path, 'package.json')
   assert.ok(existsSync(settingsPath(root)))
 
   const second = ensureSettings(root)
   assert.equal(second.created, false)
   assert.deepEqual(second.settings, DEFAULT_SETTINGS)
+})
+
+test('settings: package.path вложенного пакета и валидация', (t) => {
+  const root = tempDir(t)
+  const updated = updateSettings(root, { package: { path: 'app/package.json' } }, () => '2026-12-01T00:00:00.000Z')
+  assert.equal(updated.package.path, 'app/package.json')
+  assert.equal(readSettings(root).package.path, 'app/package.json')
+
+  for (const path of ['../outside.json', '/abs/package.json', 'C:\\app\\package.json', 'app//package.json']) {
+    assert.throws(
+      () => updateSettings(root, { package: { path } }, () => '2026-12-01T00:00:00.000Z'),
+      isInputError,
+      path,
+    )
+  }
 })
 
 test('settings: вложенное обновление сохраняет остальные поля', (t) => {

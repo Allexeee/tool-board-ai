@@ -17,15 +17,23 @@ import {
   tagRelease,
 } from './git.ts'
 import { compareSemver, parseSemver } from './version.ts'
+import { readSettings } from './settings.ts'
 import { hasReviewVerdict, hasReviewWaiver, packageCovers } from './review.ts'
 import type { Card } from './types.ts'
 
-/** Версия проекта из package.json; если его нет — версия пакета board. */
-function projectVersion(root: string): string {
-  const local = join(root, 'package.json')
-  const path = existsSync(local) ? local : new URL('../../package.json', import.meta.url)
-  const raw = readFileSync(path, 'utf8')
-  const parsed = JSON.parse(raw) as { version?: string }
+/** Версия проекта из package.path; явно заданный отсутствующий путь — ошибка. */
+function projectVersion(root: string, packagePath: string): string {
+  const explicit = packagePath !== 'package.json'
+  const local = join(root, packagePath)
+  if (!existsSync(local)) {
+    if (explicit) {
+      throw new UserError(3, `package.json проекта не найден: ${packagePath}`)
+    }
+    const board = new URL('../../package.json', import.meta.url)
+    const parsed = JSON.parse(readFileSync(board, 'utf8')) as { version?: string }
+    return parsed.version?.trim() || '0.0.0'
+  }
+  const parsed = JSON.parse(readFileSync(local, 'utf8')) as { version?: string }
   return parsed.version?.trim() || '0.0.0'
 }
 
@@ -180,11 +188,17 @@ export function release(
     throw new UserError(2, `релиз заблокирован: нет ревью, пакета или waiver: ${detail}`)
   }
 
-  const version = projectVersion(root)
+  const settings = readSettings(root)
+  const packageFile = join(root, settings.package.path)
+  const hasProjectPackage = existsSync(packageFile)
+  if (!hasProjectPackage && settings.package.path !== 'package.json') {
+    throw new UserError(3, `package.json проекта не найден: ${settings.package.path}`)
+  }
+  const version = projectVersion(root, settings.package.path)
   if (!parseSemver(version)) {
     throw new UserError(2, `версия ${version} не semver: нужен X.Y.Z`)
   }
-  if (existsSync(join(root, 'package.json'))) {
+  if (hasProjectPackage) {
     const last = latestReleaseTag(root)
     if (last !== null && compareSemver(version, last) <= 0) {
       throw new UserError(

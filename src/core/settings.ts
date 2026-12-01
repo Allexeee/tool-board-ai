@@ -60,6 +60,8 @@ export interface BoardSettings {
   branches: { main: string | null; dev: string | null }
   /** Ведётся ли проект в git; false — доска без мержа и веток. */
   git: boolean
+  /** Путь к package.json проекта относительно корня; по умолчанию package.json. */
+  package: { path: string }
   /** Приватный git-репозиторий для копии базы; null — sync выключен. */
   sync: { remote: string | null }
   /** md-бэклог: путь относительно корня и автосборка после finish/run end. */
@@ -85,6 +87,7 @@ export const DEFAULT_SETTINGS: BoardSettings = {
   acceptance: structuredClone(DEFAULT_ACCEPTANCE),
   branches: { main: null, dev: null },
   git: true,
+  package: { path: 'package.json' },
   sync: { remote: null },
   backlog: { path: 'docs/board/BACKLOG.md', auto: true, refreshSeconds: 5 },
   setupAt: null,
@@ -229,6 +232,31 @@ function backlogPathValue(raw: unknown): string {
   return value === '' ? 'docs/board/BACKLOG.md' : value
 }
 
+const DEFAULT_PACKAGE_PATH = 'package.json'
+
+/** package.path: только относительный путь внутри проекта, без .. и абсолютных путей. */
+function normalizePackagePath(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const value = raw.trim().replace(/\\/g, '/').replace(/^\.\//, '')
+  if (!value || value.startsWith('/') || /^[A-Za-z]:/.test(value)) return null
+  const parts = value.split('/')
+  if (parts.some((part) => part === '' || part === '..' || part === '.')) return null
+  return value
+}
+
+function packagePathValue(raw: unknown): string {
+  if (!isRecord(raw)) return DEFAULT_PACKAGE_PATH
+  return normalizePackagePath(raw.path) ?? DEFAULT_PACKAGE_PATH
+}
+
+function validatePackagePath(raw: string): string {
+  const value = normalizePackagePath(raw)
+  if (!value) {
+    throw new UserError(3, 'package.path: нужен относительный путь внутри проекта без ..')
+  }
+  return value
+}
+
 /** Интервал автообновления HTML: 0 — выключено, по умолчанию 5 секунд. */
 function refreshSecondsValue(raw: unknown): number {
   if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 0 || raw > 3600) return 5
@@ -257,6 +285,7 @@ function normalizeSettings(raw: unknown): BoardSettings {
       acceptance: structuredClone(DEFAULT_ACCEPTANCE),
       branches: { main: null, dev: null },
       git: true,
+      package: { path: 'package.json' },
       sync: { remote: null },
       backlog: { path: 'docs/board/BACKLOG.md', auto: true, refreshSeconds: 5 },
       setupAt: setupAtValue(raw.setupAt),
@@ -283,6 +312,7 @@ function normalizeSettings(raw: unknown): BoardSettings {
       dev: branchValue(branches.dev),
     },
     git: raw.git === false ? false : true,
+    package: { path: packagePathValue(raw.package) },
     sync: { remote: syncRemoteValue(isRecord(raw.sync) ? raw.sync.remote : null) },
     backlog: {
       path: backlogPathValue(isRecord(raw.backlog) ? raw.backlog.path : null),
@@ -404,6 +434,7 @@ export function updateSettings(
     runReview?: { mode?: RunReviewSetting }
     branches?: { main?: string | null; dev?: string | null }
     git?: boolean
+    package?: { path?: string }
     sync?: { remote?: string | null }
     backlog?: { path?: string; auto?: boolean; refreshSeconds?: number }
     review?: {
@@ -477,6 +508,12 @@ export function updateSettings(
           : current.branches.dev,
     },
     git: patch.git !== undefined ? patch.git : current.git,
+    package: {
+      path:
+        patch.package?.path !== undefined
+          ? validatePackagePath(patch.package.path)
+          : current.package.path,
+    },
     sync: {
       remote:
         patch.sync?.remote !== undefined ? syncRemoteValue(patch.sync.remote) : current.sync.remote,

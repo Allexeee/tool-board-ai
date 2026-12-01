@@ -262,6 +262,7 @@ board setup --max-spec 1500                         # порог для max-мо
 board setup --run-review none|self|subagent|auto    # run review: plan + код
 board setup --reviewer-model provider/model         # default-вариант ревьюера
 board setup --backlog-path docs/board/BACKLOG.md    # путь md-бэклога
+board setup --package-path app/package.json         # package.json проекта, если он вложенный
 board setup --backlog-refresh 5                     # автообновление HTML, сек (0 — выкл.)
 ```
 
@@ -271,6 +272,8 @@ board setup --backlog-refresh 5                     # автообновлени
 умолчанию. `self` — модель
 основной сессии; `subagent` — `reviewer.model` без `#variant`. Флаги
 `run end --review/--no-review` перекрывают настройку на один забег.
+
+`package.path` задаёт `package.json` проекта, если он лежит во вложенной папке; по умолчанию `package.json` в корне. `bump` обновляет версию и lock рядом с ним, а CHANGELOG берёт рядом или в корне. `release` сравнивает с тегом версию этого пакета, `doctor` предупреждает, если заданный путь не найден или версия не semver. Если в CHANGELOG есть `[Unreleased]`, его содержимое становится новой версией, а пустой раздел остаётся сверху.
 
 Старые `--review-after-run`/`--no-review-after-run` остаются алиасами
 `runReview.mode=subagent|none`.

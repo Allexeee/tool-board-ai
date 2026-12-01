@@ -62,6 +62,7 @@ export const AGENTS_BLOCK = [
   '- Плагин без shell делает версию, синхронизацию, релиз и аварийную сдачу: `board_bump`, `board_sync`, `board_release` с `package`/`no_review`/`reason`, `board_finish` с `no_merge`/`merge_commit`.',
   '- Заморозка (`board card freeze`) убирает merge из dev и исключает карточку из релиза; frozen виден в бэклоге отдельно. `unfreeze` возвращает merge и вливает dev в ветку; отмена frozen не делает повторный revert.',
   '- Версии — semver: `board bump patch|minor|major`; major — ломающие, minor — новые возможности, patch — исправления, документация и внутренние правки. `release` без версии новее последнего тега не проходит.',
+  '- Версия проекта: путь к `package.json` задаётся `package.path`; bump/release/doctor используют его. `[Unreleased]` в CHANGELOG переносится под новую версию.',
   '- После `board upgrade` или `board init --refresh` перескажи блок «Что нового» человеческим языком: 3–5 пунктов без флагов и CLI-жаргона; изменений нет — так и скажи. Затем одно действие: предложи `board_adopt` (он же `board adopt --check`), если проект ещё не приводили в порядок.',
   '- `board_adopt` ничего не создаёт: покажи план, получи согласие и примени его обычными командами; повторный запуск показывает остаток.',
   AGENTS_END,
@@ -827,7 +828,7 @@ export default Plugin.define({
 
       editor.add({
         name: 'setup',
-        description: 'Настройки доски: show|defaults|profile|reviewer-model|spec-review|max-spec|large-spec|run-review; model_variant/session_model — вместе с profile',
+        description: 'Настройки доски: show|defaults|profile|reviewer-model|spec-review|max-spec|large-spec|run-review|package-path; model_variant/session_model — вместе с profile',
         input: schema({
           action: { type: 'string' },
           value: { type: 'string' },
@@ -843,7 +844,7 @@ export default Plugin.define({
           const extra = []
           if (input.model_variant) extra.push('--model-variant', input.model_variant)
           if (input.session_model) extra.push('--session-model', input.session_model)
-          if (['profile', 'reviewer-model', 'spec-review', 'max-spec', 'large-spec', 'branch-main', 'branch-dev', 'sync', 'backlog-path', 'backlog-refresh', 'run-review'].includes(action)) {
+          if (['profile', 'reviewer-model', 'spec-review', 'max-spec', 'large-spec', 'branch-main', 'branch-dev', 'sync', 'backlog-path', 'backlog-refresh', 'run-review', 'package-path'].includes(action)) {
             return call(ctx, ['setup', '--' + action, value, ...extra], context)
           }
           if (action === 'review-after-run' || action === 'no-review-after-run' || action === 'backlog-auto' || action === 'no-backlog-auto') {

@@ -429,6 +429,7 @@ test('плагин: setup передаёт model_variant/session_model, card add
   assert.match(plugin, /session_model/)
   assert.match(plugin, /--model-variant/)
   assert.match(plugin, /--session-model/)
+  assert.match(plugin, /package-path/)
   assert.match(plugin, /нужен skill/)
 })
 

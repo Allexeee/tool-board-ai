@@ -1,4 +1,5 @@
 import { findProject } from '../../core/project.ts'
+import { readSettings } from '../../core/settings.ts'
 import { bumpVersion, type BumpKind } from '../../core/version.ts'
 import type { ParsedArgs } from '../args.ts'
 import { UserError } from '../errors.ts'
@@ -14,7 +15,7 @@ export default async function command(args: ParsedArgs) {
     throw new UserError(3, USAGE)
   }
 
-  const result = bumpVersion(project.root, kind)
+  const result = bumpVersion(project.root, kind, readSettings(project.root).package.path)
   ok(result, `${result.from} → ${result.to}`)
   return 0
 }
