@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { UserError } from '../cli/errors.ts'
 import { isRepo, runGit } from './git.ts'
 
@@ -40,33 +40,44 @@ function today(): string {
   return `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()}`
 }
 
-/** Bump semver в package.json, lock и CHANGELOG текущего проекта. */
-export function bumpVersion(root: string, kind: BumpKind): { from: string; to: string } {
+/** Bump semver в package.json проекта, его lock и CHANGELOG. */
+export function bumpVersion(
+  root: string,
+  kind: BumpKind,
+  packagePath = 'package.json',
+): { from: string; to: string } {
   if (isRepo(root) && runGit(root, ['status', '--porcelain']) !== '') {
     throw new UserError(3, 'рабочее дерево грязное: закоммитьте или откатите изменения перед bump')
   }
 
-  const packagePath = join(root, 'package.json')
-  if (!existsSync(packagePath)) {
-    throw new UserError(3, 'package.json не найден: bump работает в проекте с package.json')
+  const packageFile = join(root, packagePath)
+  if (!existsSync(packageFile)) {
+    throw new UserError(3, `package.json не найден: ${packagePath}`)
   }
-  const pkg = JSON.parse(readFileSync(packagePath, 'utf8')) as { version?: string }
+  const pkg = JSON.parse(readFileSync(packageFile, 'utf8')) as { version?: string }
   const from = pkg.version?.trim() ?? ''
   const to = nextVersion(from, kind)
 
-  const changelogCheck = join(root, 'CHANGELOG.md')
-  if (existsSync(changelogCheck)) {
-    const heading = `## v${to} — ${today()}`
-    const lines = readFileSync(changelogCheck, 'utf8').split(/\r?\n/)
+  const packageDir = dirname(packageFile)
+  const changelogNear = join(packageDir, 'CHANGELOG.md')
+  const changelogRoot = join(root, 'CHANGELOG.md')
+  const changelogPath = existsSync(changelogNear)
+    ? changelogNear
+    : existsSync(changelogRoot)
+      ? changelogRoot
+      : null
+  const heading = `## v${to} — ${today()}`
+  if (changelogPath) {
+    const lines = readFileSync(changelogPath, 'utf8').split(/\r?\n/)
     if (lines.some((line) => line.trim() === heading)) {
       throw new UserError(3, `запись ${heading} уже есть в CHANGELOG`)
     }
   }
 
   pkg.version = to
-  writeJson(packagePath, pkg)
+  writeJson(packageFile, pkg)
 
-  const lockPath = join(root, 'package-lock.json')
+  const lockPath = join(packageDir, 'package-lock.json')
   if (existsSync(lockPath)) {
     const lock = JSON.parse(readFileSync(lockPath, 'utf8')) as {
       version?: string
@@ -77,18 +88,21 @@ export function bumpVersion(root: string, kind: BumpKind): { from: string; to: s
     writeJson(lockPath, lock)
   }
 
-  const changelogPath = join(root, 'CHANGELOG.md')
-  if (existsSync(changelogPath)) {
+  if (changelogPath) {
     const lines = readFileSync(changelogPath, 'utf8').split(/\r?\n/)
-    const heading = `## v${to} — ${today()}`
-    if (lines.some((line) => line.trim() === heading)) {
-      throw new UserError(3, `запись ${heading} уже есть в CHANGELOG`)
-    }
-    const first = lines.findIndex((line) => line.startsWith('## '))
-    if (first === -1) {
-      lines.push(heading, '')
+    const unreleased = lines.findIndex(
+      (line) => line.trim() === '## [Unreleased]' || line.trim() === '## Unreleased',
+    )
+    if (unreleased >= 0) {
+      // [Unreleased] становится телом новой версии; пустой раздел остаётся сверху.
+      lines.splice(unreleased, 1, '## [Unreleased]', '', heading)
     } else {
-      lines.splice(first, 0, heading, '')
+      const first = lines.findIndex((line) => line.startsWith('## '))
+      if (first === -1) {
+        lines.push(heading, '')
+      } else {
+        lines.splice(first, 0, heading, '')
+      }
     }
     writeFileSync(changelogPath, `${lines.join('\n').replace(/\n+$/, '')}\n`, 'utf8')
   }

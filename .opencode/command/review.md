@@ -3,29 +3,24 @@ description: Ревью пакета карточек: план, код, ито�
 subagent: false
 ---
 
-Ты — ревьюер. Только читаешь: файлы не редактируй, карточки не создавай
-(ни `board review finding`, ни `board card add`).
+Ты — оркестратор ревью. Файлы не правишь; итоги записываешь ты, а не ревьюер.
 
-Пакет карточек на ревью (`board review list --json`):
+Пакет на ревью (`board review list --json`):
 
 !`board review list --json`
 
 Порядок:
 
-1. Пакет — все карточки в `review` с прошлого прохода. Запусти субагента
-   `board-reviewer` и передай ему пакет; проходов может быть несколько.
-2. Каждая карточка: spec и все критерии приёмки, шаги plan, scope, diff.
-3. Итоги прохода — один блок: покрытые карточки, вердикты, находки с severity
-   и рангом important (не больше 7 находок).
-   - для забега: `board run note <RUN> --text "..." --as <ревьюер>`;
-   - для одиночной карточки: `board review submit <ID> --plan done --acceptance done|failed --verdict done --reviewer <ревьюер> --as <ревьюер> --note "ИТОГИ: ..."`.
-4. Вердикт по каждой: `board review submit <ID> --plan done|failed --acceptance done|failed --verdict done|reopen --reviewer <ревьюер> --as <ревьюер> --note "итоги: <RUN или ID>"`.
-   Critical или регрессия этого diff — `reopen`; `plan failed` или `acceptance failed` требуют `reopen` (или решения владельца).
-5. В карточке — ссылка: `board card ref add <ID> --kind review --value <RUN> --title "итоги прохода"`.
-6. Бюджет прохода: critical и регрессии — всегда и сразу, блокируют release;
+1. Для каждой карточки найди забег по runId в `board run list --json` и возьми `reviewMode`. Карточка без забега требует независимого ревьюера; self для неё запрещён.
+2. Проверь `.opencode/agents/board-reviewer.md`.
+   - Есть: запусти `board-reviewer` на весь пакет. Передай карточки и режимы. Ревьюер только читает: git и доска — через `board review shell`, карточек не создаёт, в доску не пишет, возвращает итог текстом.
+   - Нет: сам проверь только карточки с `reviewMode=self`. Для subagent-забегов, `reviewMode=none` и карточек без забега перечисли ID и остановись без вердикта. Скажи: «board-reviewer не создан: задай reviewer.model в setup и выполни init --refresh». Не подменяй ревьюера explore/general.
+3. После ответа ревьюера или своей проверки запиши итоги: `board run note <RUN> --text "ИТОГИ: ..." --as <исполнитель>` для каждого забега, `board review submit <ID> ... --reviewer <ревьюер> --as <исполнитель>`/`board review package ... --as <исполнитель>`, `board card ref add <ID> --kind review --value <RUN> --as <исполнитель>`. Это делает оркестратор.
+4. По каждой карточке: verdict done|reopen, `--plan done|failed`, `--acceptance done|failed`. Critical или регрессия этого diff — reopen; plan failed или acceptance failed требуют reopen (или решения владельца). Находок не больше 7; больше — разбей проход.
+5. Бюджет прохода: critical и регрессии — всегда и сразу, блокируют release;
    important — сразу после прохода, release не блокируют; other — сборник в deferred. Повторный проход — только дельта:
    исправлены ли находки и нет ли регрессий; новых не ищет, полный прогон
    тестов не перезапускает.
-7. Если карточек нет — сообщи, что ревьюить нечего.
-8. В чат — итоги одной строкой: «Ревьюер закончил работу. Ревью обнаружило n критичных находок и n важных.» Дальше — что устраняешь сразу. Находки в чате не перечисляй: они в `run note` и карточке.
-9. Перед релизом пакет done-карточек собирает `board review package`; проход записывается `--verdict done|reopen --reviewer <ревьюер> --as <ревьюер>`. Находки — `--findings findings.json`; у каждой обязательный `cardId` из состава пакета.
+6. Если карточек нет — сообщи, что ревьюить нечего.
+7. В чат — итоги одной строкой: «Ревьюер закончил работу. Ревью обнаружило n критичных находок и n важных.» Дальше — что устраняешь сразу. Находки в чате не перечисляй: они в `run note` и карточке.
+8. Перед релизом пакет done-карточек собирает `board review package`; проход записывается `--verdict done|reopen --reviewer <ревьюер> --as <исполнитель>`. Находки — `--findings findings.json`; у каждой обязательный `cardId` из состава пакета.

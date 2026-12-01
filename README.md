@@ -176,7 +176,7 @@ board card scope add UI-1 src/extra.ts --as developer  # новый файл в 
 board finish UI-1 --as developer --summary "готово"
 board run next --as developer
 board run end --as developer [--review|--no-review]
-board run note RUN-1 --text "итоги прохода" --as reviewer
+board run note RUN-1 --text "итоги прохода" --as developer
 ```
 
 На старте забега агент пишет «Начинаю RUN-N» и по строке на карточку: `- ID — задача. Кратко, что будет сделано`. При взятии карточки — «Беру в работу ID. Сделаю: …»; если запрос пришёл во время работы — «Понял. Вношу … в карточку Y. Сейчас продолжаю X. Y будет в этом забеге / не будет». После finish — «Сделал ID: …». Ревью после `run end` запускается автоматически, отдельно его предлагать не нужно; любое следующее действие агент предлагает и ждёт утверждения владельца.
@@ -195,12 +195,12 @@ board run note RUN-1 --text "итоги прохода" --as reviewer
 
 ## Ревью
 
-`board review list --json` отдаёт пакет: карточки в `review` с spec, acceptance, plan, scope и **командой** `git diff <merge>^1 <merge>` — diff ревьюер выполняет через `board review shell git diff …`. `/spec-review` проверяет полноту spec до approve, `/review` — проход по пакету:
+`board review list --json` отдаёт пакет: карточки в `review` с spec, acceptance, plan, scope и **командой** `git diff <merge>^1 <merge>` — diff ревьюер выполняет через `board review shell git diff …`. `/spec-review` проверяет полноту spec до approve, `/review` — проход по пакету. Режим берётся из забега: `self` работает без субагента, `subagent` требует созданного `board-reviewer`; если агента нет — задайте модель ревьюера и обновите файлы.
 
 ```bash
-board run note RUN-1 --text "ИТОГИ: покрытые карточки, вердикты, находки" --as reviewer
-board review submit UI-1 --plan done --verdict done --note "итоги: RUN-1" --reviewer reviewer --as reviewer
-board card ref add UI-1 --kind review --value RUN-1 --title "итоги прохода"
+board run note RUN-1 --text "ИТОГИ: покрытые карточки, вердикты, находки" --as developer
+board review submit UI-1 --plan done --verdict done --note "итоги: RUN-1" --reviewer reviewer --as developer
+board card ref add UI-1 --kind review --value RUN-1 --as developer --title "итоги прохода"
 ```
 
 Ревьюер только читает: карточек не создаёт, в доску не пишет и возвращает итог текстом. Команды выше выполняет оркестратор. Обёртка `board review shell` разрешает только чтение git и доски по allow-list, внешний diff из `.git/config` отключён. Бюджет прохода: первый проход полный; повторный — только дельта (исправлены ли находки и нет ли регрессий от фикса), новых он не ищет. Critical чинится сразу и блокирует релиз; important чинится сразу же, но релиз не блокирует; other — сборник `review notes` в `deferred`. Код принимает не больше 7 находок за проход; больше — ошибка «разбей проход», а не молчаливое обрезание. Вердикт проверяет независимость: ревьюер не держатель и не прошлый держатель карточки; только в self-режиме забега держатель пишет собственный вердикт.
@@ -210,7 +210,7 @@ board card ref add UI-1 --kind review --value RUN-1 --title "итоги прох
 ```bash
 board review package                       # состав: ID, заголовок, merge-коммит
 board review package --since <ref>         # другая база вместо main
-board review package --verdict done --reviewer reviewer --as reviewer --note "ИТОГИ: ..."
+board review package --verdict done --reviewer reviewer --as developer --note "ИТОГИ: ..."
 ```
 
 Проход пишется одной записью `review.package`: карточки, коммиты, вердикт, находки. Пакет собирает карточки, чьи коммиты ещё не покрыты проходом с `done`; `release` требует, чтобы все коммиты релиза были покрыты. Отказ владельца — `release --no-review --reason "..."` с событием `release.review_waived`.
@@ -262,6 +262,7 @@ board setup --max-spec 1500                         # порог для max-мо
 board setup --run-review none|self|subagent|auto    # run review: plan + код
 board setup --reviewer-model provider/model         # default-вариант ревьюера
 board setup --backlog-path docs/board/BACKLOG.md    # путь md-бэклога
+board setup --package-path app/package.json         # package.json проекта, если он вложенный
 board setup --backlog-refresh 5                     # автообновление HTML, сек (0 — выкл.)
 ```
 
@@ -271,6 +272,8 @@ board setup --backlog-refresh 5                     # автообновлени
 умолчанию. `self` — модель
 основной сессии; `subagent` — `reviewer.model` без `#variant`. Флаги
 `run end --review/--no-review` перекрывают настройку на один забег.
+
+`package.path` задаёт `package.json` проекта, если он лежит во вложенной папке; по умолчанию `package.json` в корне. `bump` обновляет версию и lock рядом с ним, а CHANGELOG берёт рядом или в корне. `release` сравнивает с тегом версию этого пакета, `doctor` предупреждает, если заданный путь не найден или версия не semver. Если в CHANGELOG есть `[Unreleased]`, его содержимое становится новой версией, а пустой раздел остаётся сверху.
 
 Старые `--review-after-run`/`--no-review-after-run` остаются алиасами
 `runReview.mode=subagent|none`.

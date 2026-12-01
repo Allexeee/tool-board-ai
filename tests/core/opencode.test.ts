@@ -6,8 +6,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   AGENTS_BLOCK,
+  COMMAND_SOURCE,
   OPENCODE_FILES,
   PLUGIN_SOURCE,
+  SPEC_REVIEW_COMMAND_SOURCE,
   auditorAgentSource,
   reviewerAgentSource,
   writeOpenCodeFiles,
@@ -101,6 +103,17 @@ test('документация открывает бэклог через browse
   for (const file of ['AGENTS.md', '.opencode/skills/board-now/SKILL.md', 'README.md']) {
     const text = readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8')
     assert.match(text, /browser\.tabs\.open/, file)
+  }
+})
+
+test('команды review и spec-review совпадают с шаблонами', () => {
+  const eol = (text: string): string => text.replace(/\r\n/g, '\n')
+  for (const [relative, source] of [
+    ['.opencode/command/review.md', COMMAND_SOURCE],
+    ['.opencode/command/spec-review.md', SPEC_REVIEW_COMMAND_SOURCE],
+  ] as const) {
+    const committed = readFileSync(new URL(`../../${relative}`, import.meta.url), 'utf8')
+    assert.equal(eol(committed), eol(source), relative)
   }
 })
 
@@ -246,13 +259,20 @@ test('навыки говорят, когда продлевать lease', () =>
   assert.match(read('board-run'), /touch/)
 })
 
-test('команда ревью упоминает review list и review submit', () => {
+test('команда ревью упоминает review list, review submit и оркестратор', () => {
   const root = tmp()
   writeOpenCodeFiles(root)
   const command = readFileSync(join(root, '.opencode', 'command', 'review.md'), 'utf8')
   assert.match(command, /review list/)
   assert.match(command, /review submit/)
-  assert.match(command, /review finding/)
+  assert.match(command, /board run note/)
+  assert.match(command, /reviewMode/)
+  assert.match(command, /reviewMode=none/)
+  assert.match(command, /--as <исполнитель>/)
+  assert.match(command, /на весь пакет/)
+  assert.match(command, /перечисли ID и остановись без вердикта/)
+  assert.match(command, /board-reviewer\.md/)
+  assert.doesNotMatch(command, /Ты — ревьюер/)
 })
 
 test('плагин передаёт модель сессии в CLI', () => {
@@ -409,6 +429,7 @@ test('плагин: setup передаёт model_variant/session_model, card add
   assert.match(plugin, /session_model/)
   assert.match(plugin, /--model-variant/)
   assert.match(plugin, /--session-model/)
+  assert.match(plugin, /package-path/)
   assert.match(plugin, /нужен skill/)
 })
 
@@ -541,11 +562,16 @@ test('spec-review и review команды — оркестраторы с plan/
   assert.match(spec, /--no-decisions/)
   assert.match(spec, /needs_confirmation/)
   assert.match(spec, /открытые вопросы/)
+  assert.match(spec, /board-reviewer\.md/)
+  assert.match(spec, /board review shell/)
+  assert.match(spec, /передай ему карточку, spec и acceptance/)
   assert.match(spec, /При `reopen` submit не делай/)
   assert.match(review, /subagent: false/)
   assert.match(review, /--plan done\|failed/)
   assert.match(review, /acceptance|критери/)
-  assert.match(review, /board-reviewer/)
+  assert.match(review, /board-reviewer\.md/)
+  assert.match(review, /reviewMode/)
+  assert.match(review, /оркестратор/)
 })
 
 test('команда setup описывает режимы ревьюеров', () => {
@@ -813,12 +839,16 @@ test('команда ревью описывает пакет, бюджет и �
   const root = tmp()
   writeOpenCodeFiles(root)
   const command = readFileSync(join(root, '.opencode', 'command', 'review.md'), 'utf8')
-  assert.match(command, /Только читаешь/)
+  assert.match(command, /оркестратор/)
   assert.match(command, /board run note/)
   assert.match(command, /--reviewer/)
-  assert.match(command, /7 находок/)
+  assert.match(command, /не больше 7/)
   assert.match(command, /--kind review/)
   assert.match(command, /только дельта/)
+  assert.match(command, /board review shell/)
+  assert.match(command, /reviewMode/)
+  assert.doesNotMatch(command, /Ты — ревьюер/)
+  assert.doesNotMatch(command, /Запусти субагента/)
 })
 
 test('AGENTS и board-work: продолжение done-карточки и defect', () => {

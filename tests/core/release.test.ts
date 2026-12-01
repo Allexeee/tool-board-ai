@@ -422,6 +422,19 @@ test('release ждёт приёмку владельцем и проходит �
   assert.equal(release(db, root, 'owner').commit.length, 40)
 })
 
+test('release берёт версию из package.path вложенного пакета', (t) => {
+  const { root, db } = repoBoard(t)
+  mkdirSync(join(root, 'app'), { recursive: true })
+  writeFileSync(join(root, 'app', 'package.json'), JSON.stringify({ version: '1.0.0' }))
+  updateSettings(root, { package: { path: 'app/package.json' } })
+  runGit(root, ['tag', 'v1.0.0'])
+
+  assert.throws(
+    () => release(db, root, 'owner', { noReview: true, reason: 'тест' }),
+    /версия 1\.0\.0.*v1\.0\.0/,
+  )
+})
+
 test('release ставит тег версии и требует bump перед повторным релизом', (t) => {
   const { root, db } = repoBoard(t)
   merged(root, db, 'done', 'developer')

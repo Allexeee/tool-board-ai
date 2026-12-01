@@ -563,7 +563,7 @@ export default Plugin.define({
 
       editor.add({
         name: 'setup',
-        description: 'Настройки доски: show|defaults|profile|reviewer-model|spec-review|max-spec|large-spec|run-review; model_variant/session_model — вместе с profile',
+        description: 'Настройки доски: show|defaults|profile|reviewer-model|spec-review|max-spec|large-spec|run-review|package-path; model_variant/session_model — вместе с profile',
         input: schema({
           action: { type: 'string' },
           value: { type: 'string' },
@@ -579,7 +579,7 @@ export default Plugin.define({
           const extra = []
           if (input.model_variant) extra.push('--model-variant', input.model_variant)
           if (input.session_model) extra.push('--session-model', input.session_model)
-          if (['profile', 'reviewer-model', 'spec-review', 'max-spec', 'large-spec', 'branch-main', 'branch-dev', 'sync', 'backlog-path', 'backlog-refresh', 'run-review'].includes(action)) {
+          if (['profile', 'reviewer-model', 'spec-review', 'max-spec', 'large-spec', 'branch-main', 'branch-dev', 'sync', 'backlog-path', 'backlog-refresh', 'run-review', 'package-path'].includes(action)) {
             return call(ctx, ['setup', '--' + action, value, ...extra], context)
           }
           if (action === 'review-after-run' || action === 'no-review-after-run' || action === 'backlog-auto' || action === 'no-backlog-auto') {

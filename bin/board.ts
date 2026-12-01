@@ -83,7 +83,7 @@ const COMMAND_HELP: Record<string, string> = {
   'finish': 'board finish <ID> --as <исполнитель> --summary "..." [--no-merge] [--merge-commit <sha>] [--no-review --on-instruction "..."]',
   'run start': 'board run start --as <исполнитель> (--cards ID,ID | --suggest 1|2|3)',
   'run release': 'board run release <RUN> --as <id> --on-instruction "..." --reason "..."',
-  'run note': 'board run note <RUN> --text "..." --as <ревьюер>',
+  'run note': 'board run note <RUN> --text "..." --as <исполнитель>',
   'queue move': 'board queue move <ID> --before <ID> | --top | --bottom',
   'group add': 'board group add <PREFIX> [--name <название>] [--as <id>]',
   'group rename':
@@ -112,7 +112,7 @@ const COMMAND_HELP: Record<string, string> = {
   'release': 'board release --as <id> --on-instruction "..." [--package <executor|skill>] [--no-review --reason "..."]',
   'bump': 'board bump patch|minor|major',
   setup:
-    'board setup [--show] [--defaults] [--profile auto|low|default|high|max|custom] [--model-variant low|default|high|max] [--session-model provider/model] [--spec-review auto|none|self|subagent] [--max-spec N] [--large-spec N] [--branch-main NAME] [--branch-dev NAME] [--sync <git-url>] [--backlog-path <path>] [--backlog-refresh <sec>] [--backlog-auto|--no-backlog-auto] [--run-review ...] [--reviewer-model provider/model]',
+    'board setup [--show] [--defaults] [--profile auto|low|default|high|max|custom] [--model-variant low|default|high|max] [--session-model provider/model] [--spec-review auto|none|self|subagent] [--max-spec N] [--large-spec N] [--branch-main NAME] [--branch-dev NAME] [--sync <git-url>] [--backlog-path <path>] [--package-path <path>] [--backlog-refresh <sec>] [--backlog-auto|--no-backlog-auto] [--run-review ...] [--reviewer-model provider/model]',
   backup: 'board backup [path]',
   export: 'board export [--format json|md] [--out path] [--md]',
   'sync push': 'board sync push — копия базы в приватный git',

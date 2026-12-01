@@ -31,6 +31,7 @@ function decision(overrides: Partial<SetupDecision> = {}): SetupDecision {
     acceptance: { rules: [] },
     branches: { main: null, dev: null },
     git: true,
+    package: { path: 'package.json' },
     sync: { remote: null },
     backlog: { path: 'docs/board/BACKLOG.md', auto: true, refreshSeconds: 5 },
     setupAt: null,
