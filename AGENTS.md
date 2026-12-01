@@ -40,6 +40,7 @@
 - Плагин без shell делает версию, синхронизацию, релиз и аварийную сдачу: `board_bump`, `board_sync`, `board_release` с `package`/`no_review`/`reason`, `board_finish` с `no_merge`/`merge_commit`.
 - Заморозка (`board card freeze`) убирает merge из dev и исключает карточку из релиза; frozen виден в бэклоге отдельно. `unfreeze` возвращает merge и вливает dev в ветку; отмена frozen не делает повторный revert.
 - Версии — semver: `board bump patch|minor|major`; major — ломающие, minor — новые возможности, patch — исправления, документация и внутренние правки. `release` без версии новее последнего тега не проходит.
+- Версия проекта: путь к `package.json` задаётся `package.path`; bump/release/doctor используют его. `[Unreleased]` в CHANGELOG переносится под новую версию.
 - После `board upgrade` или `board init --refresh` перескажи блок «Что нового» человеческим языком: 3–5 пунктов без флагов и CLI-жаргона; изменений нет — так и скажи. Затем одно действие: предложи `board_adopt` (он же `board adopt --check`), если проект ещё не приводили в порядок.
 - `board_adopt` ничего не создаёт: покажи план, получи согласие и примени его обычными командами; повторный запуск показывает остаток.
 <!-- board:end -->

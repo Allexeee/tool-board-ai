@@ -52,8 +52,10 @@ test('setup: все режимы обновляются флагами', (t) => 
     '--large-spec', '4000',
     '--run-review', 'subagent',
     '--reviewer-model', 'opencode-go/deepseek-v4.1-flash',
+    '--package-path', 'app/package.json',
   ])
   assert.deepEqual(updated.reviewer, { model: 'opencode-go/deepseek-v4.1-flash' })
+  assert.deepEqual(updated.package, { path: 'app/package.json' })
   assert.deepEqual(updated.specReview, { mode: 'self', maxSpecChars: 2000, largeSpecChars: 4000 })
   assert.deepEqual(updated.runReview, { mode: 'subagent' })
   assert.match(String(updated.setupAt), /^\d{4}-\d{2}-\d{2}T/)

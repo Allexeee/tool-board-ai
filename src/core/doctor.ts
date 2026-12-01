@@ -1,5 +1,5 @@
 ﻿import type { DatabaseSync } from 'node:sqlite'
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { listCards } from './cards.ts'
@@ -12,6 +12,7 @@ import { hasReviewVerdict, hasReviewWaiver, packageCovers } from './review.ts'
 import { findingsScope, modelContext } from './review-policy.ts'
 import { SCHEMA_VERSION, schemaVersionOf } from './schema.ts'
 import { readSettings } from './settings.ts'
+import { parseSemver } from './version.ts'
 import { tagExists } from './tags.ts'
 import { CONFLICTING_SKILLS_ADVICE, conflictingSkillsDisabled, SUPERPOWERS_ADVICE, superpowersConfigured } from './superpowers.ts'
 
@@ -77,10 +78,33 @@ export function doctorData(
   }
 
   checkCards(db, warnings, findingsScope(settings, modelContext(process.env)))
+  checkProjectPackage(root, settings, warnings)
   checkAcceptance(db, root, settings, warnings)
   checkQueues(db, warnings)
 
   return { errors, warnings, recommendations }
+}
+
+/** package.path: явно заданный путь должен существовать и содержать semver. */
+function checkProjectPackage(
+  root: string,
+  settings: ReturnType<typeof readSettings>,
+  warnings: string[],
+): void {
+  const explicit = settings.package.path !== 'package.json'
+  const path = resolve(root, settings.package.path)
+  if (!existsSync(path)) {
+    if (explicit) warnings.push(`package.path не найден: ${settings.package.path}`)
+    return
+  }
+  try {
+    const version = (JSON.parse(readFileSync(path, 'utf8')) as { version?: unknown }).version
+    if (typeof version !== 'string' || parseSemver(version) === null) {
+      warnings.push(`версия в ${settings.package.path} не semver: нужен X.Y.Z`)
+    }
+  } catch {
+    warnings.push(`package.path не читается: ${settings.package.path}`)
+  }
 }
 
 /** Приёмка: согласованность флага, статуса и правил проекта. */

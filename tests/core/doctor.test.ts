@@ -10,6 +10,7 @@ import { openDb } from '../../src/core/db.ts'
 import { doctorData } from '../../src/core/doctor.ts'
 import { ensureWorktree, runGit } from '../../src/core/git.ts'
 import { initProject } from '../../src/core/project.ts'
+import { updateSettings } from '../../src/core/settings.ts'
 
 /** Репозиторий (main+dev) с настроенной доской: `.board/board.db` и владелец. */
 function makeBoardRepo() {
@@ -165,6 +166,22 @@ test('doctorData: нет владельца — ошибка', () => {
     board.db.prepare("delete from executors where id = 'owner'").run()
     const data = doctorData(board.db, board.root)
     assert.ok(data.errors.some((e) => e.includes('owner')), data.errors.join(' | '))
+  } finally {
+    board.close()
+  }
+})
+
+test('doctorData: package.path вложенного пакета', () => {
+  const board = makeBoardRepo()
+  try {
+    updateSettings(board.root, { package: { path: 'app/package.json' } })
+    let data = doctorData(board.db, board.root)
+    assert.ok(data.warnings.some((w) => w.includes('package.path не найден')), data.warnings.join(' | '))
+
+    mkdirSync(join(board.root, 'app'), { recursive: true })
+    writeFileSync(join(board.root, 'app', 'package.json'), JSON.stringify({ version: '1.0' }))
+    data = doctorData(board.db, board.root)
+    assert.ok(data.warnings.some((w) => w.includes('не semver')), data.warnings.join(' | '))
   } finally {
     board.close()
   }
