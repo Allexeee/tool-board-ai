@@ -83,7 +83,7 @@ const COMMAND_HELP: Record<string, string> = {
   'finish': 'board finish <ID> --as <исполнитель> --summary "..." [--no-merge] [--merge-commit <sha>] [--no-review --on-instruction "..."]',
   'run start': 'board run start --as <исполнитель> (--cards ID,ID | --suggest 1|2|3)',
   'run release': 'board run release <RUN> --as <id> --on-instruction "..." --reason "..."',
-  'run note': 'board run note <RUN> --text "..." --as <ревьюер>',
+  'run note': 'board run note <RUN> --text "..." --as <исполнитель>',
   'queue move': 'board queue move <ID> --before <ID> | --top | --bottom',
   'group add': 'board group add <PREFIX> [--name <название>] [--as <id>]',
   'group rename':

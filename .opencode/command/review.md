@@ -14,8 +14,8 @@ subagent: false
 1. Для каждой карточки найди забег по runId в `board run list --json` и возьми `reviewMode`. Карточка без забега требует независимого ревьюера; self для неё запрещён.
 2. Проверь `.opencode/agents/board-reviewer.md`.
    - Есть: запусти `board-reviewer` на весь пакет. Передай карточки и режимы. Ревьюер только читает: git и доска — через `board review shell`, карточек не создаёт, в доску не пишет, возвращает итог текстом.
-   - Нет: сам проверь только карточки с `reviewMode=self`. Для subagent-забегов и карточек без забега перечисли ID и остановись без вердикта. Скажи: «board-reviewer не создан: задай reviewer.model в setup и выполни init --refresh». Не подменяй ревьюера explore/general.
-3. После ответа ревьюера или своей проверки запиши итоги: `board run note` для каждого забега, `board review submit`/`board review package`, `board card ref add <ID> --kind review --value <RUN>`. Это делает оркестратор.
+   - Нет: сам проверь только карточки с `reviewMode=self`. Для subagent-забегов, `reviewMode=none` и карточек без забега перечисли ID и остановись без вердикта. Скажи: «board-reviewer не создан: задай reviewer.model в setup и выполни init --refresh». Не подменяй ревьюера explore/general.
+3. После ответа ревьюера или своей проверки запиши итоги: `board run note <RUN> --text "ИТОГИ: ..." --as <исполнитель>` для каждого забега, `board review submit <ID> ... --reviewer <ревьюер> --as <исполнитель>`/`board review package ... --as <исполнитель>`, `board card ref add <ID> --kind review --value <RUN> --as <исполнитель>`. Это делает оркестратор.
 4. По каждой карточке: verdict done|reopen, `--plan done|failed`, `--acceptance done|failed`. Critical или регрессия этого diff — reopen; plan failed или acceptance failed требуют reopen (или решения владельца). Находок не больше 7; больше — разбей проход.
 5. Бюджет прохода: critical и регрессии — всегда и сразу, блокируют release;
    important — сразу после прохода, release не блокируют; other — сборник в deferred. Повторный проход — только дельта:
