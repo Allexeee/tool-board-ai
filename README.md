@@ -198,9 +198,9 @@ board run note RUN-1 --text "итоги прохода" --as reviewer
 `board review list --json` отдаёт пакет: карточки в `review` с spec, acceptance, plan, scope и **командой** `git diff <merge>^1 <merge>` — diff ревьюер выполняет через `board review shell git diff …`. `/spec-review` проверяет полноту spec до approve, `/review` — проход по пакету. Режим берётся из забега: `self` работает без субагента, `subagent` требует созданного `board-reviewer`; если агента нет — задайте модель ревьюера и обновите файлы.
 
 ```bash
-board run note RUN-1 --text "ИТОГИ: покрытые карточки, вердикты, находки" --as reviewer
-board review submit UI-1 --plan done --verdict done --note "итоги: RUN-1" --reviewer reviewer --as reviewer
-board card ref add UI-1 --kind review --value RUN-1 --title "итоги прохода"
+board run note RUN-1 --text "ИТОГИ: покрытые карточки, вердикты, находки" --as developer
+board review submit UI-1 --plan done --verdict done --note "итоги: RUN-1" --reviewer reviewer --as developer
+board card ref add UI-1 --kind review --value RUN-1 --as developer --title "итоги прохода"
 ```
 
 Ревьюер только читает: карточек не создаёт, в доску не пишет и возвращает итог текстом. Команды выше выполняет оркестратор. Обёртка `board review shell` разрешает только чтение git и доски по allow-list, внешний diff из `.git/config` отключён. Бюджет прохода: первый проход полный; повторный — только дельта (исправлены ли находки и нет ли регрессий от фикса), новых он не ищет. Critical чинится сразу и блокирует релиз; important чинится сразу же, но релиз не блокирует; other — сборник `review notes` в `deferred`. Код принимает не больше 7 находок за проход; больше — ошибка «разбей проход», а не молчаливое обрезание. Вердикт проверяет независимость: ревьюер не держатель и не прошлый держатель карточки; только в self-режиме забега держатель пишет собственный вердикт.
