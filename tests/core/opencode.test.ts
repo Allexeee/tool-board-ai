@@ -269,6 +269,8 @@ test('команда ревью упоминает review list, review submit и
   assert.match(command, /reviewMode/)
   assert.match(command, /reviewMode=none/)
   assert.match(command, /--as <исполнитель>/)
+  assert.match(command, /на весь пакет/)
+  assert.match(command, /перечисли ID и остановись без вердикта/)
   assert.match(command, /board-reviewer\.md/)
   assert.doesNotMatch(command, /Ты — ревьюер/)
 })
