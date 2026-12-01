@@ -195,7 +195,7 @@ board run note RUN-1 --text "итоги прохода" --as reviewer
 
 ## Ревью
 
-`board review list --json` отдаёт пакет: карточки в `review` с spec, acceptance, plan, scope и **командой** `git diff <merge>^1 <merge>` — diff ревьюер выполняет через `board review shell git diff …`. `/spec-review` проверяет полноту spec до approve, `/review` — проход по пакету:
+`board review list --json` отдаёт пакет: карточки в `review` с spec, acceptance, plan, scope и **командой** `git diff <merge>^1 <merge>` — diff ревьюер выполняет через `board review shell git diff …`. `/spec-review` проверяет полноту spec до approve, `/review` — проход по пакету. Режим берётся из забега: `self` работает без субагента, `subagent` требует созданного `board-reviewer`; если агента нет — задайте модель ревьюера и обновите файлы.
 
 ```bash
 board run note RUN-1 --text "ИТОГИ: покрытые карточки, вердикты, находки" --as reviewer

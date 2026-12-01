@@ -246,13 +246,16 @@ test('навыки говорят, когда продлевать lease', () =>
   assert.match(read('board-run'), /touch/)
 })
 
-test('команда ревью упоминает review list и review submit', () => {
+test('команда ревью упоминает review list, review submit и оркестратор', () => {
   const root = tmp()
   writeOpenCodeFiles(root)
   const command = readFileSync(join(root, '.opencode', 'command', 'review.md'), 'utf8')
   assert.match(command, /review list/)
   assert.match(command, /review submit/)
-  assert.match(command, /review finding/)
+  assert.match(command, /board run note/)
+  assert.match(command, /reviewMode/)
+  assert.match(command, /board-reviewer\.md/)
+  assert.doesNotMatch(command, /Ты — ревьюер/)
 })
 
 test('плагин передаёт модель сессии в CLI', () => {
@@ -541,11 +544,15 @@ test('spec-review и review команды — оркестраторы с plan/
   assert.match(spec, /--no-decisions/)
   assert.match(spec, /needs_confirmation/)
   assert.match(spec, /открытые вопросы/)
+  assert.match(spec, /board-reviewer\.md/)
+  assert.match(spec, /board review shell/)
   assert.match(spec, /При `reopen` submit не делай/)
   assert.match(review, /subagent: false/)
   assert.match(review, /--plan done\|failed/)
   assert.match(review, /acceptance|критери/)
-  assert.match(review, /board-reviewer/)
+  assert.match(review, /board-reviewer\.md/)
+  assert.match(review, /reviewMode/)
+  assert.match(review, /оркестратор/)
 })
 
 test('команда setup описывает режимы ревьюеров', () => {
@@ -813,12 +820,16 @@ test('команда ревью описывает пакет, бюджет и �
   const root = tmp()
   writeOpenCodeFiles(root)
   const command = readFileSync(join(root, '.opencode', 'command', 'review.md'), 'utf8')
-  assert.match(command, /Только читаешь/)
+  assert.match(command, /оркестратор/)
   assert.match(command, /board run note/)
   assert.match(command, /--reviewer/)
-  assert.match(command, /7 находок/)
+  assert.match(command, /не больше 7/)
   assert.match(command, /--kind review/)
   assert.match(command, /только дельта/)
+  assert.match(command, /board review shell/)
+  assert.match(command, /reviewMode/)
+  assert.doesNotMatch(command, /Ты — ревьюер/)
+  assert.doesNotMatch(command, /Запусти субагента/)
 })
 
 test('AGENTS и board-work: продолжение done-карточки и defect', () => {
