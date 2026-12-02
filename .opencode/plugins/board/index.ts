@@ -346,6 +346,13 @@ function queueArgs(input) {
     if (input.top) args.push('--top')
     if (input.bottom) args.push('--bottom')
   }
+  if (input.action === 'skip') {
+    if (input.id) args.push(input.id)
+    flag(args, 'reason', input.reason)
+    flag(args, 'before', input.before)
+    if (input.bottom) args.push('--bottom')
+    flag(args, 'as', input.as)
+  }
   return args
 }
 
@@ -765,13 +772,15 @@ export default Plugin.define({
 
       editor.add({
         name: 'queue',
-        description: 'Очередь: move|reorder',
+        description: 'Очередь: move|reorder|skip',
         input: schema({
           action: { type: 'string' },
           id: { type: 'string' },
           before: { type: 'string' },
           top: { type: 'boolean' },
           bottom: { type: 'boolean' },
+          reason: { type: 'string' },
+          as: { type: 'string' },
         }, ['action']),
         execute: (input, context) => call(ctx, queueArgs(input), context),
       })

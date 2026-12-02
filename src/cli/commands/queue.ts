@@ -1,13 +1,22 @@
 import { getCard } from '../../core/cards.ts'
 import { openDb } from '../../core/db.ts'
 import { findProject } from '../../core/project.ts'
-import { cardQueueClass, listQueue, moveCard, reorderQueue } from '../../core/queue.ts'
+import {
+  cardQueueClass,
+  listQueue,
+  moveCard,
+  reorderQueue,
+  skipCard,
+} from '../../core/queue.ts'
 import type { Card } from '../../core/types.ts'
+import { actorFlag } from '../authority.ts'
 import { boolFlag, stringFlag, type ParsedArgs } from '../args.ts'
 import { UserError } from '../errors.ts'
 import { ok } from '../output.ts'
 
-const USAGE = 'использование: board queue move UI-4 --before UI-2|--top|--bottom'
+const USAGE = 'использование: board queue move UI-4 --before UI-2|--top|--bottom | queue skip UI-4 --reason "..." --as <исполнитель>'
+const SKIP_USAGE =
+  'использование: board queue skip UI-4 --reason «почему пропущена» [--before UI-2|--bottom] --as <исполнитель>'
 
 export default async function command(args: ParsedArgs) {
   const project = findProject(process.cwd())
@@ -40,9 +49,38 @@ export default async function command(args: ParsedArgs) {
     return 0
   }
 
+  const skip = (args: ParsedArgs): number => {
+    const id = args.positionals[0]
+    if (!id) throw new UserError(3, SKIP_USAGE)
+
+    const reason = stringFlag(args, 'reason')
+    if (reason === undefined) {
+      throw new UserError(3, 'нужна причина пропуска: --reason «почему пропущена»')
+    }
+    const before = stringFlag(args, 'before')
+    if (args.flags['before'] !== undefined && before === undefined) {
+      throw new UserError(3, '--before требует ID карточки')
+    }
+    const actor = actorFlag(args, SKIP_USAGE)
+
+    const card = skipCard(db, {
+      id,
+      actor,
+      reason,
+      before,
+      bottom: boolFlag(args, 'bottom'),
+    })
+    ok(
+      card,
+      `${card.id} · позиция ${card.position ?? '—'} · пропуск: ${card.skipReason}`,
+    )
+    return 0
+  }
+
   try {
     if (args.sub === 'move') return move(args)
     if (args.sub === 'reorder') return reorder()
+    if (args.sub === 'skip') return skip(args)
     throw new UserError(3, USAGE)
   } finally {
     db.close()

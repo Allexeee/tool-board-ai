@@ -16,6 +16,48 @@ const HIDDEN: CardStatus[] = ['cancelled', 'deferred', 'frozen', 'done']
 /** Сколько часов назад считаем «недавно готово» (примерно сессия). */
 const DONE_WINDOW_HOURS = 12
 
+export type BacklogGroupKey =
+  | 'review'
+  | 'acceptance'
+  | 'work'
+  | 'approval'
+  | 'queue'
+  | 'blocked'
+  | 'waiting'
+  | 'other'
+
+interface BacklogGroupDef {
+  key: BacklogGroupKey
+  label: string
+  statuses: readonly CardStatus[]
+}
+
+/** Порядок групп внутри навыка: группа важнее зависимостей и позиции. */
+export const BACKLOG_GROUPS: readonly BacklogGroupDef[] = [
+  { key: 'review', label: 'Ожидает финального ревью', statuses: ['review'] },
+  { key: 'acceptance', label: 'Ожидает приёмки', statuses: ['acceptance'] },
+  { key: 'work', label: 'В работе', statuses: ['booked', 'in_progress'] },
+  { key: 'approval', label: 'Требует подтверждения', statuses: ['approval'] },
+  { key: 'queue', label: 'Очередь и запросы', statuses: ['new', 'shaping', 'ready'] },
+  { key: 'blocked', label: 'Заблокировано', statuses: ['blocked'] },
+  { key: 'waiting', label: 'Ждёт', statuses: ['waiting'] },
+  { key: 'other', label: 'Прочее', statuses: [] },
+]
+
+const GROUP_BY_STATUS = new Map<CardStatus, BacklogGroupDef>()
+for (const group of BACKLOG_GROUPS) {
+  for (const status of group.statuses) GROUP_BY_STATUS.set(status, group)
+}
+
+function groupOf(card: Card): BacklogGroupDef {
+  return GROUP_BY_STATUS.get(card.status) ?? BACKLOG_GROUPS[BACKLOG_GROUPS.length - 1]
+}
+
+function groupRank(card: Card): number {
+  const key = groupOf(card).key
+  return BACKLOG_GROUPS.findIndex((group) => group.key === key)
+}
+
 const SKILL_LABEL: Record<string, string> = {
   owner: 'владельца',
 }
@@ -26,6 +68,8 @@ export interface BacklogRow {
   status: string
   statusKey: CardStatus
   note: string
+  group: BacklogGroupKey
+  groupLabel: string
   /** Счётчик ручных понижений. */
   demons: number
   /** Будущие действия владельца: подтверждение и/или приёмка. */
@@ -96,12 +140,13 @@ function score(card: Card): number {
 function noteFor(db: DatabaseSync, card: Card): string {
   if (card.status === 'waiting') {
     const deps = listDeps(db, card.id)
-    return deps.length > 0 ? `ждёт: ${deps.join(', ')}` : ''
+    const skip = card.skipReason === null ? '' : ` · ${card.skipReason}`
+    return deps.length > 0 ? `ждёт: ${deps.join(', ')}${skip}` : cell(card.skipReason ?? '')
   }
   if (card.status === 'blocked' || card.status === 'deferred' || card.status === 'frozen') {
-    return cell(card.note ?? '')
+    return cell(card.note ?? card.skipReason ?? '')
   }
-  return ''
+  return cell(card.skipReason ?? '')
 }
 
 function ownerActions(card: Card): BacklogRow['ownerActions'] {
@@ -115,12 +160,15 @@ function ownerActions(card: Card): BacklogRow['ownerActions'] {
 }
 
 function row(db: DatabaseSync, card: Card): BacklogRow {
+  const group = groupOf(card)
   return {
     id: card.id,
     title: card.title,
     status: STATUS_LABEL[card.status] ?? String(card.status),
     statusKey: card.status,
     note: noteFor(db, card),
+    group: group.key,
+    groupLabel: group.label,
     demons: card.demons,
     ownerActions: ownerActions(card),
   }
@@ -133,6 +181,7 @@ function statusRank(card: Card): number {
 
 function sortCards(db: DatabaseSync, cards: Card[]): Card[] {
   const ids = new Set(cards.map((card) => card.id))
+  const byId = new Map(cards.map((card) => [card.id, card]))
   // Зависимость в другой таблице здесь не поставить: такая карточка ждёт
   // и уходит в конец своей секции. Закрытая внешняя зависимость не в счёт.
   const external = new Set(
@@ -146,6 +195,7 @@ function sortCards(db: DatabaseSync, cards: Card[]): Card[] {
   )
   const base = [...cards].sort(
     (left, right) =>
+      groupRank(left) - groupRank(right) ||
       Number(external.has(left.id)) - Number(external.has(right.id)) ||
       (left.position ?? Number.MAX_SAFE_INTEGER) -
         (right.position ?? Number.MAX_SAFE_INTEGER) ||
@@ -154,15 +204,36 @@ function sortCards(db: DatabaseSync, cards: Card[]): Card[] {
       (left.importance ?? 0) - (right.importance ?? 0) ||
       left.id.localeCompare(right.id),
   )
-  // Dependency-first: карточка не встаёт раньше своей незакрытой зависимости
-  // из той же секции. Внешние зависимости и циклы не ломают порядок.
+  const result: Card[] = []
+  for (const group of BACKLOG_GROUPS) {
+    const members = base.filter((card) => groupOf(card).key === group.key)
+    result.push(...dependencyOrder(db, members, ids, external, byId))
+  }
+  return result
+}
+
+/**
+ * Dependency-first внутри группы: карточка не встаёт раньше своей незакрытой
+ * зависимости, но только если зависимость в той же группе. Группа важнее:
+ * ревью не уезжает вниз к готовой карточке из очереди.
+ */
+function dependencyOrder(
+  db: DatabaseSync,
+  cards: Card[],
+  ids: Set<string>,
+  external: Set<string>,
+  byId: Map<string, Card>,
+): Card[] {
   const placed = new Set<string>()
-  const pending = base.filter((card) => !external.has(card.id))
+  const pending = cards.filter((card) => !external.has(card.id))
   const result: Card[] = []
   while (pending.length > 0) {
     const index = pending.findIndex((card) =>
       listDeps(db, card.id)
-        .filter((id) => ids.has(id))
+        .filter((id) => {
+          const dep = byId.get(id)
+          return dep !== undefined && ids.has(id) && groupOf(dep).key === groupOf(card).key
+        })
         .every((id) => placed.has(id)),
     )
     if (index === -1) {
@@ -173,15 +244,14 @@ function sortCards(db: DatabaseSync, cards: Card[]): Card[] {
     result.push(next)
     placed.add(next.id)
   }
-  return [...result, ...base.filter((card) => external.has(card.id))]
+  return [...result, ...cards.filter((card) => external.has(card.id))]
 }
 
 /** Данные бэклога: таблицы по навыкам, отложенные и недавно готовые. */
 export function buildBacklog(db: DatabaseSync, reference: Date = new Date()): BacklogData {
   const cards = listCards(db).filter(
-    (card) => !HIDDEN.includes(card.status) && !isIdeaCard(card) && card.status !== 'acceptance',
+    (card) => !HIDDEN.includes(card.status) && !isIdeaCard(card),
   )
-  const acceptance = sortCards(db, listCards(db, { status: 'acceptance' })).map((card) => row(db, card))
 
   const bySkill = new Map<string, Card[]>()
   for (const card of cards) {
@@ -216,11 +286,6 @@ export function buildBacklog(db: DatabaseSync, reference: Date = new Date()): Ba
     label: SKILL_LABEL[skill] ?? skill,
     rows: sortCards(db, bySkill.get(skill)!).map((card) => row(db, card)),
   }))
-  if (acceptance.length > 0) {
-    const owner = sections.find((section) => section.skill === 'owner')
-    if (owner) owner.rows = [...acceptance, ...owner.rows]
-    else sections.unshift({ skill: 'owner', label: 'владельца', rows: acceptance })
-  }
 
   return {
     generatedAt: reference.toISOString(),
@@ -256,7 +321,12 @@ export function renderBacklog(db: DatabaseSync, reference: Date = new Date()): s
   for (const section of data.skills) {
     lines.push(`## Задачи для ${section.label}`, '')
     lines.push('| ID | Заголовок | Статус | Заметка |', '|---|---|---|---|')
+    let group = ''
     for (const item of section.rows) {
+      if (item.groupLabel !== group) {
+        lines.push(`| **${item.groupLabel}** | | | |`)
+        group = item.groupLabel
+      }
       lines.push(
         `| ${idLabel(item.id, item.demons)} | ${cell(item.title)} | ${item.status} | ${item.note} |`,
       )

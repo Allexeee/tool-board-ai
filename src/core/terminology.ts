@@ -81,6 +81,11 @@ const BOARD_TERMS: Array<{ term: string; definition: string; example: string }> 
     example: 'position = 4',
   },
   {
+    term: 'Пропуск',
+    definition: 'Карточка, через которую агент перешёл при сборке забега; причина обязательна, карточка уходит вниз без демона.',
+    example: 'queue skip UI-4 --reason «сложная»',
+  },
+  {
     term: 'Пузырь',
     definition: 'Подъём карточки по событиям: уход верхних, демоны, огромный пузырь.',
     example: 'новая карточка внизу',

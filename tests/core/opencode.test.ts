@@ -384,6 +384,20 @@ test('плагин собирает аргументы run note, очереди 
     'queue', 'move', 'UI-4', '--top',
   ])
   assert.deepEqual(buildArgs(source, 'queueArgs')({ action: 'reorder' }), ['queue', 'reorder'])
+  assert.deepEqual(
+    buildArgs(source, 'queueArgs')({ action: 'skip', id: 'UI-4', reason: 'сложная', as: 'developer' }),
+    ['queue', 'skip', 'UI-4', '--reason', 'сложная', '--as', 'developer'],
+  )
+  assert.deepEqual(
+    buildArgs(source, 'queueArgs')({
+      action: 'skip',
+      id: 'UI-4',
+      reason: 'позже',
+      before: 'UI-2',
+      as: 'developer',
+    }),
+    ['queue', 'skip', 'UI-4', '--reason', 'позже', '--before', 'UI-2', '--as', 'developer'],
+  )
   assert.deepEqual(buildArgs(source, 'backupArgs')({ action: 'export', format: 'md' }), [
     'export', '--format', 'md',
   ])
@@ -719,6 +733,11 @@ test('четыре навыка: разные description и свои прави
   assert.match(read('board-run'), /Пакет и проход ревью/)
   assert.match(read('board-run'), /7 находок/)
   assert.match(read('board-run'), /## Ран/)
+  assert.match(read('board-run'), /queue skip/)
+  assert.match(read('board-run'), /owner-карточ/)
+  assert.match(agents, /queue skip/)
+  assert.match(agents, /очередь и запросы/)
+  assert.match(agents, /owner-карточ/)
   assert.match(read('board-run'), /Начинаю RUN-/)
   assert.doesNotMatch(read('board-run'), /Перехожу/)
   assert.match(read('board-work'), /Разобрал/)

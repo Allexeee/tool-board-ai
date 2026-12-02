@@ -146,6 +146,10 @@ export interface Card {
   doneAt: string | null
   cancelReason: string | null
   note: string | null
+  /** Причина пропуска при сборке забега; null — не пропускали. */
+  skipReason: string | null
+  /** Когда карточку пропустили; null — не пропускали. */
+  skippedAt: string | null
 }
 
 export interface RunSuggestion {
