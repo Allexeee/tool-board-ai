@@ -101,6 +101,11 @@ const BOARD_TERMS: Array<{ term: string; definition: string; example: string }> 
     example: 'RUN-1',
   },
   {
+    term: 'Продукт',
+    definition: 'Папка проекта с отдельной версией, CHANGELOG и тегом; релиз идёт через release/<id>.',
+    example: 'site-v1.2.0',
+  },
+  {
     term: 'Ревью',
     definition: 'Проверка плана и кода; итоги прохода — в run note.',
     example: '/review',

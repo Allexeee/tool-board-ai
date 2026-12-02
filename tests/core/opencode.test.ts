@@ -398,6 +398,33 @@ test('плагин собирает аргументы run note, очереди 
     }),
     ['queue', 'skip', 'UI-4', '--reason', 'позже', '--before', 'UI-2', '--as', 'developer'],
   )
+  assert.deepEqual(
+    buildArgs(source, 'productArgs')({
+      action: 'add',
+      id: 'site',
+      path: 'site',
+      version_file: 'site/package.json',
+      tag_prefix: 'site-v',
+      deploy: 'npm run deploy',
+    }),
+    [
+      'product', 'add', 'site', '--path', 'site', '--version-file', 'site/package.json',
+      '--tag-prefix', 'site-v', '--deploy', 'npm run deploy',
+    ],
+  )
+  assert.deepEqual(buildArgs(source, 'productArgs')({ action: 'list' }), ['product', 'list'])
+  assert.deepEqual(
+    buildArgs(source, 'releaseArgs')({
+      as: 'developer',
+      instruction: 'выпускай',
+      product: 'site',
+      bump: 'minor',
+    }),
+    ['release', '--as', 'developer', '--on-instruction', 'выпускай', '--product', 'site', '--bump', 'minor'],
+  )
+  assert.deepEqual(buildArgs(source, 'reviewArgs')({ action: 'package', path: 'site' }), [
+    'review', 'package', '--path', 'site',
+  ])
   assert.deepEqual(buildArgs(source, 'backupArgs')({ action: 'export', format: 'md' }), [
     'export', '--format', 'md',
   ])
@@ -501,7 +528,7 @@ test('плагин объявляет tool-ы touch, doctor, backup, release, qu
   writeOpenCodeFiles(root)
   const plugin = pluginSource(root)
 
-  for (const name of ['queue', 'touch', 'doctor', 'backup', 'bump', 'sync', 'release']) {
+  for (const name of ['queue', 'product', 'touch', 'doctor', 'backup', 'bump', 'sync', 'release']) {
     assert.match(plugin, new RegExp(`name: '${name}'`), name)
   }
   assert.match(plugin, /name: 'run'/)

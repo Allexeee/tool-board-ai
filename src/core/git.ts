@@ -614,9 +614,14 @@ export function revertCommit(root: string, commit: string): string {
   )
 }
 
-/** Тег релиза `v<версия>`: ставится один раз, повторный release не падает. */
-export function tagRelease(root: string, version: string, commit?: string): boolean {
-  const tag = `v${version}`
+/** Тег релиза `<prefix><версия>`: ставится один раз, повторный release не падает. */
+export function tagRelease(
+  root: string,
+  version: string,
+  commit?: string,
+  prefix = 'v',
+): boolean {
+  const tag = `${prefix}${version}`
   try {
     runGit(root, ['rev-parse', '--verify', '--quiet', `refs/tags/${tag}`])
     return false

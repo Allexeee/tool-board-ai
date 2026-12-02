@@ -32,6 +32,7 @@ const NEW_COMMANDS = [
   'executor',
   'card',
   'queue',
+  'product',
   'run',
   'take',
   'finish',
