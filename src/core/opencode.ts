@@ -62,7 +62,7 @@ export const AGENTS_BLOCK = [
   '- Ревьюеры-субагенты работают на default-варианте `reviewer.model`; режимы задаёт `/setup`.',
   '- После `board init` сразу покажи мастер окном выбора: «Оставить умолчания / Поменять / Не сейчас». Умолчания — `board setup --defaults`; недостающих исполнителей и области — `board executor add` / `board group add`.',
   '- Коммит делаешь сам в ветке карточки; мерж в `dev` делает `finish`. `main` меняется только `release` владельцем.',
-  '- Worktree после взятия самодостаточен: доска подтягивает `submodule tools/board`. Если не подтянулся — ошибка и `doctor` дают ручное действие.',
+  '- Worktree после взятия самодостаточен: доска подтягивает `submodule tools/board`. Если не подтянулся — ошибка и `doctor` дают ручное действие. Дрейф чинится при взятии; `U` — конфликт, ошибка. Грязный только по `tools/board` root не блокирует finish.',
   '- Плагин без shell делает версию, синхронизацию, релиз и аварийную сдачу: `board_bump`, `board_sync`, `board_release` с `package`/`no_review`/`reason`, `board_finish` с `no_merge`/`merge_commit`.',
   '- Заморозка (`board card freeze`) убирает merge из dev и исключает карточку из релиза; frozen виден в бэклоге отдельно. `unfreeze` возвращает merge и вливает dev в ветку; отмена frozen не делает повторный revert.',
   '- Версии — semver: `board bump patch|minor|major`; major — ломающие, minor — новые возможности, patch — исправления, документация и внутренние правки. `release` без версии новее последнего тега не проходит.',

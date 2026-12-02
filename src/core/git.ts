@@ -277,11 +277,20 @@ function listUnmerged(cwd: string): string[] {
   }
 }
 
+function dirtyPaths(root: string): string[] {
+  return runGit(root, ['status', '--porcelain'])
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => line.slice(2).trim())
+    .filter((path) => path !== 'tools/board' && !path.startsWith('tools/board/'))
+}
+
 function requireClean(root: string): void {
-  if (runGit(root, ['status', '--porcelain']) !== '') {
+  const dirty = dirtyPaths(root)
+  if (dirty.length > 0) {
     throw new UserError(
       3,
-      `рабочее дерево ${root} грязное: сначала закоммитьте или откатите изменения`,
+      `рабочее дерево ${root} грязное: ${dirty.join(', ')}`,
     )
   }
 }
@@ -350,6 +359,45 @@ function updateWorktreeSubmodules(root: string, worktree: string): void {
     '--init',
     '--recursive',
   ])
+  // Обновление могло быть no-op: в ветке worktree нет гитлинка, хотя .gitmodules
+  // в корне есть. Тогда файлов доски в worktree так и нет.
+  const staged = runGit(worktree, ['ls-files', '--stage', '--', 'tools/board']).trim()
+  if (!staged.startsWith('160000')) {
+    throw new UserError(
+      3,
+      `в ветке worktree ${worktree} нет gitlink submodule tools/board: проверьте .gitmodules и ветку`,
+    )
+  }
+  if (!existsSync(join(worktree, 'tools', 'board', 'bin', 'board.ts'))) {
+    throw new UserError(
+      3,
+      `submodule tools/board не появился в ${worktree}: проверьте .gitmodules и доступ к submodule`,
+    )
+  }
+}
+
+interface BoardSubmoduleStatus {
+  needsUpdate: boolean
+  conflict: boolean
+}
+
+/** Состояние tools/board в worktree по git submodule status: +/-/U. */
+function boardSubmoduleStatus(worktree: string): BoardSubmoduleStatus {
+  const unmerged = ['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU']
+  for (const line of runGit(worktree, ['status', '--porcelain']).split('\n')) {
+    if (!line.trim()) continue
+    const path = line.slice(2).trim()
+    if (path !== 'tools/board' && !path.startsWith('tools/board/')) continue
+    if (unmerged.includes(line.slice(0, 2))) return { needsUpdate: false, conflict: true }
+  }
+  const lines = runGit(worktree, ['submodule', 'status', '--recursive'])
+    .split('\n')
+    .map((line) => line.trimEnd())
+    .filter(Boolean)
+  const line = lines.find((item) => item.includes('tools/board'))
+  if (!line) return { needsUpdate: true, conflict: false }
+  const marker = line[0]
+  return { needsUpdate: marker === '+' || marker === '-', conflict: marker === 'U' }
 }
 
 function submoduleFailure(worktree: string, error: unknown): UserError {
@@ -383,11 +431,28 @@ export function ensureWorktree(root: string, executorId: string): string {
         `каталог ${worktree} занят посторонними файлами: git его не знает`,
       )
     }
-    if (hasBoardSubmodule(root) && !existsSync(join(worktree, 'tools', 'board', 'bin', 'board.ts'))) {
+    if (hasBoardSubmodule(root)) {
+      let status: BoardSubmoduleStatus
       try {
-        updateWorktreeSubmodules(root, worktree)
+        status = boardSubmoduleStatus(worktree)
       } catch (error) {
         throw submoduleFailure(worktree, error)
+      }
+      if (status.conflict) {
+        throw new UserError(
+          3,
+          `worktree ${worktree}: конфликт submodule tools/board (U); разрешите его вручную`,
+        )
+      }
+      if (
+        status.needsUpdate ||
+        !existsSync(join(worktree, 'tools', 'board', 'bin', 'board.ts'))
+      ) {
+        try {
+          updateWorktreeSubmodules(root, worktree)
+        } catch (error) {
+          throw submoduleFailure(worktree, error)
+        }
       }
     }
     return worktree
