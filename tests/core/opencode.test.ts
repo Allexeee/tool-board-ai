@@ -738,6 +738,7 @@ test('четыре навыка: разные description и свои прави
   assert.match(agents, /queue skip/)
   assert.match(agents, /очередь и запросы/)
   assert.match(agents, /owner-карточ/)
+  assert.match(agents, /submodule tools\/board/)
   assert.match(read('board-run'), /Начинаю RUN-/)
   assert.doesNotMatch(read('board-run'), /Перехожу/)
   assert.match(read('board-work'), /Разобрал/)
