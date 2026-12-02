@@ -8,6 +8,7 @@ import { openDb } from '../../src/core/db.ts'
 import { mergeToDev, runGit, startCardBranch } from '../../src/core/git.ts'
 import { initProject } from '../../src/core/project.ts'
 import { collectPackage, submitPackage, waiveReview } from '../../src/core/review.ts'
+import { release } from '../../src/core/release.ts'
 import { releaseProduct } from '../../src/core/product-release.ts'
 import { addProduct } from '../../src/core/products.ts'
 import type { Card } from '../../src/core/types.ts'
@@ -161,4 +162,92 @@ test('releaseProduct: неизвестный продукт и грязное д
     () => releaseProduct(db, root, 'owner', 'site', { bump: 'patch' }),
     /грязн/,
   )
+})
+
+test('releaseProduct: ошибка до main после release/<id> удаляет ветку', (t) => {
+  const { root, db } = productRepo(t)
+  const files = siteFiles()
+  delete files['site/CHANGELOG.md']
+  mergedProduct(root, db, files)
+  products(root)
+  const mainBefore = runGit(root, ['rev-parse', 'main'])
+  const devBefore = runGit(root, ['rev-parse', 'dev'])
+
+  assert.throws(
+    () => releaseProduct(db, root, 'owner', 'site', { bump: 'patch' }),
+    /CHANGELOG/,
+  )
+
+  assert.equal(runGit(root, ['branch', '--list', 'release/site']), '')
+  assert.equal(runGit(root, ['rev-parse', 'main']), mainBefore)
+  assert.equal(runGit(root, ['rev-parse', 'dev']), devBefore)
+  assert.equal(runGit(root, ['branch', '--show-current']), 'dev')
+})
+
+test('releaseProduct: version-only без изменений папки', (t) => {
+  const { root, db } = productRepo(t)
+  writeFileSync(
+    join(root, 'site', 'package.json'),
+    JSON.stringify({ name: 'site', version: '1.0.0' }, null, 2),
+  )
+  writeFileSync(
+    join(root, 'site', 'CHANGELOG.md'),
+    '# Changelog\n\n## [Unreleased]\n\n- Обновление\n\n## v1.0.0 — 01.01.2026\n\n- Старое\n',
+  )
+  writeFileSync(join(root, 'site', 'index.html'), 'index\n')
+  runGit(root, ['add', '.'])
+  runGit(root, ['commit', '-m', 'site release base'])
+  runGit(root, ['branch', '-f', 'dev', 'main'])
+  products(root)
+
+  const result = releaseProduct(db, root, 'owner', 'site', { bump: 'patch' })
+  assert.equal(result.version, '1.0.1')
+  assert.equal(runGit(root, ['tag', '--list', 'site-v*']).trim(), 'site-v1.0.1')
+  const mainPkg = JSON.parse(runGit(root, ['show', 'main:site/package.json'])) as {
+    version: string
+  }
+  assert.equal(mainPkg.version, '1.0.1')
+  const devPkg = JSON.parse(runGit(root, ['show', 'dev:site/package.json'])) as {
+    version: string
+  }
+  assert.equal(devPkg.version, '1.0.1')
+})
+
+test('продукт-тег не влияет на общий release', (t) => {
+  const { root, db } = productRepo(t)
+  runGit(root, ['tag', 'site-v1.0.0'])
+
+  const result = release(db, root, 'owner')
+  assert.equal(result.commit.length, 40)
+  const tags = runGit(root, ['tag', '--list']).split('\n').filter(Boolean)
+  assert.ok(tags.includes('site-v1.0.0'))
+  assert.ok(tags.some((tag) => /^v1\.\d+\.\d+$/.test(tag)))
+})
+
+test('releaseProduct: post-main конфликт main→dev не откатывает main', (t) => {
+  const { root, db } = productRepo(t)
+  writeFileSync(join(root, 'shared.txt'), 'base\n')
+  runGit(root, ['add', '.'])
+  runGit(root, ['commit', '-m', 'shared base'])
+  runGit(root, ['branch', '-f', 'dev', 'main'])
+
+  mergedProduct(root, db, siteFiles(), ['site/old.html', 'shared.txt'])
+  products(root)
+
+  runGit(root, ['checkout', 'main'])
+  writeFileSync(join(root, 'shared.txt'), 'main\n')
+  runGit(root, ['add', '.'])
+  runGit(root, ['commit', '-m', 'shared on main'])
+  runGit(root, ['checkout', 'dev'])
+
+  assert.throws(
+    () => releaseProduct(db, root, 'owner', 'site', { bump: 'patch' }),
+    /main выпущен/,
+  )
+
+  assert.equal(runGit(root, ['tag', '--list', 'site-v*']).trim(), 'site-v1.0.1')
+  assert.equal(runGit(root, ['show', 'main:shared.txt']), 'main')
+  assert.throws(() => runGit(root, ['show', 'dev:shared.txt']))
+  assert.equal(runGit(root, ['branch', '--list', 'release/site']), '')
+  assert.equal(runGit(root, ['branch', '--show-current']), 'dev')
 })
