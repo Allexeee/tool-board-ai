@@ -85,6 +85,7 @@ const COMMAND_HELP: Record<string, string> = {
   'run release': 'board run release <RUN> --as <id> --on-instruction "..." --reason "..."',
   'run note': 'board run note <RUN> --text "..." --as <исполнитель>',
   'queue move': 'board queue move <ID> --before <ID> | --top | --bottom',
+  'queue skip': 'board queue skip <ID> --reason "..." [--before <ID> | --bottom] --as <исполнитель>',
   'group add': 'board group add <PREFIX> [--name <название>] [--as <id>]',
   'group rename':
     'board group rename <OLD> <NEW> [--merge] [--name <название>] [--dry-run] [--as <id>]',

@@ -10,11 +10,11 @@ import { seedCard } from '../helpers/board.ts'
 
 const bin = resolve('bin/board.ts')
 
-function run(dir: string, args: string[]) {
+function run(dir: string, args: string[], extraEnv: NodeJS.ProcessEnv = {}) {
   const result = spawnSync(process.execPath, [bin, ...args], {
     cwd: dir,
     encoding: 'utf8',
-    env: { ...process.env, BOARD_ALLOW_GLOBAL: '1' },
+    env: { ...process.env, BOARD_ALLOW_GLOBAL: '1', ...extraEnv },
     windowsHide: true,
   })
   return { code: result.status, out: result.stdout, err: result.stderr }
@@ -87,6 +87,37 @@ test('queue move переставляет наверх, вниз и перед �
   const human = run(dir, ['queue', 'move', mid, '--top'])
   assert.equal(human.code, 0, human.err)
   assert.match(human.out, /UI-2 · позиция 1/)
+})
+
+test('queue skip требует причину и двигает с ней', (t) => {
+  const dir = project(t)
+  const { high, mid, low } = seedQueue(dir)
+
+  const noReason = run(dir, ['queue', 'skip', high, '--as', 'developer'])
+  assert.equal(noReason.code, 3)
+  assert.match(noReason.err, /причин/)
+
+  const noActor = run(dir, ['queue', 'skip', high, '--reason', 'сложная'], {
+    BOARD_ACTOR: '',
+  })
+  assert.equal(noActor.code, 3)
+  assert.match(noActor.err, /--as/)
+
+  const skipped = json(dir, ['queue', 'skip', high, '--reason', 'сложная', '--as', 'developer'])
+  assert.equal(skipped.skipReason, 'сложная')
+  assert.equal(skipped.position, 3)
+  assert.deepEqual(queueIds(dir), [mid, low, high])
+
+  const human = run(dir, [
+    'queue', 'skip', mid, '--reason', 'позже', '--before', low, '--as', 'developer',
+  ])
+  assert.equal(human.code, 0, human.err)
+  assert.match(human.out, /пропуск: позже/)
+  assert.deepEqual(queueIds(dir), [mid, low, high])
+
+  const waiting = run(dir, ['queue', 'skip', 'UI-9', '--reason', 'x', '--as', 'developer'])
+  assert.equal(waiting.code, 3)
+  assert.match(waiting.err, /не найдена/)
 })
 
 test('queue reorder сохраняет ручной порядок и нумерует 1..N', (t) => {

@@ -1043,6 +1043,11 @@ function formatCard(
     `tags: ${card.tags.length > 0 ? card.tags.join(', ') : '-'}`,
   ]
   if (card.note !== null && card.note !== '') lines.push(`заметка: ${card.note}`)
+  if (card.skipReason !== null && card.skipReason !== '') {
+    lines.push(
+      `пропуск: ${card.skipReason}${card.skippedAt === null ? '' : ` (${shortTime(card.skippedAt)})`}`,
+    )
+  }
   if (card.body !== '') lines.push('', card.body)
   if (card.acceptance !== '') {
     lines.push('', 'КРИТЕРИИ ПРИЁМКИ', ...card.acceptance.split('\n').map((line) => `  - ${line}`))

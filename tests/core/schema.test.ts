@@ -10,7 +10,7 @@ function columns(db: DatabaseSync, table: string): string[] {
 test('новый файл получает схему v3 с полями spec/review и tags', () => {
   const db = new DatabaseSync(':memory:')
   assert.equal(migrate(db), SCHEMA_VERSION)
-  assert.equal(SCHEMA_VERSION, 19)
+  assert.equal(SCHEMA_VERSION, 20)
   assert.ok(columns(db, 'cards').includes('acceptance'))
   assert.ok(columns(db, 'cards').includes('legacy_ids'))
   assert.ok(columns(db, 'cards').includes('main_commit'))
@@ -27,6 +27,8 @@ test('новый файл получает схему v3 с полями spec/re
   assert.ok(columns(db, 'review_packages').includes('commits'))
   assert.ok(columns(db, 'events').includes('basis'))
   assert.ok(columns(db, 'cards').includes('saved_position'))
+  assert.ok(columns(db, 'cards').includes('skip_reason'))
+  assert.ok(columns(db, 'cards').includes('skipped_at'))
 })
 
 test('база v10 получает поля приёмки владельцем', () => {
@@ -283,6 +285,24 @@ test('база v18 получает saved_position и убирает waiting и�
     position: number
   }
   assert.equal(ready.position, 1)
+})
+
+test('база v19 получает причину пропуска', () => {
+  const db = new DatabaseSync(':memory:')
+  db.exec(`create table meta (key text primary key, value text not null);
+    create table cards (id text primary key, status text not null, position integer,
+      phase text not null, skill text, created_at text not null);
+    insert into meta values ('schemaVersion', '19');
+    insert into cards values ('UI-1', 'ready', 1, 'task', 'dev', '2026-01-01');`)
+
+  assert.equal(migrate(db), SCHEMA_VERSION)
+  assert.ok(columns(db, 'cards').includes('skip_reason'))
+  assert.ok(columns(db, 'cards').includes('skipped_at'))
+  const row = db
+    .prepare("select skip_reason, skipped_at from cards where id = 'UI-1'")
+    .get() as { skip_reason: string | null; skipped_at: string | null }
+  assert.equal(row.skip_reason, null)
+  assert.equal(row.skipped_at, null)
 })
 
 test('база v13 получает bubbles=0', () => {

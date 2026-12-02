@@ -77,6 +77,8 @@ export interface SeedCardInput extends Partial<NewCardInput> {
   holder?: string | null
   leaseUntil?: string | null
   createdAt?: string
+  skipReason?: string | null
+  skippedAt?: string | null
 }
 
 /**
@@ -148,6 +150,14 @@ export function seedCard(db: DatabaseSync, input: SeedCardInput = {}): Card {
   if (input.needsMerge !== undefined) {
     sets.push('needs_merge = ?')
     params.push(input.needsMerge ? 1 : 0)
+  }
+  if (input.skipReason !== undefined) {
+    sets.push('skip_reason = ?')
+    params.push(input.skipReason)
+  }
+  if (input.skippedAt !== undefined) {
+    sets.push('skipped_at = ?')
+    params.push(input.skippedAt)
   }
   if (input.holder !== undefined) {
     sets.push('holder = ?')

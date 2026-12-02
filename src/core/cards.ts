@@ -123,6 +123,8 @@ interface Row {
   done_at: string | null
   cancel_reason: string | null
   note: string | null
+  skip_reason: string | null
+  skipped_at: string | null
 }
 
 const toCard = (row: Row): Card => ({
@@ -175,6 +177,8 @@ const toCard = (row: Row): Card => ({
   doneAt: row.done_at,
   cancelReason: row.cancel_reason,
   note: row.note,
+  skipReason: row.skip_reason ?? null,
+  skippedAt: row.skipped_at ?? null,
 })
 
 function requiredText(raw: string, message: string): string {
