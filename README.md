@@ -308,6 +308,22 @@ board release --as owner --package content     # или навык, если и�
 
 Заморозка — действие владельца или агента по поручению: `board card freeze UI-1 --reason "..."`. Если merge карточки уже в `dev`, он откатывается; карточка получает статус `frozen`, уходит из очереди, ревью и релиза и показывается отдельным списком «Замороженные» в бэклоге. `board card unfreeze UI-1` возвращает merge в `dev` и ставит карточку в очередь; при взятии в ветку вливается актуальный `dev`, конфликт разрешает агент. Отмена замороженной карточки не делает повторный revert.
 
+## Продукты
+
+В одном репозитории может быть несколько продуктов: приложение, сайт, мобильное. `dev` и `main` остаются общими, продукты — папки. Реестр `products.json` в корне (коммитится) хранит `id`, `path`, `versionFile`, `tagPrefix` и `deploy`.
+
+```bash
+board product add site --path site
+board product add app --path apps/app --version-file apps/app/package.json --tag-prefix app-
+board product list
+board review package --path site
+board release --product site --bump minor --as owner --on-instruction "выпускай сайт"
+```
+
+`release --product <id>` — команда владельца: создаёт короткую `release/<id>` от `main`, переносит только папку продукта из `dev` (включая удалённые в `dev` файлы), поднимает версию продукта и его CHANGELOG, коммитит `chore: release <id>-vX.Y.Z`, вливает ветку в `main`, ставит тег `<id>-vX.Y.Z`, удаляет ветку и вливает `main` обратно в `dev`. Другие продукты не попадают в `main`. Общий `release` без продукта работает как раньше; продуктовые теги не влияют на его `vX.Y.Z`.
+
+Перед релизом продукта нужен пакет ревью по его папке: `board review package --path <path>` собирает карточки, чьи фактические изменения затрагивают папку. Карточки других продуктов релиз не блокируют. `deploy` в реестре — команда для следующей карточки про выкатку из тега.
+
 ## Доска
 
 ```bash
@@ -376,7 +392,8 @@ board term add "забег" "сессия агента над 1–3 карточ
 | `term add\|list\|show` | терминология |
 | `command list` | команды владельца из терминологии доски |
 | `review list\|finding\|submit --plan done\|failed` | пакет и вердикты ревью |
-| `release` | слить `dev` в `main` |
+| `release [--product <id>]` | слить `dev` в `main` или выпустить продукт |
+| `product add\|list\|remove` | реестр продуктов |
 | `backup [path]` | копия `.board/board.db` |
 | `export [--format json\|md] [--out path]` | выгрузка карточек |
 | `backlog [--out path] [--html]` | md- или HTML-бэклог (HTML сам перезагружается) |
@@ -387,4 +404,4 @@ board term add "забег" "сессия агента над 1–3 карточ
 
 ## OpenCode
 
-`init` создаёт скилл `board`, плагин с инструментами `board_now`, `board_setup`, `board_adopt`, `board_card`, `board_run`, `board_take`, `board_finish`, `board_block`, `board_ask`, `board_answer`, `board_review`, `board_decision`, `board_term`, `board_queue`, `board_touch`, `board_doctor`, `board_backup`, `board_release`, `board_bump`, `board_sync`, команды `/review`, `/spec-review`, `/setup` и read-only агентов `board-reviewer` и `auditor` (если задан `reviewer.model`). `board_card` умеет теги, фильтры списка и `show --events`; `board_setup` принимает `model_variant`/`session_model` вместе с `profile`. Ревьюер и аудитор ходят в git и доску только через `board review shell …` с allow-list команд и опций; внешний diff отключён, а итог они возвращают текстом — `run note`, вердикт и ссылку пишет оркестратор. `setup` и `init --refresh` перегенерируют обоих агентов; `.opencode/agents` локальны и в git не попадают. Остальные файлы исполнителей-агентов настраиваются руками в `.opencode/agents/<id>.md`. Плагин не содержит логики: он вызывает `board … --json`, отдаёт записи компактно (`id`, `status`, `branch`, `position`; списки и `now` — строками) и передаёт модели сессии `BOARD_MODEL_VARIANT`/`BOARD_SESSION_MODEL`.
+`init` создаёт скилл `board`, плагин с инструментами `board_now`, `board_setup`, `board_adopt`, `board_card`, `board_run`, `board_take`, `board_finish`, `board_block`, `board_ask`, `board_answer`, `board_review`, `board_decision`, `board_term`, `board_queue`, `board_product`, `board_touch`, `board_doctor`, `board_backup`, `board_release`, `board_bump`, `board_sync`, команды `/review`, `/spec-review`, `/setup` и read-only агентов `board-reviewer` и `auditor` (если задан `reviewer.model`). `board_card` умеет теги, фильтры списка и `show --events`; `board_setup` принимает `model_variant`/`session_model` вместе с `profile`. Ревьюер и аудитор ходят в git и доску только через `board review shell …` с allow-list команд и опций; внешний diff отключён, а итог они возвращают текстом — `run note`, вердикт и ссылку пишет оркестратор. `setup` и `init --refresh` перегенерируют обоих агентов; `.opencode/agents` локальны и в git не попадают. Остальные файлы исполнителей-агентов настраиваются руками в `.opencode/agents/<id>.md`. Плагин не содержит логики: он вызывает `board … --json`, отдаёт записи компактно (`id`, `status`, `branch`, `position`; списки и `now` — строками) и передаёт модели сессии `BOARD_MODEL_VARIANT`/`BOARD_SESSION_MODEL`.

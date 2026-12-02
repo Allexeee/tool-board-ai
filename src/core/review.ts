@@ -4,6 +4,7 @@ import { createCard, getCard, listCards } from './cards.ts'
 import { nowIso } from './clock.ts'
 import { tx } from './db.ts'
 import { addDep, refreshReadiness } from './deps.ts'
+import { cardTouchesPath } from './diff.ts'
 import { appendEvent, listEvents } from './events.ts'
 import type { Basis } from './events.ts'
 import { ownerBasis } from './authority.ts'
@@ -148,9 +149,10 @@ export function listPackages(db: DatabaseSync): ReviewPackage[] {
 export function collectPackage(
   db: DatabaseSync,
   root: string,
-  options: { since?: string | null } = {},
+  options: { since?: string | null; path?: string | null } = {},
 ): PackageCard[] {
   const since = options.since?.trim() || null
+  const scopedPath = options.path?.trim() || null
   const cards = listCards(db)
     .filter((card) => card.status === 'done' && card.mergeCommit !== null && card.revertedAt === null)
     .map((card) => refreshMergeState(db, root, card))
@@ -158,6 +160,10 @@ export function collectPackage(
       card.inDev && (since ? !isAncestor(root, card.mergeCommit!, since) : !card.inMain),
     )
     .filter((card) => !packageCovers(db, card.mergeCommit!))
+    .filter(
+      (card) =>
+        scopedPath === null || cardTouchesPath(root, card.mergeCommit!, scopedPath),
+    )
     .sort((left, right) => left.id.localeCompare(right.id))
 
   return cards.map((card) => ({ id: card.id, title: card.title, commit: card.mergeCommit! }))

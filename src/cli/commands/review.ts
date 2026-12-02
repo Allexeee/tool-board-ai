@@ -327,7 +327,8 @@ export default async function command(args: ParsedArgs) {
 
   const packageCommand = (args: ParsedArgs): number => {
     const since = stringFlag(args, 'since') ?? null
-    const cards = collectPackage(db, project.root, { since })
+    const path = stringFlag(args, 'path') ?? null
+    const cards = collectPackage(db, project.root, { since, path })
     const verdict = stringFlag(args, 'verdict')
 
     if (verdict === undefined) {

@@ -371,9 +371,25 @@ function backupArgs(input) {
 
 function releaseArgs(input) {
   const args = ['release', '--as', input.as, '--on-instruction', input.instruction]
+  if (input.product) args.push('--product', input.product)
+  if (input.bump) args.push('--bump', input.bump)
   if (input.package) args.push('--package', input.package)
   if (input.no_review) args.push('--no-review')
   flag(args, 'reason', input.reason)
+  return args
+}
+
+function productArgs(input) {
+  const args = ['product', input.action]
+  if (input.action === 'add') {
+    if (input.id) args.push(input.id)
+    flag(args, 'path', input.path)
+    flag(args, 'version-file', input.version_file)
+    flag(args, 'tag-prefix', input.tag_prefix)
+    flag(args, 'deploy', input.deploy)
+  } else if (input.action === 'remove') {
+    if (input.id) args.push(input.id)
+  }
   return args
 }
 
@@ -475,6 +491,7 @@ function reviewArgs(input) {
     flag(args, 'on-instruction', input.instruction)
   } else if (a === 'package') {
     flag(args, 'since', input.since)
+    flag(args, 'path', input.path)
     flag(args, 'verdict', input.verdict)
     flag(args, 'note', input.note)
     flag(args, 'reviewer', input.reviewer)
@@ -786,6 +803,20 @@ export default Plugin.define({
       })
 
       editor.add({
+        name: 'product',
+        description: 'Продукты: add|list|remove',
+        input: schema({
+          action: { type: 'string' },
+          id: { type: 'string' },
+          path: { type: 'string' },
+          version_file: { type: 'string' },
+          tag_prefix: { type: 'string' },
+          deploy: { type: 'string' },
+        }, ['action']),
+        execute: (input, context) => call(ctx, productArgs(input), context),
+      })
+
+      editor.add({
         name: 'touch',
         description: 'Продлить lease карточки в работе',
         input: schema({ id: { type: 'string' }, as: { type: 'string' } }, ['id', 'as']),
@@ -838,10 +869,12 @@ export default Plugin.define({
 
       editor.add({
         name: 'release',
-        description: 'Релиз: dev в main, по поручению владельца',
+        description: 'Релиз: dev в main или продукт, по поручению владельца',
         input: schema({
           as: { type: 'string', description: 'Исполнитель, который выпускает релиз' },
           instruction: { type: 'string', description: 'Формулировка поручения владельца' },
+          product: { type: 'string', description: 'Id продукта из products.json' },
+          bump: { type: 'string', description: 'patch|minor|major для версии продукта' },
           package: { type: 'string', description: 'Селектор исполнителя или навыка' },
           no_review: { type: 'boolean', description: 'Выпустить без пакетного ревью' },
           reason: { type: 'string', description: 'Причина отказа от ревью' },
@@ -971,6 +1004,7 @@ export default Plugin.define({
           acceptance: { type: 'string' },
           reason: { type: 'string' },
           since: { type: 'string' },
+          path: { type: 'string' },
           as: { type: 'string' },
           instruction: {
             type: 'string',
