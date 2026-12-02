@@ -1,17 +1,22 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   addBoardSubmodule,
   ensureWorktree,
+  mergeToDev,
   runGit,
   startCardBranch,
   syncWithDev,
 } from '../../src/core/git.ts'
+import { openDb } from '../../src/core/db.ts'
+import { doctorData } from '../../src/core/doctor.ts'
+import { initProject } from '../../src/core/project.ts'
 import { makeBoard, seedCard } from '../helpers/board.ts'
-import { makeBoardSource, makeRepo } from '../helpers/repo.ts'
+import { commitGenerated, makeBoardSource, makeRepo } from '../helpers/repo.ts'
 
 function repoWithBoard(t: { after: (fn: () => void) => void }) {
   const repo = makeRepo()
@@ -101,4 +106,102 @@ test('syncWithDev обновляет submodule после merge dev', (t) => {
   }
   assert.equal(pkg.version, '1.0.0')
   assert.equal(runGit(worktree, ['status', '--porcelain']), '')
+})
+
+test('ensureWorktree не возвращает worktree без gitlink submodule', (t) => {
+  const repo = makeRepo()
+  const source = makeBoardSource()
+  t.after(() => {
+    source.close()
+    repo.close()
+  })
+  addBoardSubmodule(repo.root, source.source, 'v1.1.0')
+  runGit(repo.root, ['add', '-A'])
+  runGit(repo.root, ['commit', '-m', 'submodule only on main'])
+  // dev остался на initial-коммите без tools/board.
+
+  assert.throws(
+    () => ensureWorktree(repo.root, 'developer'),
+    /submodule|gitlink|mapping/,
+  )
+  assert.equal(existsSync(join(repo.root, '.worktrees', 'developer')), false)
+})
+
+test('ensureWorktree чинит дрейф submodule', (t) => {
+  const { repo } = repoWithBoard(t)
+  const worktree = ensureWorktree(repo.root, 'developer')
+  runGit(join(worktree, 'tools', 'board'), ['checkout', 'v1.0.0'])
+  assert.match(runGit(worktree, ['status', '--porcelain']), /tools\/board/)
+
+  const again = ensureWorktree(repo.root, 'developer')
+  assert.equal(again, worktree)
+  assert.equal(runGit(worktree, ['status', '--porcelain']), '')
+  const pkg = JSON.parse(
+    readFileSync(join(worktree, 'tools', 'board', 'package.json'), 'utf8'),
+  ) as { version: string }
+  assert.equal(pkg.version, '1.1.0')
+})
+
+test('грязный tools/board не блокирует mergeToDev, другой файл блокирует', (t) => {
+  const board = makeBoard()
+  t.after(board.close)
+  const card = seedCard(board.db, { phase: 'task', status: 'booked', skill: 'dev' })
+  const { repo } = repoWithBoard(t)
+
+  const { branch, worktree } = startCardBranch(repo.root, 'developer', card)
+  writeFileSync(join(worktree, 'card.txt'), 'card\n')
+  runGit(worktree, ['add', '.'])
+  runGit(worktree, ['commit', '-m', 'card'])
+  runGit(join(repo.root, 'tools', 'board'), ['checkout', 'v1.0.0'])
+  assert.match(runGit(repo.root, ['status', '--porcelain']), /tools\/board/)
+
+  const merge = mergeToDev(repo.root, branch, 'card')
+  assert.equal(merge.length, 40)
+
+  writeFileSync(join(repo.root, 'dirty.txt'), 'dirty\n')
+  assert.throws(() => mergeToDev(repo.root, branch, 'again'), /грязн/)
+})
+
+test('ensureWorktree: конфликт submodule U — понятная ошибка', (t) => {
+  const { repo } = repoWithBoard(t)
+  const worktree = ensureWorktree(repo.root, 'developer')
+  const head = runGit(join(worktree, 'tools', 'board'), ['rev-parse', 'HEAD'])
+  const info = [
+    `160000 ${head} 1\ttools/board`,
+    `160000 ${head} 2\ttools/board`,
+    `160000 ${head} 3\ttools/board`,
+  ].join('\n')
+  execFileSync('git', ['update-index', '--index-info'], {
+    cwd: worktree,
+    input: info,
+    encoding: 'utf8',
+    windowsHide: true,
+  })
+
+  assert.throws(() => ensureWorktree(repo.root, 'developer'), /конфликт submodule/)
+})
+
+test('doctor предупреждает о дрейфе submodule в worktree', (t) => {
+  const repo = makeRepo()
+  const source = makeBoardSource()
+  initProject(repo.root)
+  commitGenerated(repo.root)
+  addBoardSubmodule(repo.root, source.source, 'v1.1.0')
+  runGit(repo.root, ['add', '-A'])
+  runGit(repo.root, ['commit', '-m', 'submodule'])
+  runGit(repo.root, ['branch', '-f', 'dev', 'main'])
+  const db = openDb(join(repo.root, '.board', 'board.db'))
+  t.after(() => {
+    db.close()
+    source.close()
+    repo.close()
+  })
+
+  const worktree = ensureWorktree(repo.root, 'developer')
+  runGit(join(worktree, 'tools', 'board'), ['checkout', 'v1.0.0'])
+  const data = doctorData(db, repo.root)
+  assert.ok(
+    data.warnings.some((warning) => warning.includes('submodule tools/board не синхронизирован')),
+    data.warnings.join(' | '),
+  )
 })

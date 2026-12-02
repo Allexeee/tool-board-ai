@@ -225,9 +225,33 @@ function checkWorktrees(root: string, warnings: string[]): void {
         `worktree ${path}: submodule tools/board не инициализирован; ` +
           'выполните git -c protocol.file.allow=always submodule update --init --recursive в этом worktree',
       )
+    } else if (boardSubmoduleSource(root) !== null) {
+      try {
+        const line =
+          runGit(path, ['submodule', 'status', '--recursive'])
+            .split('\n')
+            .find((item) => item.includes('tools/board')) ?? ''
+        if (line.startsWith('+') || line.startsWith('-')) {
+          warnings.push(
+            `worktree ${path}: submodule tools/board не синхронизирован; ` +
+              'выполните git submodule update --init --recursive в этом worktree',
+          )
+        } else if (line.startsWith('U')) {
+          warnings.push(
+            `worktree ${path}: конфликт submodule tools/board; разрешите его вручную (git status)`,
+          )
+        }
+      } catch {
+        warnings.push(`worktree ${path}: submodule tools/board не удалось проверить`)
+      }
     }
     try {
-      if (runGit(path, ['status', '--porcelain']) !== '') {
+      const dirty = runGit(path, ['status', '--porcelain'])
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => line.slice(2).trim())
+        .filter((item) => item !== 'tools/board' && !item.startsWith('tools/board/'))
+      if (dirty.length > 0) {
         warnings.push(`worktree ${path} грязный: закоммитьте или откатите изменения`)
       }
     } catch {
