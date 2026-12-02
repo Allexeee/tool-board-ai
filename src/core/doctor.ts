@@ -6,7 +6,7 @@ import { listCards } from './cards.ts'
 import { acceptancePaths, evaluateAcceptance } from './acceptance.ts'
 import { getExecutor } from './executors.ts'
 import { cardQueueClass, listQueue } from './queue.ts'
-import { isRepo, refreshMergeState, resolveBranches, runGit } from './git.ts'
+import { boardSubmoduleSource, isRepo, refreshMergeState, resolveBranches, runGit } from './git.ts'
 import { reclaimExpired } from './runs.ts'
 import { hasReviewVerdict, hasReviewWaiver, packageCovers } from './review.ts'
 import { findingsScope, modelContext } from './review-policy.ts'
@@ -216,6 +216,15 @@ function checkWorktrees(root: string, warnings: string[]): void {
     if (!existsSync(path)) {
       warnings.push(`worktree ${path} зарегистрирован, но каталога нет`)
       continue
+    }
+    if (
+      boardSubmoduleSource(root) !== null &&
+      !existsSync(join(path, 'tools', 'board', 'bin', 'board.ts'))
+    ) {
+      warnings.push(
+        `worktree ${path}: submodule tools/board не инициализирован; ` +
+          'выполните git -c protocol.file.allow=always submodule update --init --recursive в этом worktree',
+      )
     }
     try {
       if (runGit(path, ['status', '--porcelain']) !== '') {

@@ -187,6 +187,24 @@ test('doctorData: package.path вложенного пакета', () => {
   }
 })
 
+test('doctorData: worktree без submodule tools/board', () => {
+  const board = makeBoardRepo()
+  try {
+    ensureWorktree(board.root, 'developer')
+    writeFileSync(
+      join(board.root, '.gitmodules'),
+      '[submodule "tools/board"]\n\tpath = tools/board\n\turl = https://example.invalid/board.git\n',
+    )
+    const data = doctorData(board.db, board.root)
+    assert.ok(
+      data.warnings.some((warning) => warning.includes('submodule tools/board')),
+      data.warnings.join(' | '),
+    )
+  } finally {
+    board.close()
+  }
+})
+
 test('doctorData: нет ветки dev — ошибка', () => {
   const board = makeBoardRepo()
   try {

@@ -334,10 +334,41 @@ function onBranch(
   return commit
 }
 
+/** Есть ли в проекте submodule tools/board: по .gitmodules. */
+function hasBoardSubmodule(root: string): boolean {
+  return boardSubmoduleSource(root) !== null
+}
+
+/** Инициализирует или синхронизирует submodule в worktree. Без submodule — no-op. */
+function updateWorktreeSubmodules(root: string, worktree: string): void {
+  if (!hasBoardSubmodule(root)) return
+  runGit(worktree, [
+    '-c',
+    'protocol.file.allow=always',
+    'submodule',
+    'update',
+    '--init',
+    '--recursive',
+  ])
+}
+
+function submoduleFailure(worktree: string, error: unknown): UserError {
+  const message = error instanceof Error ? error.message : String(error)
+  return new UserError(
+    3,
+    `worktree ${worktree}: submodule tools/board не инициализирован (${message}). ` +
+      'Выполните git -c protocol.file.allow=always submodule update --init --recursive в этом worktree.',
+  )
+}
+
 /**
  * Worktree исполнителя `.worktrees/<id>`: создаётся от `dev` лениво,
  * переиспользуется, если уже зарегистрирован. Каталог, который git не знает,
  * не затираем — это может быть чужая работа.
+ *
+ * После создания подтягиваем submodule tools/board: иначе в worktree нет
+ * CLI доски. Если submodule не подтянулся, только что созданный worktree
+ * удаляем, чтобы следующая попытка не получила молча неготовый каталог.
  */
 export function ensureWorktree(root: string, executorId: string): string {
   if (!isRepo(root)) throw new UserError(3, `не git-репозиторий: ${root}`)
@@ -352,12 +383,37 @@ export function ensureWorktree(root: string, executorId: string): string {
         `каталог ${worktree} занят посторонними файлами: git его не знает`,
       )
     }
+    if (hasBoardSubmodule(root) && !existsSync(join(worktree, 'tools', 'board', 'bin', 'board.ts'))) {
+      try {
+        updateWorktreeSubmodules(root, worktree)
+      } catch (error) {
+        throw submoduleFailure(worktree, error)
+      }
+    }
     return worktree
   }
 
   mkdirSync(join(root, '.worktrees'), { recursive: true })
   runGit(root, ['worktree', 'prune'])
   runGit(root, ['worktree', 'add', worktree, dev])
+  try {
+    updateWorktreeSubmodules(root, worktree)
+  } catch (error) {
+    let removal = ''
+    try {
+      runGit(root, ['worktree', 'remove', '--force', worktree])
+    } catch (removeError) {
+      const message = removeError instanceof Error ? removeError.message : String(removeError)
+      removal = ` Удалить worktree не удалось: ${message}`
+    }
+    throw new UserError(
+      3,
+      `worktree ${worktree}: submodule tools/board не инициализирован ` +
+        `(${error instanceof Error ? error.message : String(error)}). ` +
+        'Выполните git -c protocol.file.allow=always submodule update --init --recursive в этом worktree.' +
+        removal,
+    )
+  }
   return worktree
 }
 
@@ -386,6 +442,11 @@ export function startCardBranch(
   } else {
     runGit(worktree, ['checkout', '-b', branch, dev])
   }
+  try {
+    updateWorktreeSubmodules(root, worktree)
+  } catch (error) {
+    throw submoduleFailure(worktree, error)
+  }
 
   return { branch, worktree }
 }
@@ -408,6 +469,11 @@ export function syncWithDev(root: string, worktree: string, branch: string): voi
       `конфликт слияния ${dev} в ${branch}: ${conflicted.join(', ') || 'без списка файлов'}`,
     )
   }
+  try {
+    updateWorktreeSubmodules(root, worktree)
+  } catch (error) {
+    throw submoduleFailure(worktree, error)
+  }
 }
 
 /**
@@ -418,6 +484,11 @@ export function mergeDevForResume(root: string, worktree: string): string[] {
   const { dev } = resolveBranches(root)
   try {
     runGit(worktree, ['merge', dev])
+    try {
+      updateWorktreeSubmodules(root, worktree)
+    } catch (error) {
+      throw submoduleFailure(worktree, error)
+    }
     return []
   } catch (error) {
     const conflicted = listUnmerged(worktree)

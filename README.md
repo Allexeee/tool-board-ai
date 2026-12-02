@@ -194,7 +194,7 @@ board run note RUN-1 --text "итоги прохода" --as developer
 
 Ручное понижение карточки (`queue move --bottom` или `--before` ниже) увеличивает счётчик «демон». В бэклоге он виден как `ID 👿 N` и замедляет подъём; ручной подъём работает как раньше. После ревью и приёмки карточка возвращается на своё место.
 
-`take` создаёт ветку `card/UI-1` и worktree `.worktrees/developer`; `finish` проверяет `scope` и мержит ветку в `dev` (`--no-ff`), затем ставит `review` или `done`. Если `runReview.mode != none`, `finish` отправляет в review все карточки забега, включая `review_required=false`. Если plan требует нового файла, `card scope add` расширяет scope у карточки в работе; если нового поведения или acceptance — `block`/`ask`, затем `card amend` и повторное утверждение.
+`take` создаёт ветку `card/UI-1` и worktree `.worktrees/developer`; `finish` проверяет `scope` и мержит ветку в `dev` (`--no-ff`), затем ставит `review` или `done`. Worktree самодостаточен: доска подтягивает submodule `tools/board`; если не удалось, ошибка называет путь и ручное действие, а `doctor` предупреждает. Если `runReview.mode != none`, `finish` отправляет в review все карточки забега, включая `review_required=false`. Если plan требует нового файла, `card scope add` расширяет scope у карточки в работе; если нового поведения или acceptance — `block`/`ask`, затем `card amend` и повторное утверждение.
 
 Если нужен владелец — `block UI-1 --as developer --reason needs_decision --note "..."` или `ask UI-1 "вопрос" --as developer [--block]`. Ответ — `answer UI-1 "ответ"`.
 
