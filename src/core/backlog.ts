@@ -140,7 +140,7 @@ function score(card: Card): number {
 function noteFor(db: DatabaseSync, card: Card): string {
   if (card.status === 'waiting') {
     const deps = listDeps(db, card.id)
-    const skip = card.skipReason === null ? '' : ` · ${card.skipReason}`
+    const skip = card.skipReason === null ? '' : ` · ${cell(card.skipReason)}`
     return deps.length > 0 ? `ждёт: ${deps.join(', ')}${skip}` : cell(card.skipReason ?? '')
   }
   if (card.status === 'blocked' || card.status === 'deferred' || card.status === 'frozen') {

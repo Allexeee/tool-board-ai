@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { DatabaseSync } from 'node:sqlite'
+import { buildBacklog } from '../../src/core/backlog.ts'
 import { getCard, createCard } from '../../src/core/cards.ts'
 import { addDep } from '../../src/core/deps.ts'
 import { listEvents } from '../../src/core/events.ts'
@@ -130,6 +131,58 @@ test('пропуск карточки в забеге — ошибка, даже
     () => skipCard(db, { id: request.id, actor: 'developer', reason: 'x' }),
     /забег/,
   )
+})
+
+test('пропуск ждущей карточки в забеге — ошибка', (t) => {
+  const { db } = board(t)
+  const waiting = task(db, null, 'waiting', { savedPosition: 1 })
+  db.prepare("update cards set run_id = 'RUN-1' where id = ?").run(waiting.id)
+
+  assert.throws(
+    () => skipCard(db, { id: waiting.id, actor: 'developer', reason: 'x' }),
+    /забег/,
+  )
+})
+
+test('пропуск ждущей карточки с целью — ошибка, только причина', (t) => {
+  const { db } = board(t)
+  const waiting = task(db, null, 'waiting', { savedPosition: 1 })
+  const other = task(db, 1)
+
+  assert.throws(
+    () =>
+      skipCard(db, {
+        id: waiting.id,
+        actor: 'developer',
+        reason: 'x',
+        before: other.id,
+      }),
+    /только причину|перемещ/,
+  )
+})
+
+test('причина пропуска ждущей карточки экранируется в бэклоге', (t) => {
+  const { db } = board(t)
+  const waiting = task(db, null, 'waiting', { savedPosition: 1 })
+  skipCard(db, { id: waiting.id, actor: 'developer', reason: 'a | b\nc' })
+
+  const row = buildBacklog(db)
+    .skills.flatMap((section) => section.rows)
+    .find((item) => item.id === waiting.id)!
+  assert.equal(row.note, 'a \\| b c')
+})
+
+test('причина пропуска экранируется и при открытой зависимости', (t) => {
+  const { db } = board(t)
+  const waiting = task(db, null, 'waiting', { savedPosition: 1 })
+  const dep = task(db, 1)
+  addDep(db, waiting.id, dep.id, 'developer')
+  skipCard(db, { id: waiting.id, actor: 'developer', reason: 'a | b\nc' })
+
+  const row = buildBacklog(db)
+    .skills.flatMap((section) => section.rows)
+    .find((item) => item.id === waiting.id)!
+  assert.equal(row.note, `ждёт: ${dep.id} · a \\| b c`)
 })
 
 test('пропуск запроса двигает его в очереди', (t) => {

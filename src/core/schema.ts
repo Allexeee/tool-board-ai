@@ -360,8 +360,11 @@ where id in (select id from ranked);
 `
 
 /** v19 → v20: причина пропуска карточки при сборке забега. */
-const MIGRATE_V19_TO_V20 = `
+const MIGRATE_V19_TO_V20_SKIP_REASON = `
 alter table cards add column skip_reason text;
+`
+
+const MIGRATE_V19_TO_V20_SKIPPED_AT = `
 alter table cards add column skipped_at text;
 `
 
@@ -569,7 +572,8 @@ export function migrate(db: DatabaseSync): number {
         const columns = (
           db.prepare('pragma table_info(cards)').all() as Array<{ name: string }>
         ).map((row) => row.name)
-        if (!columns.includes('skip_reason')) db.exec(MIGRATE_V19_TO_V20)
+        if (!columns.includes('skip_reason')) db.exec(MIGRATE_V19_TO_V20_SKIP_REASON)
+        if (!columns.includes('skipped_at')) db.exec(MIGRATE_V19_TO_V20_SKIPPED_AT)
       }
     }
 

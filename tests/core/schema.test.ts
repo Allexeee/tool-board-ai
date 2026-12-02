@@ -305,6 +305,24 @@ test('база v19 получает причину пропуска', () => {
   assert.equal(row.skipped_at, null)
 })
 
+test('база v19 с частичным skip_reason получает skipped_at', () => {
+  const db = new DatabaseSync(':memory:')
+  db.exec(`create table meta (key text primary key, value text not null);
+    create table cards (id text primary key, status text not null, position integer,
+      phase text not null, skill text, created_at text not null, skip_reason text);
+    insert into meta values ('schemaVersion', '19');
+    insert into cards values ('UI-1', 'ready', 1, 'task', 'dev', '2026-01-01', 'старая причина');`)
+
+  assert.equal(migrate(db), SCHEMA_VERSION)
+  assert.ok(columns(db, 'cards').includes('skip_reason'))
+  assert.ok(columns(db, 'cards').includes('skipped_at'))
+  const row = db
+    .prepare("select skip_reason, skipped_at from cards where id = 'UI-1'")
+    .get() as { skip_reason: string | null; skipped_at: string | null }
+  assert.equal(row.skip_reason, 'старая причина')
+  assert.equal(row.skipped_at, null)
+})
+
 test('база v13 получает bubbles=0', () => {
   const db = new DatabaseSync(':memory:')
   db.exec(`create table meta (key text primary key, value text not null);

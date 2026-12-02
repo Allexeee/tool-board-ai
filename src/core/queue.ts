@@ -438,18 +438,25 @@ export function skipCard(
     const card = getCard(db, input.id)
     if (!card) throw new UserError(3, `карточка ${input.id} не найдена`)
 
+    if (card.runId !== null) {
+      throw new UserError(
+        3,
+        `карточка ${card.id} в забеге: сначала снимите её с забега`,
+      )
+    }
+    if (card.status === 'waiting' && (input.before !== undefined || input.bottom === true)) {
+      throw new UserError(
+        3,
+        `карточка ${card.id} ждёт: можно только записать причину, без перемещения`,
+      )
+    }
+
     const at = nowIso()
     db.prepare(
       'update cards set skip_reason = ?, skipped_at = ?, updated_at = ? where id = ?',
     ).run(reason, at, at, card.id)
 
     if (card.status !== 'waiting') {
-      if (card.runId !== null) {
-        throw new UserError(
-          3,
-          `карточка ${card.id} в забеге: сначала снимите её с забега`,
-        )
-      }
       if (!SKIP_ALLOWED.includes(card.status)) {
         throw new UserError(3, `карточку ${card.id} нельзя пропустить: ${card.status}`)
       }
