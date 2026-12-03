@@ -45,6 +45,7 @@ const NEW_COMMANDS = [
   'command',
   'review',
   'release',
+  'deploy',
   'now',
   'doctor',
   'backup',

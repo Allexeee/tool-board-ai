@@ -379,6 +379,10 @@ function releaseArgs(input) {
   return args
 }
 
+function deployArgs(input) {
+  return ['deploy', input.id, '--as', input.as, '--on-instruction', input.instruction]
+}
+
 function productArgs(input) {
   const args = ['product', input.action]
   if (input.action === 'add') {
@@ -888,6 +892,25 @@ export default Plugin.define({
           }
           const args = releaseArgs(input)
           return call(ctx, args, context)
+        },
+      })
+
+      editor.add({
+        name: 'deploy',
+        description: 'Деплой продукта из последнего тега, по поручению владельца',
+        input: schema({
+          id: { type: 'string', description: 'Id продукта из products.json' },
+          as: { type: 'string', description: 'Исполнитель, который выкатывает' },
+          instruction: { type: 'string', description: 'Формулировка поручения владельца' },
+        }, ['id', 'as', 'instruction']),
+        execute: (input, context) => {
+          if (input.as === 'owner') {
+            return {
+              content: 'плагин не действует от имени владельца: укажите исполнителя и поручение',
+              isError: true,
+            }
+          }
+          return call(ctx, deployArgs(input), context)
         },
       })
 
