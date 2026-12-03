@@ -231,6 +231,14 @@ function checkWorktrees(root: string, warnings: string[]): void {
           runGit(path, ['submodule', 'status', '--recursive'])
             .split('\n')
             .find((item) => item.includes('tools/board')) ?? ''
+        const parent =
+          runGit(path, ['status', '--porcelain'])
+            .split('\n')
+            .find((item) => {
+              const value = item.slice(2).trim()
+              return value === 'tools/board' || value.startsWith('tools/board/')
+            }) ?? ''
+        const code = parent.slice(0, 2)
         if (line.startsWith('+') || line.startsWith('-')) {
           warnings.push(
             `worktree ${path}: submodule tools/board не синхронизирован; ` +
@@ -239,6 +247,11 @@ function checkWorktrees(root: string, warnings: string[]): void {
         } else if (line.startsWith('U')) {
           warnings.push(
             `worktree ${path}: конфликт submodule tools/board; разрешите его вручную (git status)`,
+          )
+        } else if (code[1] === 'm' || code[1] === '?' || code[0] === '?') {
+          warnings.push(
+            `worktree ${path}: submodule tools/board грязный; ` +
+              'закоммитьте или откатите изменения в нём',
           )
         }
       } catch {

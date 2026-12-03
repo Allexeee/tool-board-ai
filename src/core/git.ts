@@ -277,16 +277,20 @@ function listUnmerged(cwd: string): string[] {
   }
 }
 
-function dirtyPaths(root: string): string[] {
+function dirtyPaths(root: string, softBoardSubmodule = false): string[] {
   return runGit(root, ['status', '--porcelain'])
     .split('\n')
     .filter(Boolean)
     .map((line) => line.slice(2).trim())
-    .filter((path) => path !== 'tools/board' && !path.startsWith('tools/board/'))
+    .filter(
+      (path) =>
+        !softBoardSubmodule ||
+        (path !== 'tools/board' && !path.startsWith('tools/board/')),
+    )
 }
 
-function requireClean(root: string): void {
-  const dirty = dirtyPaths(root)
+function requireClean(root: string, softBoardSubmodule = false): void {
+  const dirty = dirtyPaths(root, softBoardSubmodule)
   if (dirty.length > 0) {
     throw new UserError(
       3,
@@ -299,6 +303,9 @@ function requireClean(root: string): void {
  * Переключает основной worktree на `target`, выполняет `action` (merge или
  * revert), записывает HEAD и возвращает исходную ветку. Конфликт прерывает
  * действие и возвращает исходную ветку.
+ *
+ * `softBoardSubmodule` — только для finish: грязный tools/board не блокирует,
+ * а checkout идёт с --recurse-submodules, чтобы submodule не мешал переключению.
  */
 function onBranch(
   root: string,
@@ -306,12 +313,32 @@ function onBranch(
   action: () => void,
   abort: () => void,
   conflictLabel: string,
+  options: { softBoardSubmodule?: boolean } = {},
 ): string {
-  requireClean(root)
+  const soft = options.softBoardSubmodule === true
+  requireClean(root, soft)
   const original = currentBranch(root)
 
+  const checkout = (ref: string): void => {
+    if (soft) {
+      runGit(root, ['-c', 'protocol.file.allow=always', 'checkout', '--recurse-submodules', ref])
+    } else {
+      runGit(root, ['checkout', ref])
+    }
+  }
+
   try {
-    runGit(root, ['checkout', target])
+    try {
+      checkout(target)
+    } catch (error) {
+      if (!soft) throw error
+      const message = error instanceof Error ? error.message : String(error)
+      throw new UserError(
+        3,
+        `не удалось переключить основной worktree на ${target}: ${message}. ` +
+          'Проверьте submodule tools/board (git submodule update --init --recursive).',
+      )
+    }
     action()
   } catch (error) {
     const conflicted = listUnmerged(root)
@@ -321,7 +348,7 @@ function onBranch(
       // не конфликт: сообщаем исходную ошибку, но ветку всё равно возвращаем
       if (original && original !== target) {
         try {
-          runGit(root, ['checkout', original])
+          checkout(original)
         } catch {
           /* ветку вернуть не удалось — оставляем как есть */
         }
@@ -330,7 +357,7 @@ function onBranch(
     }
     if (original && original !== target) {
       try {
-        runGit(root, ['checkout', original])
+        checkout(original)
       } catch {
         /* ветку вернуть не удалось — оставляем как есть */
       }
@@ -339,7 +366,7 @@ function onBranch(
   }
 
   const commit = runGit(root, ['rev-parse', 'HEAD'])
-  if (original && original !== target) runGit(root, ['checkout', original])
+  if (original && original !== target) checkout(original)
   return commit
 }
 
@@ -583,6 +610,7 @@ export function mergeToDev(root: string, branch: string, message: string): strin
     () => runGit(root, ['merge', '--no-ff', branch, '-m', message]),
     () => runGit(root, ['merge', '--abort']),
     `конфликт слияния ${branch} в ${dev}`,
+    { softBoardSubmodule: true },
   )
 }
 
