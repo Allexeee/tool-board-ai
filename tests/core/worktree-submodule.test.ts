@@ -1,13 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   addBoardSubmodule,
   ensureWorktree,
   mergeToDev,
+  releaseToMain,
   runGit,
   startCardBranch,
   syncWithDev,
@@ -81,6 +82,9 @@ test('ошибка submodule удаляет новый worktree и объясн�
   )
   assert.equal(existsSync(join(repo.root, '.worktrees', 'developer')), false)
   assert.doesNotMatch(runGit(repo.root, ['worktree', 'list', '--porcelain']), /\.worktrees\/developer/)
+  // Повторное взятие снова пытается создать worktree и снова его убирает.
+  assert.throws(() => ensureWorktree(repo.root, 'developer'), /submodule/i)
+  assert.equal(existsSync(join(repo.root, '.worktrees', 'developer')), false)
 })
 
 test('syncWithDev обновляет submodule после merge dev', (t) => {
@@ -160,6 +164,7 @@ test('грязный tools/board не блокирует mergeToDev, друго�
 
   writeFileSync(join(repo.root, 'dirty.txt'), 'dirty\n')
   assert.throws(() => mergeToDev(repo.root, branch, 'again'), /грязн/)
+  assert.throws(() => releaseToMain(repo.root), /грязн/)
 })
 
 test('ensureWorktree: конфликт submodule U — понятная ошибка', (t) => {
@@ -205,3 +210,78 @@ test('doctor предупреждает о дрейфе submodule в worktree', 
     data.warnings.join(' | '),
   )
 })
+
+test('startCardBranch чинит дрейф worktree', (t) => {
+  const board = makeBoard()
+  t.after(board.close)
+  const card = seedCard(board.db, { phase: 'task', status: 'booked', skill: 'dev' })
+  const { repo } = repoWithBoard(t)
+
+  const worktree = ensureWorktree(repo.root, 'developer')
+  runGit(join(worktree, 'tools', 'board'), ['checkout', 'v1.0.0'])
+  const { branch } = startCardBranch(repo.root, 'developer', card)
+  assert.ok(branch)
+  assert.equal(runGit(worktree, ['status', '--porcelain']), '')
+  const pkg = JSON.parse(
+    readFileSync(join(worktree, 'tools', 'board', 'package.json'), 'utf8'),
+  ) as { version: string }
+  assert.equal(pkg.version, '1.1.0')
+})
+
+test('finish при разных указателях main/dev', (t) => {
+  const board = makeBoard()
+  t.after(board.close)
+  const card = seedCard(board.db, { phase: 'task', status: 'booked', skill: 'dev' })
+  const { repo } = repoWithBoard(t)
+
+  const { branch, worktree } = startCardBranch(repo.root, 'developer', card)
+  writeFileSync(join(worktree, 'card.txt'), 'card\n')
+  runGit(worktree, ['add', '.'])
+  runGit(worktree, ['commit', '-m', 'card'])
+
+  runGit(repo.root, ['checkout', 'main'])
+  runGit(join(repo.root, 'tools', 'board'), ['checkout', 'v1.0.0'])
+  runGit(repo.root, ['add', 'tools/board'])
+  runGit(repo.root, ['commit', '-m', 'main submodule 1.0.0'])
+
+  const merge = mergeToDev(repo.root, branch, 'card')
+  assert.equal(merge.length, 40)
+  assert.equal(runGit(repo.root, ['branch', '--show-current']), 'main')
+  const pkg = JSON.parse(
+    readFileSync(join(repo.root, 'tools', 'board', 'package.json'), 'utf8'),
+  ) as { version: string }
+  assert.equal(pkg.version, '1.0.0')
+})
+
+test('ensureWorktree: gitlink есть, но bin/board.ts нет', (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'board-nobin-'))
+  t.after(() => rmSync(base, { recursive: true, force: true }))
+  const work = join(base, 'work')
+  const source = join(base, 'source.git')
+  const git = (cwd: string, args: string[]) =>
+    execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true }).trim()
+
+  git(tmpdir(), ['init', '-b', 'main', work])
+  git(work, ['config', 'user.email', 'test@example.com'])
+  git(work, ['config', 'user.name', 'Test'])
+  writeFileSync(join(work, 'README.md'), '# no bin\n')
+  git(work, ['add', '.'])
+  git(work, ['commit', '-m', 'no bin'])
+  git(work, ['clone', '--bare', work, source])
+
+  const repo = makeRepo()
+  t.after(repo.close)
+  addBoardSubmodule(repo.root, source, 'main')
+  runGit(repo.root, ['add', '-A'])
+  runGit(repo.root, ['commit', '-m', 'no bin submodule'])
+  runGit(repo.root, ['branch', '-f', 'dev', 'main'])
+
+  assert.throws(
+    () => ensureWorktree(repo.root, 'developer'),
+    /bin\/board|submodule/,
+  )
+  assert.equal(existsSync(join(repo.root, '.worktrees', 'developer')), false)
+})
+
+
+
