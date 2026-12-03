@@ -75,4 +75,9 @@ test('deploy: выкатывает последний тег через CLI', (t
   assert.match(result.out, /деплой site из site-v1\.0\.0/)
   assert.equal(readFileSync(out, 'utf8'), 'site-v1.0.0')
   assert.doesNotMatch(runGit(root, ['worktree', 'list', '--porcelain']), /board-deploy/)
+
+  // Владелец действует сам, без поручения.
+  const asOwner = run(root, ['deploy', 'site', '--as', 'owner'])
+  assert.equal(asOwner.code, 0, asOwner.err)
+  assert.equal(readFileSync(out, 'utf8'), 'site-v1.0.0')
 })

@@ -551,6 +551,14 @@ test('плагин объявляет tool-ы touch, doctor, backup, release, de
   assert.match(plugin, /function releaseArgs/)
   assert.match(plugin, /function deployArgs/)
   assert.match(plugin, /function finishArgs/)
+
+  const deployBlock = plugin.slice(
+    plugin.indexOf("name: 'deploy'"),
+    plugin.indexOf("name: 'group'"),
+  )
+  assert.match(deployBlock, /input\.as === 'owner'/)
+  assert.match(deployBlock, /deployArgs/)
+  assert.match(deployBlock, /\['id', 'as', 'instruction'\]/)
   assert.match(plugin, /release',\s*'--as'/)
 })
 

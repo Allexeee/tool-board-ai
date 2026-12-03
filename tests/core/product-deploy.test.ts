@@ -241,4 +241,13 @@ test('deployProduct: нет команды, нет тега, тег вне main 
     () => deployProduct(db, root, 'developer', 'site'),
     /поручени/,
   )
+
+  addProduct(root, { id: 'ghost', path: 'ghost', deploy: MARKER_COMMAND })
+  runGit(root, ['tag', 'ghost-v1.0.0', 'main'])
+  assert.throws(
+    () => deployProduct(db, root, 'owner', 'ghost'),
+    /нет папки ghost/,
+  )
+  assert.equal(existsSync(deployCheckoutPath(root, 'ghost')), false)
+  assert.doesNotMatch(worktreeList(root), /board-deploy/)
 })
