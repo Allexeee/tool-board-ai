@@ -81,6 +81,11 @@ const BOARD_TERMS: Array<{ term: string; definition: string; example: string }> 
     example: 'position = 4',
   },
   {
+    term: 'Пропуск',
+    definition: 'Карточка, через которую агент перешёл при сборке забега; причина обязательна, карточка уходит вниз без демона.',
+    example: 'queue skip UI-4 --reason «сложная»',
+  },
+  {
     term: 'Пузырь',
     definition: 'Подъём карточки по событиям: уход верхних, демоны, огромный пузырь.',
     example: 'новая карточка внизу',
@@ -94,6 +99,11 @@ const BOARD_TERMS: Array<{ term: string; definition: string; example: string }> 
     term: 'Ран (забег)',
     definition: 'Набор карточек на один заход исполнителя.',
     example: 'RUN-1',
+  },
+  {
+    term: 'Продукт',
+    definition: 'Папка проекта с отдельной версией, CHANGELOG и тегом; релиз идёт через release/<id>.',
+    example: 'site-v1.2.0',
   },
   {
     term: 'Ревью',

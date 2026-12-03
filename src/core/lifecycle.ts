@@ -1414,7 +1414,7 @@ function applyStartWork(
   const leaseUntil = new Date(Date.now() + RUN_LEASE_MS).toISOString()
   db.prepare(
     `update cards set phase = 'task', status = 'in_progress', holder = ?, branch = ?, lease_until = ?,
-     plan_waived = ?, revert_commit = null, updated_at = ? where id = ?`,
+     plan_waived = ?, revert_commit = null, skip_reason = null, skipped_at = null, updated_at = ? where id = ?`,
   ).run(actor, prepared.branch, leaseUntil, card.reviewRequired && !hasPlan && noPlan ? 1 : card.planWaived ? 1 : 0, at, card.id)
   if (run) {
     db.prepare('update runs set lease_until = ? where id = ?').run(leaseUntil, run.id)

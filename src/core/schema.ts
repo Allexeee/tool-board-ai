@@ -1,7 +1,7 @@
 ﻿import type { DatabaseSync } from 'node:sqlite'
 import { nowIso } from './clock.ts'
 
-export const SCHEMA_VERSION = 19
+export const SCHEMA_VERSION = 20
 
 /** Схема v2: spec/acceptance, версии spec и режимы ревью. */
 const DDL = `
@@ -78,7 +78,9 @@ create table cards (
   approved_at text,
   done_at text,
   cancel_reason text,
-  note text
+  note text,
+  skip_reason text,
+  skipped_at text
 );
 create index idx_cards_status on cards(status);
 create index idx_cards_phase on cards(phase, position);
@@ -357,6 +359,15 @@ update cards set position = (select rn from ranked where ranked.id = cards.id)
 where id in (select id from ranked);
 `
 
+/** v19 → v20: причина пропуска карточки при сборке забега. */
+const MIGRATE_V19_TO_V20_SKIP_REASON = `
+alter table cards add column skip_reason text;
+`
+
+const MIGRATE_V19_TO_V20_SKIPPED_AT = `
+alter table cards add column skipped_at text;
+`
+
 /** Наполняет реестр служебными тегами и тегами существующих карточек. */
 function seedTags(db: DatabaseSync): void {
   const hasCards = db
@@ -431,7 +442,8 @@ export function migrate(db: DatabaseSync): number {
       from !== 15 &&
       from !== 16 &&
       from !== 17 &&
-      from !== 18
+      from !== 18 &&
+      from !== 19
     ) {
       throw new Error(`нет миграции схемы ${from} → ${SCHEMA_VERSION}`)
     }
@@ -550,6 +562,18 @@ export function migrate(db: DatabaseSync): number {
         if (columns.includes('position') && !columns.includes('saved_position')) {
           db.exec(MIGRATE_V18_TO_V19)
         }
+      }
+    }
+    if (from >= 1 && from < 20) {
+      const hasCards = db
+        .prepare("select 1 as found from sqlite_master where type = 'table' and name = 'cards'")
+        .get()
+      if (hasCards) {
+        const columns = (
+          db.prepare('pragma table_info(cards)').all() as Array<{ name: string }>
+        ).map((row) => row.name)
+        if (!columns.includes('skip_reason')) db.exec(MIGRATE_V19_TO_V20_SKIP_REASON)
+        if (!columns.includes('skipped_at')) db.exec(MIGRATE_V19_TO_V20_SKIPPED_AT)
       }
     }
 

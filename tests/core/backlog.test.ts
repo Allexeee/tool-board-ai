@@ -107,7 +107,56 @@ test('renderBacklog: причина отложенной приходит из d
   assert.equal(row.reason, 'Ждём макет.')
 })
 
-test('renderBacklog: приёмка — в начале задач владельца, без отдельной секции', (t) => {
+test('бэклог по навыку: группы статусов и приоритет группы над зависимостью', (t) => {
+  const board = makeBoard()
+  t.after(board.close)
+
+  const ready = card(board, 'ready', { title: 'Готов', position: 1 })
+  const review = card(board, 'review', { title: 'Ревью', position: 2 })
+  const work = card(board, 'in_progress', { title: 'В работе', position: 3 })
+  const approval = card(board, 'approval', { title: 'Подтверждение', position: 4 })
+  const acceptance = card(board, 'acceptance', { title: 'Приёмка', position: 5 })
+  const blocked = card(board, 'blocked', { title: 'Блок', position: 6 })
+
+  // Группа важнее зависимости: ревью не уезжает вниз к своей зависимости.
+  addDep(board.db, review.id, ready.id, 'owner')
+
+  // Ждущую создаём после addDep: refreshReadiness иначе снимет её в ready.
+  const waiting = card(board, 'waiting', { title: 'Ждёт', position: 7 })
+
+  const section = buildBacklog(board.db).skills.find((item) => item.skill === 'dev')!
+  assert.deepEqual(
+    section.rows.map((row) => row.id),
+    [review.id, acceptance.id, work.id, approval.id, ready.id, blocked.id, waiting.id],
+  )
+  assert.deepEqual(
+    section.rows.map((row) => row.groupLabel),
+    [
+      'Ожидает финального ревью',
+      'Ожидает приёмки',
+      'В работе',
+      'Требует подтверждения',
+      'Очередь и запросы',
+      'Заблокировано',
+      'Ждёт',
+    ],
+  )
+
+  const md = renderBacklog(board.db)
+  const labels = section.rows.map((row) => row.groupLabel)
+  const places = labels.map((label) => md.indexOf(`| **${label}** |`))
+  assert.ok(places.every((place) => place >= 0), labels.join(' | '))
+  for (let index = 1; index < places.length; index++) {
+    assert.ok(places[index] > places[index - 1], `${labels[index - 1]} → ${labels[index]}`)
+  }
+
+  const html = renderBacklogPage(buildBacklog(board.db))
+  for (const label of labels) {
+    assert.match(html, new RegExp(`<tr class="group"><td colspan="4">${label}</td></tr>`))
+  }
+})
+
+test('renderBacklog: приёмка живёт в группе своего навыка, без дубля у владельца', (t) => {
   const board = makeBoard()
   t.after(board.close)
   const acceptance = seedCard(board.db, {
@@ -119,14 +168,16 @@ test('renderBacklog: приёмка — в начале задач владел�
   card(board, 'ready', { skill: 'owner', title: 'Задача владельца' })
 
   const data = buildBacklog(board.db)
+  const dev = data.skills.find((section) => section.skill === 'dev')
   const owner = data.skills.find((section) => section.skill === 'owner')
+  assert.ok(dev)
   assert.ok(owner)
-  assert.equal(owner.rows[0].id, acceptance.id)
-  assert.equal(owner.rows[0].status, 'ТРЕБУЕТ ПРИЕМКИ')
-  assert.equal(data.skills.some((section) => section.rows.some((row) => row.id === acceptance.id && section.skill !== 'owner')), false)
+  assert.equal(dev.rows[0].id, acceptance.id)
+  assert.equal(dev.rows[0].groupLabel, 'Ожидает приёмки')
+  assert.equal(owner.rows.some((row) => row.id === acceptance.id), false)
 
   const md = renderBacklog(board.db)
-  assert.doesNotMatch(md, /## Ждут приёмки/)
+  assert.match(md, /Ожидает приёмки/)
   assert.match(md, /ТРЕБУЕТ ПРИЕМКИ/)
 })
 

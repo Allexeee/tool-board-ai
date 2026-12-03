@@ -6,7 +6,7 @@ import { listCards } from './cards.ts'
 import { acceptancePaths, evaluateAcceptance } from './acceptance.ts'
 import { getExecutor } from './executors.ts'
 import { cardQueueClass, listQueue } from './queue.ts'
-import { isRepo, refreshMergeState, resolveBranches, runGit } from './git.ts'
+import { boardSubmoduleSource, isRepo, refreshMergeState, resolveBranches, runGit } from './git.ts'
 import { reclaimExpired } from './runs.ts'
 import { hasReviewVerdict, hasReviewWaiver, packageCovers } from './review.ts'
 import { findingsScope, modelContext } from './review-policy.ts'
@@ -217,8 +217,54 @@ function checkWorktrees(root: string, warnings: string[]): void {
       warnings.push(`worktree ${path} зарегистрирован, но каталога нет`)
       continue
     }
+    if (
+      boardSubmoduleSource(root) !== null &&
+      !existsSync(join(path, 'tools', 'board', 'bin', 'board.ts'))
+    ) {
+      warnings.push(
+        `worktree ${path}: submodule tools/board не инициализирован; ` +
+          'выполните git -c protocol.file.allow=always submodule update --init --recursive в этом worktree',
+      )
+    } else if (boardSubmoduleSource(root) !== null) {
+      try {
+        const line =
+          runGit(path, ['submodule', 'status', '--recursive'])
+            .split('\n')
+            .find((item) => item.includes('tools/board')) ?? ''
+        const parent =
+          runGit(path, ['status', '--porcelain'])
+            .split('\n')
+            .find((item) => {
+              const value = item.slice(2).trim()
+              return value === 'tools/board' || value.startsWith('tools/board/')
+            }) ?? ''
+        const code = parent.slice(0, 2)
+        if (line.startsWith('+') || line.startsWith('-')) {
+          warnings.push(
+            `worktree ${path}: submodule tools/board не синхронизирован; ` +
+              'выполните git submodule update --init --recursive в этом worktree',
+          )
+        } else if (line.startsWith('U')) {
+          warnings.push(
+            `worktree ${path}: конфликт submodule tools/board; разрешите его вручную (git status)`,
+          )
+        } else if (code[1] === 'm' || code[1] === '?' || code[0] === '?') {
+          warnings.push(
+            `worktree ${path}: submodule tools/board грязный; ` +
+              'закоммитьте или откатите изменения в нём',
+          )
+        }
+      } catch {
+        warnings.push(`worktree ${path}: submodule tools/board не удалось проверить`)
+      }
+    }
     try {
-      if (runGit(path, ['status', '--porcelain']) !== '') {
+      const dirty = runGit(path, ['status', '--porcelain'])
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => line.slice(2).trim())
+        .filter((item) => item !== 'tools/board' && !item.startsWith('tools/board/'))
+      if (dirty.length > 0) {
         warnings.push(`worktree ${path} грязный: закоммитьте или откатите изменения`)
       }
     } catch {

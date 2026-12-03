@@ -34,6 +34,9 @@ export const AGENTS_BLOCK = [
   '- Префикс — область проекта (CORE, UI, SITE), не ярлык задачи: сначала `board group list`, новый — только с `--new-group`; в пустом проекте — CARD.',
   '- После approve plan пишет исполнитель при `take`; plan — это steps + scope + проверки.',
   '- Работа: `run start` → `take` (plan) → `finish --summary` → `run next` → `run end`; одиночный `take` без забега тоже работает.',
+  '- Пропуск при сборке забега — `queue skip <ID> --reason "..." [--before <ID>] --as <исполнитель>`: причина обязательна, карточка уходит вниз без демона; молча пропускать нельзя.',
+  '- Если пропуск из-за владельца — создай owner-карточку, добавь зависимость «пропущенная → owner» и пропусти со ссылкой на неё; зависимость переведёт карточку в `waiting`.',
+  '- Бэклог по навыку идёт группами: ожидает финального ревью → ожидает приёмки → в работе → требует подтверждения → очередь и запросы → заблокировано → ждёт. Взятая в работу не меняет позицию, а переходит в группу «В работе».',
   '- На старте забега — «Начинаю RUN-N» и по строке на карточку: `- {ID} — {заголовок}. Кратко, что будет сделано`. После finish — «Сделал {ID}: …»; первая карточка забега — без «Сделал» до завершения.',
   '- Взял карточку — «Беру в работу {ID}. Сделаю: …» кратко, человеческим языком. Если запрос пришёл во время работы — «Понял. Вношу … в карточку {Y}. Сейчас продолжаю {X}. {Y} будет в этом забеге / не будет».',
   '- Итог забега — «Завершил {RUN}.», «Что сделано», «Решения, которые я принял сам» и одно предложение с «Утверждаешь?». Без утверждения владельца ничего не запускай; ревью после run end автоматическое — отдельно не предлагай.',
@@ -59,10 +62,12 @@ export const AGENTS_BLOCK = [
   '- Ревьюеры-субагенты работают на default-варианте `reviewer.model`; режимы задаёт `/setup`.',
   '- После `board init` сразу покажи мастер окном выбора: «Оставить умолчания / Поменять / Не сейчас». Умолчания — `board setup --defaults`; недостающих исполнителей и области — `board executor add` / `board group add`.',
   '- Коммит делаешь сам в ветке карточки; мерж в `dev` делает `finish`. `main` меняется только `release` владельцем.',
+  '- Worktree после взятия самодостаточен: доска подтягивает `submodule tools/board`. Если не подтянулся — ошибка и `doctor` дают ручное действие. Дрейф чинится при взятии; `U` — конфликт, ошибка. Грязный только по `tools/board` root не блокирует finish.',
   '- Плагин без shell делает версию, синхронизацию, релиз и аварийную сдачу: `board_bump`, `board_sync`, `board_release` с `package`/`no_review`/`reason`, `board_finish` с `no_merge`/`merge_commit`.',
   '- Заморозка (`board card freeze`) убирает merge из dev и исключает карточку из релиза; frozen виден в бэклоге отдельно. `unfreeze` возвращает merge и вливает dev в ветку; отмена frozen не делает повторный revert.',
   '- Версии — semver: `board bump patch|minor|major`; major — ломающие, minor — новые возможности, patch — исправления, документация и внутренние правки. `release` без версии новее последнего тега не проходит.',
   '- Версия проекта: путь к `package.json` задаётся `package.path`; bump/release/doctor используют его. `[Unreleased]` в CHANGELOG переносится под новую версию.',
+  '- Продукты: реестр `products.json`, команды `board product add|list|remove`; релиз продукта — `board release --product <id> [--bump patch|minor|major]`: короткая `release/<id>` от main, только папка продукта из dev, свой тег `<id>-vX.Y.Z`; общий `release` без продукта не меняется. Деплой продукта — `board deploy <id>` из последнего тега, по поручению владельца.',
   '- После `board upgrade` или `board init --refresh` перескажи блок «Что нового» человеческим языком: 3–5 пунктов без флагов и CLI-жаргона; изменений нет — так и скажи. Затем одно действие: предложи `board_adopt` (он же `board adopt --check`), если проект ещё не приводили в порядок.',
   '- `board_adopt` ничего не создаёт: покажи план, получи согласие и примени его обычными командами; повторный запуск показывает остаток.',
   AGENTS_END,
@@ -213,6 +218,8 @@ description: Доска: забег — «Ран», состав, порядок
 ## Ран
 
 Владелец говорит «Ран» — выполни \`board run start\` (по \`--cards\` или \`--suggest\`) и сразу напиши блок «Начинаю RUN-N»: по строке на карточку «- {ID} — {заголовок}. Кратко, что будет сделано». Состав в ответе совпадает с фактическим забегом; если брать нечего — так и скажи, забег не открывай.
+
+При сборке забега просмотри очередь навыка. Если переходишь через карточку и не берёшь её — \`queue skip <ID> --reason "..." --as <исполнитель>\`; причина обязательна, карточка уходит вниз без демона. Карточки забега сохраняют свой порядок, пропущенные — ниже. Если причина — действие владельца: создай owner-карточку, добавь зависимость \`card dep add <ID> <owner>\` и пропусти со ссылкой; зависимость переведёт карточку в \`waiting\`.
 
 Перед долгой операцией — \`board touch <ID> --as <исполнитель>\`: \`now\` и \`doctor\` снимают карточку с просроченным lease, а \`touch\` и \`step add\` продлевают его на два часа.
 
@@ -611,6 +618,13 @@ function queueArgs(input) {
     if (input.top) args.push('--top')
     if (input.bottom) args.push('--bottom')
   }
+  if (input.action === 'skip') {
+    if (input.id) args.push(input.id)
+    flag(args, 'reason', input.reason)
+    flag(args, 'before', input.before)
+    if (input.bottom) args.push('--bottom')
+    flag(args, 'as', input.as)
+  }
   return args
 }
 
@@ -629,9 +643,29 @@ function backupArgs(input) {
 
 function releaseArgs(input) {
   const args = ['release', '--as', input.as, '--on-instruction', input.instruction]
+  if (input.product) args.push('--product', input.product)
+  if (input.bump) args.push('--bump', input.bump)
   if (input.package) args.push('--package', input.package)
   if (input.no_review) args.push('--no-review')
   flag(args, 'reason', input.reason)
+  return args
+}
+
+function deployArgs(input) {
+  return ['deploy', input.id, '--as', input.as, '--on-instruction', input.instruction]
+}
+
+function productArgs(input) {
+  const args = ['product', input.action]
+  if (input.action === 'add') {
+    if (input.id) args.push(input.id)
+    flag(args, 'path', input.path)
+    flag(args, 'version-file', input.version_file)
+    flag(args, 'tag-prefix', input.tag_prefix)
+    flag(args, 'deploy', input.deploy)
+  } else if (input.action === 'remove') {
+    if (input.id) args.push(input.id)
+  }
   return args
 }
 
@@ -733,6 +767,7 @@ function reviewArgs(input) {
     flag(args, 'on-instruction', input.instruction)
   } else if (a === 'package') {
     flag(args, 'since', input.since)
+    flag(args, 'path', input.path)
     flag(args, 'verdict', input.verdict)
     flag(args, 'note', input.note)
     flag(args, 'reviewer', input.reviewer)
@@ -1030,15 +1065,31 @@ export default Plugin.define({
 
       editor.add({
         name: 'queue',
-        description: 'Очередь: move|reorder',
+        description: 'Очередь: move|reorder|skip',
         input: schema({
           action: { type: 'string' },
           id: { type: 'string' },
           before: { type: 'string' },
           top: { type: 'boolean' },
           bottom: { type: 'boolean' },
+          reason: { type: 'string' },
+          as: { type: 'string' },
         }, ['action']),
         execute: (input, context) => call(ctx, queueArgs(input), context),
+      })
+
+      editor.add({
+        name: 'product',
+        description: 'Продукты: add|list|remove',
+        input: schema({
+          action: { type: 'string' },
+          id: { type: 'string' },
+          path: { type: 'string' },
+          version_file: { type: 'string' },
+          tag_prefix: { type: 'string' },
+          deploy: { type: 'string' },
+        }, ['action']),
+        execute: (input, context) => call(ctx, productArgs(input), context),
       })
 
       editor.add({
@@ -1094,10 +1145,12 @@ export default Plugin.define({
 
       editor.add({
         name: 'release',
-        description: 'Релиз: dev в main, по поручению владельца',
+        description: 'Релиз: dev в main или продукт, по поручению владельца',
         input: schema({
           as: { type: 'string', description: 'Исполнитель, который выпускает релиз' },
           instruction: { type: 'string', description: 'Формулировка поручения владельца' },
+          product: { type: 'string', description: 'Id продукта из products.json' },
+          bump: { type: 'string', description: 'patch|minor|major для версии продукта' },
           package: { type: 'string', description: 'Селектор исполнителя или навыка' },
           no_review: { type: 'boolean', description: 'Выпустить без пакетного ревью' },
           reason: { type: 'string', description: 'Причина отказа от ревью' },
@@ -1111,6 +1164,25 @@ export default Plugin.define({
           }
           const args = releaseArgs(input)
           return call(ctx, args, context)
+        },
+      })
+
+      editor.add({
+        name: 'deploy',
+        description: 'Деплой продукта из последнего тега, по поручению владельца',
+        input: schema({
+          id: { type: 'string', description: 'Id продукта из products.json' },
+          as: { type: 'string', description: 'Исполнитель, который выкатывает' },
+          instruction: { type: 'string', description: 'Формулировка поручения владельца' },
+        }, ['id', 'as', 'instruction']),
+        execute: (input, context) => {
+          if (input.as === 'owner') {
+            return {
+              content: 'плагин не действует от имени владельца: укажите исполнителя и поручение',
+              isError: true,
+            }
+          }
+          return call(ctx, deployArgs(input), context)
         },
       })
 
@@ -1227,6 +1299,7 @@ export default Plugin.define({
           acceptance: { type: 'string' },
           reason: { type: 'string' },
           since: { type: 'string' },
+          path: { type: 'string' },
           as: { type: 'string' },
           instruction: {
             type: 'string',

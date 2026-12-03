@@ -85,6 +85,17 @@ tr.status-acceptance td:not(.status) {
   opacity: 0.75;
 }
 td.note { color: var(--muted); }
+tr.group td {
+  padding-top: 18px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+tr.group:first-child td { padding-top: 10px; }
 td.reason { color: var(--muted); width: 28ch; }
 td.reason .clamp2 { max-width: 28ch; }
 .clamp2 {
@@ -164,13 +175,22 @@ function fmt(iso: string): string {
   return `${pad(date.getDate())}.${pad(date.getMonth() + 1)} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
-function table(headers: string[], rows: string[][], classes: string[] = []): string {
+function table(
+  headers: string[],
+  rows: string[][],
+  classes: string[] = [],
+  groupLabels: Array<string | null> = [],
+): string {
   if (rows.length === 0) return '<p class="empty">пусто</p>'
   const head = headers.map((header) => `<th>${esc(header)}</th>`).join('')
   const body = rows
     .map((cells, index) => {
       const cls = classes[index] ? ` class="${classes[index]}"` : ''
-      return `<tr${cls}>${cells.join('')}</tr>`
+      const group = groupLabels[index]
+      const groupRow = group
+        ? `<tr class="group"><td colspan="${headers.length}">${esc(group)}</td></tr>`
+        : ''
+      return `${groupRow}<tr${cls}>${cells.join('')}</tr>`
     })
     .join('')
   return `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`
@@ -334,12 +354,18 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
 </script>`
   const parts: string[] = []
   for (const section of data.skills) {
+    const groups = section.rows.map((item, index) =>
+      index === 0 || section.rows[index - 1].groupLabel !== item.groupLabel
+        ? item.groupLabel
+        : null,
+    )
     parts.push(
       `<section><h2>Задачи для ${esc(section.label)}</h2>` +
         table(
           ['ID', 'Заголовок', 'Статус', 'Заметка'],
           rowsFor(section.rows),
           section.rows.map((item) => `status-${item.statusKey}`),
+          groups,
         ) +
         '</section>',
     )

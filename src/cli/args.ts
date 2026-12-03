@@ -14,6 +14,7 @@ export const COMMANDS_WITH_SUB = new Set([
   'tag',
   'acceptance',
   'sync',
+  'product',
 ])
 
 // Флаги CLI из спецификации §12. Неизвестный флаг — ошибка ввода (код 3).
@@ -31,6 +32,7 @@ const KNOWN_FLAGS = new Set([
   'review-after-run', 'no-review-after-run', 'reviewer-model', 'spec-review',
   'model-variant', 'session-model', 'package-path',
   'large-spec', 'max-spec', 'branch-main', 'branch-dev', 'no-git', 'standalone', 'sync', 'run-review', 'board-version', 'board-source', 'allow-downgrade',
+  'product', 'bump', 'path', 'version-file', 'tag-prefix', 'deploy',
   'format', 'out', 'md', 'events', 'description', 'owner-acceptance', 'no-owner-acceptance',
   'needs-confirmation', 'no-needs-confirmation', 'reject', 'acceptance-only', 'check',
   'defect',

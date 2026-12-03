@@ -3,6 +3,7 @@ import { UserError } from '../cli/errors.ts'
 import { getCard, listCards } from './cards.ts'
 import { nowIso } from './clock.ts'
 import { tx } from './db.ts'
+import { appendEvent } from './events.ts'
 import type { Card, CardPhase, CardStatus } from './types.ts'
 
 /**
@@ -340,62 +341,166 @@ export function restoreWaiting(
  * Ручная перестановка §5.3: карточка снимается с текущего места и встаёт в
  * цель; позиции, как и при вставке, перенумеровываются.
  */
-export function moveCard(db: DatabaseSync, id: string, target: MoveTarget): void {
-  tx(db, () => {
-    const card = getCard(db, id)
-    if (!card) throw new UserError(3, `карточка ${id} не найдена`)
-    if (card.status === 'waiting') {
+export function moveCard(
+  db: DatabaseSync,
+  id: string,
+  target: MoveTarget,
+  options: { demons?: boolean } = {},
+): void {
+  tx(db, () => moveCardTx(db, id, target, options))
+}
+
+function moveCardTx(
+  db: DatabaseSync,
+  id: string,
+  target: MoveTarget,
+  options: { demons?: boolean } = {},
+): void {
+  const card = getCard(db, id)
+  if (!card) throw new UserError(3, `карточка ${id} не найдена`)
+  if (card.status === 'waiting') {
+    throw new UserError(
+      3,
+      `карточка ${id} ждёт зависимость: не в номерной очереди, вернётся после её закрытия`,
+    )
+  }
+
+  const queueClass = cardQueueClass(card)
+  const queue = listQueue(db, { class: queueClass })
+  const oldIndex = queue.findIndex((item) => item.id === id)
+  if (oldIndex === -1) {
+    throw new UserError(3, `карточка ${id} не в очереди`)
+  }
+
+  const targets =
+    Number(target.before !== undefined) +
+    Number(target.top === true) +
+    Number(target.bottom === true)
+  if (targets !== 1) {
+    throw new UserError(3, 'укажите одно из: --before ID, --top, --bottom')
+  }
+
+  const others = queue.filter((item) => item.id !== id)
+  let index: number
+
+  if (target.top === true) {
+    index = 0
+  } else if (target.bottom === true) {
+    index = others.length
+  } else {
+    const before = target.before!
+    if (before === id) return
+    const targetCard = getCard(db, before)
+    if (!targetCard) throw new UserError(3, `карточка ${before} не найдена`)
+    if (cardQueueClass(targetCard) !== queueClass) {
+      throw new UserError(3, `${id} и ${before} в разных очередях`)
+    }
+    const at = others.findIndex((item) => item.id === before)
+    if (at === -1) throw new UserError(3, `карточка ${before} не в очереди`)
+    index = at
+  }
+
+  // Демон растёт только при ручном понижении, не при подъёме.
+  if (index > oldIndex && options.demons !== false) {
+    db.prepare('update cards set demons = demons + 1 where id = ?').run(id)
+  }
+
+  renumber(db, [
+    ...others.slice(0, index).map((item) => item.id),
+    id,
+    ...others.slice(index).map((item) => item.id),
+  ])
+}
+
+const SKIP_ALLOWED: readonly CardStatus[] = ['new', 'shaping', 'ready']
+
+/**
+ * Пропуск карточки при сборке забега: причина обязательна, карточка едет
+ * в конец очереди навыка или перед указанной. Демон не растёт: это не ручное
+ * понижение. Ждущая карточка только получает причину, место не трогаем.
+ */
+export function skipCard(
+  db: DatabaseSync,
+  input: { id: string; actor: string; reason: string; before?: string; bottom?: boolean },
+): Card {
+  const reason = input.reason.trim()
+  if (reason === '') throw new UserError(3, 'нужна причина пропуска')
+  const actor = input.actor.trim()
+  if (actor === '') throw new UserError(3, 'нужен исполнитель пропуска')
+  if (input.before !== undefined && input.before.trim() === '') {
+    throw new UserError(3, '--before требует ID карточки')
+  }
+  if (input.before !== undefined && input.bottom === true) {
+    throw new UserError(3, 'укажите одно из: --before ID или --bottom')
+  }
+
+  return tx(db, () => {
+    const card = getCard(db, input.id)
+    if (!card) throw new UserError(3, `карточка ${input.id} не найдена`)
+
+    if (card.runId !== null) {
       throw new UserError(
         3,
-        `карточка ${id} ждёт зависимость: не в номерной очереди, вернётся после её закрытия`,
+        `карточка ${card.id} в забеге: сначала снимите её с забега`,
+      )
+    }
+    if (card.status === 'waiting' && (input.before !== undefined || input.bottom === true)) {
+      throw new UserError(
+        3,
+        `карточка ${card.id} ждёт: можно только записать причину, без перемещения`,
       )
     }
 
-    const queueClass = cardQueueClass(card)
-    const queue = listQueue(db, { class: queueClass })
-    const oldIndex = queue.findIndex((item) => item.id === id)
-    if (oldIndex === -1) {
-      throw new UserError(3, `карточка ${id} не в очереди`)
-    }
+    const at = nowIso()
+    db.prepare(
+      'update cards set skip_reason = ?, skipped_at = ?, updated_at = ? where id = ?',
+    ).run(reason, at, at, card.id)
 
-    const targets =
-      Number(target.before !== undefined) +
-      Number(target.top === true) +
-      Number(target.bottom === true)
-    if (targets !== 1) {
-      throw new UserError(3, 'укажите одно из: --before ID, --top, --bottom')
-    }
-
-    const others = queue.filter((item) => item.id !== id)
-    let index: number
-
-    if (target.top === true) {
-      index = 0
-    } else if (target.bottom === true) {
-      index = others.length
-    } else {
-      const before = target.before!
-      if (before === id) return
-      const targetCard = getCard(db, before)
-      if (!targetCard) throw new UserError(3, `карточка ${before} не найдена`)
-      if (cardQueueClass(targetCard) !== queueClass) {
-        throw new UserError(3, `${id} и ${before} в разных очередях`)
+    if (card.status !== 'waiting') {
+      if (!SKIP_ALLOWED.includes(card.status)) {
+        throw new UserError(3, `карточку ${card.id} нельзя пропустить: ${card.status}`)
       }
-      const at = others.findIndex((item) => item.id === before)
-      if (at === -1) throw new UserError(3, `карточка ${before} не в очереди`)
-      index = at
+
+      if (card.position === null) {
+        const queueClass = cardQueueClass(card)
+        const others = listQueue(db, { class: queueClass }).filter(
+          (item) => item.id !== card.id,
+        )
+        let index = others.length
+        if (input.before !== undefined) {
+          const target = getCard(db, input.before)
+          if (!target) throw new UserError(3, `карточка ${input.before} не найдена`)
+          if (cardQueueClass(target) !== queueClass) {
+            throw new UserError(3, `${card.id} и ${input.before} в разных очередях`)
+          }
+          index = others.findIndex((item) => item.id === input.before)
+          if (index === -1) throw new UserError(3, `карточка ${input.before} не в очереди`)
+        }
+        renumber(db, [
+          ...others.slice(0, index).map((item) => item.id),
+          card.id,
+          ...others.slice(index).map((item) => item.id),
+        ])
+      } else {
+        moveCardTx(
+          db,
+          card.id,
+          { before: input.before, bottom: input.before === undefined },
+          { demons: false },
+        )
+      }
     }
 
-    // Демон растёт только при ручном понижении, не при подъёме.
-    if (index > oldIndex) {
-      db.prepare('update cards set demons = demons + 1 where id = ?').run(id)
-    }
-
-    renumber(db, [
-      ...others.slice(0, index).map((item) => item.id),
-      id,
-      ...others.slice(index).map((item) => item.id),
-    ])
+    const updated = getCard(db, card.id)!
+    appendEvent(db, {
+      type: 'card.skipped',
+      actor,
+      subject: card.id,
+      before: card,
+      after: updated,
+      note: reason,
+    })
+    return updated
   })
 }
 

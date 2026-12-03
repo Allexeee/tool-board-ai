@@ -33,7 +33,7 @@ const HELP = `board — доска карточек для людей и аге�
   card step add|done|remove|list
   card ref add|remove|list
   card dep add|remove|list
-  queue move|reorder
+  queue move|reorder|skip
   run start|add|drop|next|end|release|note|list
   take / finish / block / touch
   ask / answer
@@ -44,7 +44,9 @@ const HELP = `board — доска карточек для людей и аге�
   acceptance rule add|list|remove / check   правила приёмки владельцем
   idea add|list|edit|drop   идеи: карточки вне очереди, мержа и ревью
   tag add|list|rename|remove  реестр тегов карточек
-  release [--package <executor|skill>] [--no-review --reason "..."] / now / doctor / backup / export / sync
+  release [--product <id> [--bump patch|minor|major]] [--package <executor|skill>] [--no-review --reason "..."] / now / doctor / backup / export / sync
+  deploy <product>          выкатить последний тег продукта по поручению владельца
+  product add|list|remove   продукты: папки, версия, тег
   bump patch|minor|major  поднять версию проекта и CHANGELOG
   backlog [--out <path>] [--html] [--open]  md- или html-бэклог; --open — в браузере
 
@@ -85,6 +87,7 @@ const COMMAND_HELP: Record<string, string> = {
   'run release': 'board run release <RUN> --as <id> --on-instruction "..." --reason "..."',
   'run note': 'board run note <RUN> --text "..." --as <исполнитель>',
   'queue move': 'board queue move <ID> --before <ID> | --top | --bottom',
+  'queue skip': 'board queue skip <ID> --reason "..." [--before <ID> | --bottom] --as <исполнитель>',
   'group add': 'board group add <PREFIX> [--name <название>] [--as <id>]',
   'group rename':
     'board group rename <OLD> <NEW> [--merge] [--name <название>] [--dry-run] [--as <id>]',
@@ -109,7 +112,9 @@ const COMMAND_HELP: Record<string, string> = {
     'board acceptance rule add <name> [--include-group G] [--include-tag T] [--include-skill S] [--include-path P] [--exclude-tag T] ... | list | remove <name>',
   'acceptance check': 'board acceptance check <ID>',
   'card tag': 'board card tag add|remove|list <ID> [тег] [--as <id>]',
-  'release': 'board release --as <id> --on-instruction "..." [--package <executor|skill>] [--no-review --reason "..."]',
+  'release': 'board release --as <id> --on-instruction "..." [--product <id> [--bump patch|minor|major]] [--package <executor|skill>] [--no-review --reason "..."]',
+  'product': 'board product add <id> --path <dir> [--version-file <file>] [--tag-prefix <prefix>] [--deploy "<cmd>"] | list | remove <id>',
+  'deploy': 'board deploy <product> --as <id> --on-instruction "..." — выкатить последний тег продукта; --as owner действует сам',
   'bump': 'board bump patch|minor|major',
   setup:
     'board setup [--show] [--defaults] [--profile auto|low|default|high|max|custom] [--model-variant low|default|high|max] [--session-model provider/model] [--spec-review auto|none|self|subagent] [--max-spec N] [--large-spec N] [--branch-main NAME] [--branch-dev NAME] [--sync <git-url>] [--backlog-path <path>] [--package-path <path>] [--backlog-refresh <sec>] [--backlog-auto|--no-backlog-auto] [--run-review ...] [--reviewer-model provider/model]',

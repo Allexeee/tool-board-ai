@@ -38,6 +38,23 @@ test('createCard выдаёт ID группы и заводит запрос', (
   assert.equal(first.attempt, 1)
 })
 
+test('карточка хранит причину пропуска', (t) => {
+  const { db, close } = makeBoard()
+  t.after(close)
+  const card = seedCard(db, { phase: 'task', status: 'ready', position: 1 })
+  assert.equal(card.skipReason, null)
+  assert.equal(card.skippedAt, null)
+
+  db.prepare('update cards set skip_reason = ?, skipped_at = ? where id = ?').run(
+    'нужен владелец',
+    '2026-12-02T00:00:00.000Z',
+    card.id,
+  )
+  const updated = getCard(db, card.id)!
+  assert.equal(updated.skipReason, 'нужен владелец')
+  assert.equal(updated.skippedAt, '2026-12-02T00:00:00.000Z')
+})
+
 test('карточка с навыком owner сразу задача в ready', (t) => {
   const { db, close } = makeBoard()
   t.after(close)

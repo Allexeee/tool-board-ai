@@ -277,11 +277,24 @@ function listUnmerged(cwd: string): string[] {
   }
 }
 
-function requireClean(root: string): void {
-  if (runGit(root, ['status', '--porcelain']) !== '') {
+function dirtyPaths(root: string, softBoardSubmodule = false): string[] {
+  return runGit(root, ['status', '--porcelain'])
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => line.slice(2).trim())
+    .filter(
+      (path) =>
+        !softBoardSubmodule ||
+        (path !== 'tools/board' && !path.startsWith('tools/board/')),
+    )
+}
+
+function requireClean(root: string, softBoardSubmodule = false): void {
+  const dirty = dirtyPaths(root, softBoardSubmodule)
+  if (dirty.length > 0) {
     throw new UserError(
       3,
-      `рабочее дерево ${root} грязное: сначала закоммитьте или откатите изменения`,
+      `рабочее дерево ${root} грязное: ${dirty.join(', ')}`,
     )
   }
 }
@@ -290,6 +303,9 @@ function requireClean(root: string): void {
  * Переключает основной worktree на `target`, выполняет `action` (merge или
  * revert), записывает HEAD и возвращает исходную ветку. Конфликт прерывает
  * действие и возвращает исходную ветку.
+ *
+ * `softBoardSubmodule` — только для finish: грязный tools/board не блокирует,
+ * а checkout идёт с --recurse-submodules, чтобы submodule не мешал переключению.
  */
 function onBranch(
   root: string,
@@ -297,12 +313,32 @@ function onBranch(
   action: () => void,
   abort: () => void,
   conflictLabel: string,
+  options: { softBoardSubmodule?: boolean } = {},
 ): string {
-  requireClean(root)
+  const soft = options.softBoardSubmodule === true
+  requireClean(root, soft)
   const original = currentBranch(root)
 
+  const checkout = (ref: string): void => {
+    if (soft) {
+      runGit(root, ['-c', 'protocol.file.allow=always', 'checkout', '--recurse-submodules', ref])
+    } else {
+      runGit(root, ['checkout', ref])
+    }
+  }
+
   try {
-    runGit(root, ['checkout', target])
+    try {
+      checkout(target)
+    } catch (error) {
+      if (!soft) throw error
+      const message = error instanceof Error ? error.message : String(error)
+      throw new UserError(
+        3,
+        `не удалось переключить основной worktree на ${target}: ${message}. ` +
+          'Проверьте submodule tools/board (git submodule update --init --recursive).',
+      )
+    }
     action()
   } catch (error) {
     const conflicted = listUnmerged(root)
@@ -312,7 +348,7 @@ function onBranch(
       // не конфликт: сообщаем исходную ошибку, но ветку всё равно возвращаем
       if (original && original !== target) {
         try {
-          runGit(root, ['checkout', original])
+          checkout(original)
         } catch {
           /* ветку вернуть не удалось — оставляем как есть */
         }
@@ -321,7 +357,7 @@ function onBranch(
     }
     if (original && original !== target) {
       try {
-        runGit(root, ['checkout', original])
+        checkout(original)
       } catch {
         /* ветку вернуть не удалось — оставляем как есть */
       }
@@ -330,14 +366,84 @@ function onBranch(
   }
 
   const commit = runGit(root, ['rev-parse', 'HEAD'])
-  if (original && original !== target) runGit(root, ['checkout', original])
+  if (original && original !== target) checkout(original)
   return commit
+}
+
+/** Есть ли в проекте submodule tools/board: по .gitmodules. */
+function hasBoardSubmodule(root: string): boolean {
+  return boardSubmoduleSource(root) !== null
+}
+
+/** Инициализирует или синхронизирует submodule в worktree. Без submodule — no-op. */
+function updateWorktreeSubmodules(root: string, worktree: string): void {
+  if (!hasBoardSubmodule(root)) return
+  runGit(worktree, [
+    '-c',
+    'protocol.file.allow=always',
+    'submodule',
+    'update',
+    '--init',
+    '--recursive',
+  ])
+  // Обновление могло быть no-op: в ветке worktree нет гитлинка, хотя .gitmodules
+  // в корне есть. Тогда файлов доски в worktree так и нет.
+  const staged = runGit(worktree, ['ls-files', '--stage', '--', 'tools/board']).trim()
+  if (!staged.startsWith('160000')) {
+    throw new UserError(
+      3,
+      `в ветке worktree ${worktree} нет gitlink submodule tools/board: проверьте .gitmodules и ветку`,
+    )
+  }
+  if (!existsSync(join(worktree, 'tools', 'board', 'bin', 'board.ts'))) {
+    throw new UserError(
+      3,
+      `submodule tools/board не появился в ${worktree}: проверьте .gitmodules и доступ к submodule`,
+    )
+  }
+}
+
+interface BoardSubmoduleStatus {
+  needsUpdate: boolean
+  conflict: boolean
+}
+
+/** Состояние tools/board в worktree по git submodule status: +/-/U. */
+function boardSubmoduleStatus(worktree: string): BoardSubmoduleStatus {
+  const unmerged = ['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU']
+  for (const line of runGit(worktree, ['status', '--porcelain']).split('\n')) {
+    if (!line.trim()) continue
+    const path = line.slice(2).trim()
+    if (path !== 'tools/board' && !path.startsWith('tools/board/')) continue
+    if (unmerged.includes(line.slice(0, 2))) return { needsUpdate: false, conflict: true }
+  }
+  const lines = runGit(worktree, ['submodule', 'status', '--recursive'])
+    .split('\n')
+    .map((line) => line.trimEnd())
+    .filter(Boolean)
+  const line = lines.find((item) => item.includes('tools/board'))
+  if (!line) return { needsUpdate: true, conflict: false }
+  const marker = line[0]
+  return { needsUpdate: marker === '+' || marker === '-', conflict: marker === 'U' }
+}
+
+function submoduleFailure(worktree: string, error: unknown): UserError {
+  const message = error instanceof Error ? error.message : String(error)
+  return new UserError(
+    3,
+    `worktree ${worktree}: submodule tools/board не инициализирован (${message}). ` +
+      'Выполните git -c protocol.file.allow=always submodule update --init --recursive в этом worktree.',
+  )
 }
 
 /**
  * Worktree исполнителя `.worktrees/<id>`: создаётся от `dev` лениво,
  * переиспользуется, если уже зарегистрирован. Каталог, который git не знает,
  * не затираем — это может быть чужая работа.
+ *
+ * После создания подтягиваем submodule tools/board: иначе в worktree нет
+ * CLI доски. Если submodule не подтянулся, только что созданный worktree
+ * удаляем, чтобы следующая попытка не получила молча неготовый каталог.
  */
 export function ensureWorktree(root: string, executorId: string): string {
   if (!isRepo(root)) throw new UserError(3, `не git-репозиторий: ${root}`)
@@ -352,12 +458,54 @@ export function ensureWorktree(root: string, executorId: string): string {
         `каталог ${worktree} занят посторонними файлами: git его не знает`,
       )
     }
+    if (hasBoardSubmodule(root)) {
+      let status: BoardSubmoduleStatus
+      try {
+        status = boardSubmoduleStatus(worktree)
+      } catch (error) {
+        throw submoduleFailure(worktree, error)
+      }
+      if (status.conflict) {
+        throw new UserError(
+          3,
+          `worktree ${worktree}: конфликт submodule tools/board (U); разрешите его вручную`,
+        )
+      }
+      if (
+        status.needsUpdate ||
+        !existsSync(join(worktree, 'tools', 'board', 'bin', 'board.ts'))
+      ) {
+        try {
+          updateWorktreeSubmodules(root, worktree)
+        } catch (error) {
+          throw submoduleFailure(worktree, error)
+        }
+      }
+    }
     return worktree
   }
 
   mkdirSync(join(root, '.worktrees'), { recursive: true })
   runGit(root, ['worktree', 'prune'])
   runGit(root, ['worktree', 'add', worktree, dev])
+  try {
+    updateWorktreeSubmodules(root, worktree)
+  } catch (error) {
+    let removal = ''
+    try {
+      runGit(root, ['worktree', 'remove', '--force', worktree])
+    } catch (removeError) {
+      const message = removeError instanceof Error ? removeError.message : String(removeError)
+      removal = ` Удалить worktree не удалось: ${message}`
+    }
+    throw new UserError(
+      3,
+      `worktree ${worktree}: submodule tools/board не инициализирован ` +
+        `(${error instanceof Error ? error.message : String(error)}). ` +
+        'Выполните git -c protocol.file.allow=always submodule update --init --recursive в этом worktree.' +
+        removal,
+    )
+  }
   return worktree
 }
 
@@ -386,6 +534,11 @@ export function startCardBranch(
   } else {
     runGit(worktree, ['checkout', '-b', branch, dev])
   }
+  try {
+    updateWorktreeSubmodules(root, worktree)
+  } catch (error) {
+    throw submoduleFailure(worktree, error)
+  }
 
   return { branch, worktree }
 }
@@ -408,6 +561,11 @@ export function syncWithDev(root: string, worktree: string, branch: string): voi
       `конфликт слияния ${dev} в ${branch}: ${conflicted.join(', ') || 'без списка файлов'}`,
     )
   }
+  try {
+    updateWorktreeSubmodules(root, worktree)
+  } catch (error) {
+    throw submoduleFailure(worktree, error)
+  }
 }
 
 /**
@@ -418,6 +576,11 @@ export function mergeDevForResume(root: string, worktree: string): string[] {
   const { dev } = resolveBranches(root)
   try {
     runGit(worktree, ['merge', dev])
+    try {
+      updateWorktreeSubmodules(root, worktree)
+    } catch (error) {
+      throw submoduleFailure(worktree, error)
+    }
     return []
   } catch (error) {
     const conflicted = listUnmerged(worktree)
@@ -447,6 +610,7 @@ export function mergeToDev(root: string, branch: string, message: string): strin
     () => runGit(root, ['merge', '--no-ff', branch, '-m', message]),
     () => runGit(root, ['merge', '--abort']),
     `конфликт слияния ${branch} в ${dev}`,
+    { softBoardSubmodule: true },
   )
 }
 
@@ -543,9 +707,14 @@ export function revertCommit(root: string, commit: string): string {
   )
 }
 
-/** Тег релиза `v<версия>`: ставится один раз, повторный release не падает. */
-export function tagRelease(root: string, version: string, commit?: string): boolean {
-  const tag = `v${version}`
+/** Тег релиза `<prefix><версия>`: ставится один раз, повторный release не падает. */
+export function tagRelease(
+  root: string,
+  version: string,
+  commit?: string,
+  prefix = 'v',
+): boolean {
+  const tag = `${prefix}${version}`
   try {
     runGit(root, ['rev-parse', '--verify', '--quiet', `refs/tags/${tag}`])
     return false

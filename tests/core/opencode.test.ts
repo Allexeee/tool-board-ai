@@ -384,6 +384,55 @@ test('плагин собирает аргументы run note, очереди 
     'queue', 'move', 'UI-4', '--top',
   ])
   assert.deepEqual(buildArgs(source, 'queueArgs')({ action: 'reorder' }), ['queue', 'reorder'])
+  assert.deepEqual(
+    buildArgs(source, 'queueArgs')({ action: 'skip', id: 'UI-4', reason: 'сложная', as: 'developer' }),
+    ['queue', 'skip', 'UI-4', '--reason', 'сложная', '--as', 'developer'],
+  )
+  assert.deepEqual(
+    buildArgs(source, 'queueArgs')({
+      action: 'skip',
+      id: 'UI-4',
+      reason: 'позже',
+      before: 'UI-2',
+      as: 'developer',
+    }),
+    ['queue', 'skip', 'UI-4', '--reason', 'позже', '--before', 'UI-2', '--as', 'developer'],
+  )
+  assert.deepEqual(
+    buildArgs(source, 'productArgs')({
+      action: 'add',
+      id: 'site',
+      path: 'site',
+      version_file: 'site/package.json',
+      tag_prefix: 'site-v',
+      deploy: 'npm run deploy',
+    }),
+    [
+      'product', 'add', 'site', '--path', 'site', '--version-file', 'site/package.json',
+      '--tag-prefix', 'site-v', '--deploy', 'npm run deploy',
+    ],
+  )
+  assert.deepEqual(buildArgs(source, 'productArgs')({ action: 'list' }), ['product', 'list'])
+  assert.deepEqual(
+    buildArgs(source, 'deployArgs')({
+      id: 'site',
+      as: 'developer',
+      instruction: 'выкатывай',
+    }),
+    ['deploy', 'site', '--as', 'developer', '--on-instruction', 'выкатывай'],
+  )
+  assert.deepEqual(
+    buildArgs(source, 'releaseArgs')({
+      as: 'developer',
+      instruction: 'выпускай',
+      product: 'site',
+      bump: 'minor',
+    }),
+    ['release', '--as', 'developer', '--on-instruction', 'выпускай', '--product', 'site', '--bump', 'minor'],
+  )
+  assert.deepEqual(buildArgs(source, 'reviewArgs')({ action: 'package', path: 'site' }), [
+    'review', 'package', '--path', 'site',
+  ])
   assert.deepEqual(buildArgs(source, 'backupArgs')({ action: 'export', format: 'md' }), [
     'export', '--format', 'md',
   ])
@@ -482,12 +531,12 @@ test('плагин: sub обязателен, run list компактен, ко�
   assert.match(source, /'touch'.*\[.id., .as.\]|schema\(\{ id: \{ type: 'string' \}, as: \{ type: 'string' \} \}, \['id', 'as'\]\)/)
 })
 
-test('плагин объявляет tool-ы touch, doctor, backup, release, queue', () => {
+test('плагин объявляет tool-ы touch, doctor, backup, release, deploy, queue', () => {
   const root = tmp()
   writeOpenCodeFiles(root)
   const plugin = pluginSource(root)
 
-  for (const name of ['queue', 'touch', 'doctor', 'backup', 'bump', 'sync', 'release']) {
+  for (const name of ['queue', 'product', 'touch', 'doctor', 'backup', 'bump', 'sync', 'release', 'deploy']) {
     assert.match(plugin, new RegExp(`name: '${name}'`), name)
   }
   assert.match(plugin, /name: 'run'/)
@@ -500,7 +549,16 @@ test('плагин объявляет tool-ы touch, doctor, backup, release, qu
   assert.match(plugin, /--no-merge/)
   assert.match(plugin, /merge-commit/)
   assert.match(plugin, /function releaseArgs/)
+  assert.match(plugin, /function deployArgs/)
   assert.match(plugin, /function finishArgs/)
+
+  const deployBlock = plugin.slice(
+    plugin.indexOf("name: 'deploy'"),
+    plugin.indexOf("name: 'group'"),
+  )
+  assert.match(deployBlock, /input\.as === 'owner'/)
+  assert.match(deployBlock, /deployArgs/)
+  assert.match(deployBlock, /\['id', 'as', 'instruction'\]/)
   assert.match(plugin, /release',\s*'--as'/)
 })
 
@@ -719,6 +777,12 @@ test('четыре навыка: разные description и свои прави
   assert.match(read('board-run'), /Пакет и проход ревью/)
   assert.match(read('board-run'), /7 находок/)
   assert.match(read('board-run'), /## Ран/)
+  assert.match(read('board-run'), /queue skip/)
+  assert.match(read('board-run'), /owner-карточ/)
+  assert.match(agents, /queue skip/)
+  assert.match(agents, /очередь и запросы/)
+  assert.match(agents, /owner-карточ/)
+  assert.match(agents, /submodule tools\/board/)
   assert.match(read('board-run'), /Начинаю RUN-/)
   assert.doesNotMatch(read('board-run'), /Перехожу/)
   assert.match(read('board-work'), /Разобрал/)
