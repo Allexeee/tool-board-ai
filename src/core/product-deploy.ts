@@ -39,13 +39,22 @@ export function deployCheckoutPath(root: string, productId: string): string {
   return join(tmpdir(), `board-deploy-${productId}-${hash}`, 'checkout')
 }
 
+/**
+ * Уборка не должна менять исходный результат деплоя: заблокированный файл на
+ * Windows или живой дочерний процесс не превращают успех в ошибку. Остаток
+ * снимет следующий запуск — путь детерминированный.
+ */
 function removeCheckout(root: string, checkout: string): void {
   try {
     runGit(root, ['worktree', 'remove', '--force', checkout])
   } catch {
     // worktree не зарегистрирован или уже удалён
   }
-  rmSync(dirname(checkout), { recursive: true, force: true })
+  try {
+    rmSync(dirname(checkout), { recursive: true, force: true })
+  } catch {
+    /* каталог занят — остаток снимется при следующем деплое */
+  }
   try {
     // Регистрация без каталога остаётся после падения процесса — чистим.
     runGit(root, ['worktree', 'prune'])
@@ -77,6 +86,12 @@ export function deployProduct(
 
   const product = readProducts(root).find((item) => item.id === productId)
   if (!product) throw new UserError(3, `продукт ${productId} не найден в products.json`)
+
+  // Остаток прерванного запуска снимаем до проверок тега и команды: даже
+  // неудачная попытка не должна оставлять чужой checkout.
+  const checkout = deployCheckoutPath(root, product.id)
+  removeCheckout(root, checkout)
+
   const command = product.deploy?.trim() ?? ''
   if (command === '') {
     throw new UserError(
@@ -105,8 +120,6 @@ export function deployProduct(
     )
   }
 
-  const checkout = deployCheckoutPath(root, product.id)
-  removeCheckout(root, checkout)
   try {
     mkdirSync(dirname(checkout), { recursive: true })
     runGit(root, ['worktree', 'add', '--detach', checkout, tag])
@@ -129,6 +142,9 @@ export function deployProduct(
         BOARD_PRODUCT_PATH: productPath,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
+      // Сборка или docker легко дают больше мегабайта лога; дефолтный лимит
+      // 1 МБ убивал бы уже успешную выкатку.
+      maxBuffer: 16 * 1024 * 1024,
       windowsHide: true,
     })
     const stdout = result.stdout ?? ''
