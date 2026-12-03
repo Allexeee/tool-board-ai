@@ -45,7 +45,7 @@
 - Заморозка (`board card freeze`) убирает merge из dev и исключает карточку из релиза; frozen виден в бэклоге отдельно. `unfreeze` возвращает merge и вливает dev в ветку; отмена frozen не делает повторный revert.
 - Версии — semver: `board bump patch|minor|major`; major — ломающие, minor — новые возможности, patch — исправления, документация и внутренние правки. `release` без версии новее последнего тега не проходит.
 - Версия проекта: путь к `package.json` задаётся `package.path`; bump/release/doctor используют его. `[Unreleased]` в CHANGELOG переносится под новую версию.
-- Продукты: реестр `products.json`, команды `board product add|list|remove`; релиз продукта — `board release --product <id> [--bump patch|minor|major]`: короткая `release/<id>` от main, только папка продукта из dev, свой тег `<id>-vX.Y.Z`; общий `release` без продукта не меняется.
+- Продукты: реестр `products.json`, команды `board product add|list|remove`; релиз продукта — `board release --product <id> [--bump patch|minor|major]`: короткая `release/<id>` от main, только папка продукта из dev, свой тег `<id>-vX.Y.Z`; общий `release` без продукта не меняется. Деплой продукта — `board deploy <id>` из последнего тега, по поручению владельца.
 - После `board upgrade` или `board init --refresh` перескажи блок «Что нового» человеческим языком: 3–5 пунктов без флагов и CLI-жаргона; изменений нет — так и скажи. Затем одно действие: предложи `board_adopt` (он же `board adopt --check`), если проект ещё не приводили в порядок.
 - `board_adopt` ничего не создаёт: покажи план, получи согласие и примени его обычными командами; повторный запуск показывает остаток.
 <!-- board:end -->

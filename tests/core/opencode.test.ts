@@ -414,6 +414,14 @@ test('плагин собирает аргументы run note, очереди 
   )
   assert.deepEqual(buildArgs(source, 'productArgs')({ action: 'list' }), ['product', 'list'])
   assert.deepEqual(
+    buildArgs(source, 'deployArgs')({
+      id: 'site',
+      as: 'developer',
+      instruction: 'выкатывай',
+    }),
+    ['deploy', 'site', '--as', 'developer', '--on-instruction', 'выкатывай'],
+  )
+  assert.deepEqual(
     buildArgs(source, 'releaseArgs')({
       as: 'developer',
       instruction: 'выпускай',
@@ -523,12 +531,12 @@ test('плагин: sub обязателен, run list компактен, ко�
   assert.match(source, /'touch'.*\[.id., .as.\]|schema\(\{ id: \{ type: 'string' \}, as: \{ type: 'string' \} \}, \['id', 'as'\]\)/)
 })
 
-test('плагин объявляет tool-ы touch, doctor, backup, release, queue', () => {
+test('плагин объявляет tool-ы touch, doctor, backup, release, deploy, queue', () => {
   const root = tmp()
   writeOpenCodeFiles(root)
   const plugin = pluginSource(root)
 
-  for (const name of ['queue', 'product', 'touch', 'doctor', 'backup', 'bump', 'sync', 'release']) {
+  for (const name of ['queue', 'product', 'touch', 'doctor', 'backup', 'bump', 'sync', 'release', 'deploy']) {
     assert.match(plugin, new RegExp(`name: '${name}'`), name)
   }
   assert.match(plugin, /name: 'run'/)
@@ -541,6 +549,7 @@ test('плагин объявляет tool-ы touch, doctor, backup, release, qu
   assert.match(plugin, /--no-merge/)
   assert.match(plugin, /merge-commit/)
   assert.match(plugin, /function releaseArgs/)
+  assert.match(plugin, /function deployArgs/)
   assert.match(plugin, /function finishArgs/)
   assert.match(plugin, /release',\s*'--as'/)
 })
