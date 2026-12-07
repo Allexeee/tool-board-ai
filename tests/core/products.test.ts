@@ -66,6 +66,56 @@ test('product validation: id, path, versionFile и дубли', (t) => {
   )
 })
 
+test('products.json: дубли, вложенные пути и tagPrefix проверяются при чтении', (t) => {
+  const root = tempRoot(t)
+  const site = {
+    id: 'site',
+    path: 'site',
+    versionFile: 'site/package.json',
+    tagPrefix: 'site-v',
+  }
+  const write = (products: unknown[]) =>
+    writeFileSync(productsPath(root), JSON.stringify({ version: 1, products }, null, 2))
+
+  write([site])
+  assert.doesNotThrow(() => readProducts(root))
+
+  write([site, { ...site, path: 'site2', versionFile: 'site2/package.json' }])
+  assert.throws(() => readProducts(root), /дважды|исправьте/)
+
+  write([
+    site,
+    { id: 'app', path: 'site/app', versionFile: 'site/app/package.json', tagPrefix: 'app-v' },
+  ])
+  assert.throws(() => readProducts(root), /влож|пересек|исправьте/)
+
+  write([
+    site,
+    { id: 'app', path: 'app', versionFile: 'app/package.json', tagPrefix: 'site-v2' },
+  ])
+  assert.throws(() => readProducts(root), /пересек|исправьте/)
+
+  write([
+    site,
+    { id: 'app', path: 'app', versionFile: 'app/package.json', tagPrefix: 'v' },
+  ])
+  assert.throws(() => readProducts(root), /"v"|общ|исправьте/)
+})
+
+test('product validation: tagPrefix v и пересекающиеся префиксы', (t) => {
+  const root = tempRoot(t)
+  addProduct(root, { id: 'app', path: 'app', tagPrefix: 'app-v' })
+
+  assert.throws(
+    () => addProduct(root, { id: 'bad', path: 'bad', tagPrefix: 'v' }),
+    /"v"|общ/,
+  )
+  assert.throws(
+    () => addProduct(root, { id: 'other', path: 'other', tagPrefix: 'app-v2' }),
+    /пересек/,
+  )
+})
+
 test('products.json: битый файл — понятная ошибка', (t) => {
   const root = tempRoot(t)
   writeFileSync(productsPath(root), '{ not json', 'utf8')

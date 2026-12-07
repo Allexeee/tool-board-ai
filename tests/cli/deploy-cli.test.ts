@@ -45,6 +45,7 @@ test('deploy: справка, гейт владельца и неизвестн�
   const noProduct = run(root, ['deploy', 'site', '--as', 'owner'])
   assert.equal(noProduct.code, 3)
   assert.match(noProduct.err, /не найден/)
+  assert.match(noProduct.err, /рабочего дерева|dev/)
 })
 
 test('deploy: выкатывает последний тег через CLI', (t) => {

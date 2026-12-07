@@ -1,7 +1,12 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { lastProductVersion } from '../../core/product-release.ts'
-import { addProduct, listProducts, removeProduct } from '../../core/products.ts'
+import {
+  addProduct,
+  lastProductVersion,
+  listProducts,
+  productsMissingHint,
+  removeProduct,
+} from '../../core/products.ts'
 import { findProject } from '../../core/project.ts'
 import { stringFlag, type ParsedArgs } from '../args.ts'
 import { UserError } from '../errors.ts'
@@ -55,10 +60,11 @@ export default async function command(args: ParsedArgs) {
         lastTag: lastTag(project.root, product.tagPrefix),
       }
     })
+    const hint = productsMissingHint(project.root)
     ok(
       products,
       products.length === 0
-        ? 'продуктов нет'
+        ? `продуктов нет${hint ? `\n${hint}` : ''}`
         : products
             .map(
               (product) =>
