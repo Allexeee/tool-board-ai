@@ -5,11 +5,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   addProduct,
+  lastProductVersion,
   listProducts,
   productsPath,
   readProducts,
   removeProduct,
 } from '../../src/core/products.ts'
+import { runGit } from '../../src/core/git.ts'
+import { makeRepo } from '../helpers/repo.ts'
 
 function tempRoot(t: { after: (fn: () => void) => void }): string {
   const root = mkdtempSync(join(tmpdir(), 'board-products-'))
@@ -99,7 +102,13 @@ test('products.json: дубли, вложенные пути и tagPrefix про
     site,
     { id: 'app', path: 'app', versionFile: 'app/package.json', tagPrefix: 'v' },
   ])
-  assert.throws(() => readProducts(root), /"v"|общ|исправьте/)
+  assert.throws(() => readProducts(root), /"v"|общ|пересек|исправьте/)
+
+  write([
+    site,
+    { id: 'app', path: 'app', versionFile: 'app/package.json', tagPrefix: 'v2' },
+  ])
+  assert.throws(() => readProducts(root), /vX|пересек|исправьте/)
 })
 
 test('product validation: tagPrefix v и пересекающиеся префиксы', (t) => {
@@ -114,6 +123,22 @@ test('product validation: tagPrefix v и пересекающиеся префи
     () => addProduct(root, { id: 'other', path: 'other', tagPrefix: 'app-v2' }),
     /пересек/,
   )
+  assert.throws(
+    () => addProduct(root, { id: 'v2', path: 'v2', tagPrefix: 'v2' }),
+    /vX|пересек/,
+  )
+})
+
+test('lastProductVersion доступен из products', (t) => {
+  const repo = makeRepo()
+  t.after(repo.close)
+  runGit(repo.root, ['tag', 'site-v1.0.0'])
+  runGit(repo.root, ['tag', 'site-v1.1.0'])
+  runGit(repo.root, ['tag', 'other-v9.0.0'])
+
+  assert.equal(lastProductVersion(repo.root, 'site-v'), '1.1.0')
+  assert.equal(lastProductVersion(repo.root, 'other-v'), '9.0.0')
+  assert.equal(lastProductVersion(repo.root, 'nope-v'), null)
 })
 
 test('products.json: битый файл — понятная ошибка', (t) => {

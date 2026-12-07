@@ -73,13 +73,13 @@ function normalizeVersionFile(value: string, path: string): string {
   return file
 }
 
-function normalizeTagPrefix(value: string): string {
+function normalizeTagPrefix(value: string, label = 'product.tagPrefix'): string {
   const prefix = value.trim()
   if (prefix === '' || !TAG_PREFIX.test(prefix)) {
-    throw new UserError(3, 'product.tagPrefix: допустимы латиница, цифры, точка, дефис, подчёркивание и /')
+    throw new UserError(3, `${label}: допустимы латиница, цифры, точка, дефис, подчёркивание и /`)
   }
-  if (prefix === 'v') {
-    throw new UserError(3, 'product.tagPrefix: "v" занят общим тегом vX.Y.Z')
+  if (prefix === 'v' || /^v\d/i.test(prefix)) {
+    throw new UserError(3, `${label}: префикс пересекается с общим тегом vX.Y.Z`)
   }
   return prefix
 }
@@ -103,12 +103,6 @@ function validateProducts(products: Product[]): void {
       )
     }
     ids.add(product.id)
-    if (product.tagPrefix === 'v') {
-      throw new UserError(
-        3,
-        `${PRODUCTS_FILE}: tagPrefix "v" у ${product.id} пересекается с общим тегом vX.Y.Z; исправьте файл вручную`,
-      )
-    }
   }
   for (let index = 0; index < products.length; index++) {
     for (let next = index + 1; next < products.length; next++) {
@@ -165,7 +159,7 @@ function normalizeStored(raw: unknown, index: number): Product {
     id,
     path: normalizeProductPath(path),
     versionFile: normalizeVersionFile(versionFile, normalizeProductPath(path)),
-    tagPrefix: normalizeTagPrefix(tagPrefix),
+    tagPrefix: normalizeTagPrefix(tagPrefix, `${label}.tagPrefix`),
     deploy,
   }
 }

@@ -64,6 +64,16 @@ test('release --product без продукта — понятная ошибк�
   assert.match(result.err, /рабочего дерева|dev/)
 })
 
+test('product CLI не импортирует product-release и берёт lastProductVersion из products', () => {
+  const source = readFileSync(
+    new URL('../../src/cli/commands/product.ts', import.meta.url),
+    'utf8',
+  )
+  assert.doesNotMatch(source, /product-release/)
+  assert.match(source, /core\/products\.ts/)
+  assert.match(source, /lastProductVersion/)
+})
+
 test('product list без products.json — подсказка про рабочее дерево', (t) => {
   const dir = project(t)
   const result = run(dir, ['product', 'list'])
