@@ -16,7 +16,6 @@ const TASK_QUEUE_STATUSES: readonly CardStatus[] = [
   'ready',
   'booked',
   'in_progress',
-  'blocked',
   'review',
   'approval',
   'acceptance',
@@ -361,7 +360,7 @@ function moveCardTx(
   if (card.status === 'waiting') {
     throw new UserError(
       3,
-      `карточка ${id} ждёт зависимость: не в номерной очереди, вернётся после её закрытия`,
+      `карточка ${id} ждёт: не в номерной очереди, вернётся после снятия причины`,
     )
   }
 
@@ -514,10 +513,8 @@ export function reorderQueue(db: DatabaseSync): void {
       `update cards set saved_position = coalesce(saved_position, position)
        where status = 'waiting' and position is not null`,
     ).run()
-    db.prepare("update cards set position = null where status in ('blocked', 'waiting')").run()
-    const statuses = QUEUE_STATUSES.filter(
-      (status) => status !== 'blocked' && status !== 'waiting',
-    )
+    db.prepare("update cards set position = null where status = 'waiting'").run()
+    const statuses = QUEUE_STATUSES.filter((status) => status !== 'waiting')
     normalizeClasses(
       db,
       listCards(db, { status: statuses }).filter(
@@ -554,11 +551,9 @@ export function ensureSkillQueues(db: DatabaseSync): void {
       `update cards set saved_position = coalesce(saved_position, position)
        where status = 'waiting' and position is not null`,
     ).run()
-    db.prepare("update cards set position = null where status in ('blocked', 'waiting')").run()
+    db.prepare("update cards set position = null where status = 'waiting'").run()
     const groups = new Map<string, Card[]>()
-    const statuses = QUEUE_STATUSES.filter(
-      (status) => status !== 'blocked' && status !== 'waiting',
-    )
+    const statuses = QUEUE_STATUSES.filter((status) => status !== 'waiting')
     for (const card of listCards(db, { status: statuses })) {
       const key = cardQueueClass(card)
       groups.set(key, [...(groups.get(key) ?? []), card])

@@ -149,7 +149,7 @@ test('freeze booked, in_progress, main и зависимости', (t) => {
     /finish или block/,
   )
 
-  const request = seedCard(db, { phase: 'request', status: 'blocked' })
+  const request = seedCard(db, { phase: 'request', status: 'new' })
   assert.throws(
     () => freezeCard(db, { id: request.id, actor: 'owner', reason: 'пауза' }),
     /только задачу/,

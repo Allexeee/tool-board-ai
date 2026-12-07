@@ -115,7 +115,7 @@ test('finish без --as и --summary отказывает', (t) => {
   assert.match(noSummary.err, /отчёт/)
 })
 
-test('block помечает run_cards blocked, run next берёт следующую', (t) => {
+test('block снимает задачу с забега, run next берёт следующую', (t) => {
   const fixture = makeBoard()
   t.after(fixture.close)
   seedExecutor(fixture.db, { id: 'developer', skills: ['dev'] })
@@ -127,26 +127,61 @@ test('block помечает run_cards blocked, run next берёт следую
   json(fixture.root, ['run', 'start', '--as', 'developer', '--cards', `${first.id},${second.id}`])
   json(fixture.root, ['take', first.id, '--as', 'developer'])
 
-  const blocked = json(fixture.root, [
-    'block', first.id, '--as', 'developer', '--reason', 'needs_decision', '--note', 'какой SSO?',
+  const waiting = json(fixture.root, [
+    'block', first.id, '--as', 'developer', '--reason', 'какой SSO?',
   ])
-  assert.equal(blocked.status, 'blocked')
+  assert.equal(waiting.status, 'waiting')
 
   const run = getActiveRun(fixture.db, 'developer')!
-  assert.equal(listRunCards(fixture.db, run.id).find((row) => row.cardId === first.id)!.status, 'blocked')
+  assert.equal(listRunCards(fixture.db, run.id).find((row) => row.cardId === first.id)!.status, 'dropped')
 
   const next = json(fixture.root, ['run', 'next', '--as', 'developer'])
   assert.equal(next.id, second.id)
 })
 
-test('ask --block задаёт вопрос и блокирует карточку', (t) => {
+test('ask --block задаёт вопрос и ставит карточку ждать', (t) => {
   const fixture = makeBoard()
   t.after(fixture.close)
   const card = seedCard(fixture.db, {})
 
   const question = json(fixture.root, ['ask', card.id, 'Нужен ли SSO?', '--as', 'developer', '--block'])
   assert.equal(question.kind, 'question')
-  assert.equal(getCard(fixture.db, card.id)!.status, 'blocked')
+  assert.equal(getCard(fixture.db, card.id)!.status, 'waiting')
+})
+
+test('block --question и unblock через CLI', (t) => {
+  const fixture = makeBoard()
+  t.after(fixture.close)
+  const first = seedCard(fixture.db, {
+    phase: 'task',
+    status: 'in_progress',
+    position: 1,
+    holder: 'developer',
+  })
+  const second = seedCard(fixture.db, {
+    phase: 'task',
+    status: 'in_progress',
+    position: 2,
+    holder: 'developer',
+  })
+
+  const question = json(fixture.root, ['ask', first.id, 'Что делать?', '--as', 'developer'])
+  const waiting = json(fixture.root, ['block', first.id, '--as', 'developer', '--question'])
+  assert.equal(waiting.status, 'waiting')
+  assert.equal(waiting.waitAnswer, true)
+
+  json(fixture.root, ['answer', first.id, 'Так', '--question', String(question.id), '--as', 'owner'])
+  assert.equal(getCard(fixture.db, first.id)!.status, 'ready')
+
+  const external = json(fixture.root, [
+    'block', second.id, '--as', 'developer', '--reason', 'нет доступа',
+  ])
+  assert.equal(external.waitExternal, true)
+  assert.equal(external.waitingNote, 'нет доступа')
+
+  const unblocked = json(fixture.root, ['unblock', second.id, '--as', 'developer'])
+  assert.equal(unblocked.status, 'ready')
+  assert.equal(unblocked.waitExternal, false)
 })
 
 test('touch продлевает lease через CLI', (t) => {

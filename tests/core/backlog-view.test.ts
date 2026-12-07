@@ -81,7 +81,7 @@ test('неизвестный статус не ломает бэклог', (t) =
   assert.doesNotThrow(() => renderBacklogPage(data))
 })
 
-test('buildBacklog: waiting и blocked после доступных', (t) => {
+test('buildBacklog: waiting после доступных', (t) => {
   const board = makeBoard()
   t.after(board.close)
   const ready = seedCard(board.db, {

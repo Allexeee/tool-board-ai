@@ -55,7 +55,6 @@ const STATUSES: readonly CardStatus[] = [
   'ready',
   'booked',
   'in_progress',
-  'blocked',
   'deferred',
   'frozen',
   'review',
@@ -125,6 +124,9 @@ interface Row {
   note: string | null
   skip_reason: string | null
   skipped_at: string | null
+  wait_answer: number
+  wait_external: number
+  waiting_note: string | null
 }
 
 const toCard = (row: Row): Card => ({
@@ -179,6 +181,9 @@ const toCard = (row: Row): Card => ({
   note: row.note,
   skipReason: row.skip_reason ?? null,
   skippedAt: row.skipped_at ?? null,
+  waitAnswer: row.wait_answer === 1,
+  waitExternal: row.wait_external === 1,
+  waitingNote: row.waiting_note ?? null,
 })
 
 function requiredText(raw: string, message: string): string {

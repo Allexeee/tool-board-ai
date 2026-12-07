@@ -8,7 +8,6 @@ export type CardStatus =
   | 'ready'
   | 'booked'
   | 'in_progress'
-  | 'blocked'
   | 'deferred'
   | 'frozen'
   | 'review'
@@ -27,7 +26,7 @@ export type RunCardStatus =
   | 'planned'
   | 'booked'
   | 'in_progress'
-  | 'blocked'
+  | 'waiting'
   | 'dropped'
   | 'done'
   | 'review'
@@ -150,6 +149,12 @@ export interface Card {
   skipReason: string | null
   /** Когда карточку пропустили; null — не пропускали. */
   skippedAt: string | null
+  /** Ручное ожидание ответа: держит, пока открыт хотя бы один вопрос. */
+  waitAnswer: boolean
+  /** Ручное ожидание внешнего события; текст — в waitingNote. */
+  waitExternal: boolean
+  /** Причина внешнего ожидания; note карточки не используется. */
+  waitingNote: string | null
 }
 
 export interface RunSuggestion {

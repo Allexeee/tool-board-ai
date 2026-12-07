@@ -130,7 +130,7 @@ test('в очередь ставятся задачи, запросы и approva
 
 test('listQueue показывает запросы, задачи и approval; waiting и done — нет', (t) => {
   const { db } = board(t)
-  const visible: CardStatus[] = ['ready', 'booked', 'in_progress', 'blocked', 'review', 'approval']
+  const visible: CardStatus[] = ['ready', 'booked', 'in_progress', 'review', 'approval', 'acceptance']
   const queue = visible.map((status, index) =>
     task(db, { status, position: index + 1, importance: 1, urgency: 1 }),
   )
@@ -255,13 +255,13 @@ test('запросы в общей очереди: вставка, move и от�
   assert.equal(listQueue(db, {}, 'request').some((card) => card.id === deferred.id), false)
 })
 
-test('blocked без позиции не попадает в очередь', (t) => {
+test('waiting без позиции не попадает в очередь', (t) => {
   const { db } = board(t)
-  const blocked = task(db, { status: 'blocked', position: null })
+  const waiting = task(db, { status: 'waiting', position: null })
   const ready = task(db, { position: 1 })
 
   assert.deepEqual(listQueue(db).map((card) => card.id), [ready.id])
-  assert.equal(getCard(db, blocked.id)!.position, null)
+  assert.equal(getCard(db, waiting.id)!.position, null)
 })
 
 test('--before ниже увеличивает демона, выше — нет', (t) => {
@@ -408,7 +408,7 @@ test('ensureSkillQueues нумерует 1..N внутри навыка для �
   const devReview = task(db, { status: 'review', skill: 'dev', position: 5 })
   const devBooked = task(db, { status: 'booked', skill: 'dev', position: 9 })
   const uiReview = task(db, { status: 'review', skill: 'ui', position: 4 })
-  const blocked = task(db, { status: 'blocked', skill: 'dev', position: null })
+  const waiting = task(db, { status: 'waiting', skill: 'dev', position: null })
 
   ensureSkillQueues(db)
 
@@ -421,7 +421,7 @@ test('ensureSkillQueues нумерует 1..N внутри навыка для �
     [1],
   )
   assert.equal(getCard(db, devReady.id)!.position, 1)
-  assert.equal(getCard(db, blocked.id)!.position, null)
+  assert.equal(getCard(db, waiting.id)!.position, null)
   assert.ok(listQueue(db, { class: 'dev' }).some((card) => card.id === devReview.id))
   assert.ok(listQueue(db, { class: 'dev' }).some((card) => card.id === devBooked.id))
   assert.equal(getCard(db, uiReview.id)!.position, 1)

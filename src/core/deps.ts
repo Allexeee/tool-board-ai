@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { UserError } from '../cli/errors.ts'
 import { getCard } from './cards.ts'
+import { openQuestions } from './discussion.ts'
 import { nowIso } from './clock.ts'
 import { tx } from './db.ts'
 import { appendEvent } from './events.ts'
@@ -119,6 +120,39 @@ export function removeDep(
   })
 }
 
+/** Незакрытые зависимости карточки. */
+export function unmetDeps(db: DatabaseSync, id: string): string[] {
+  return listDeps(db, id).filter((dep) => !isSatisfied(db, dep))
+}
+
+export function hasOpenQuestion(db: DatabaseSync, id: string): boolean {
+  return openQuestions(db, id).length > 0
+}
+
+/** Ручные причины waiting: ответ на открытый вопрос и/или внешнее событие. */
+export function manualWait(db: DatabaseSync, card: Card): boolean {
+  return card.waitExternal || (card.waitAnswer && hasOpenQuestion(db, card.id))
+}
+
+/** Человеческие причины: зависимость, ответ, внешнее. */
+export function waitingReasons(db: DatabaseSync, card: Card): string[] {
+  const reasons: string[] = []
+  const deps = unmetDeps(db, card.id)
+  if (deps.length > 0) reasons.push(`зависимость ${deps.join(', ')}`)
+  if (card.waitAnswer && hasOpenQuestion(db, card.id)) reasons.push('ответ')
+  if (card.waitExternal) {
+    reasons.push(card.waitingNote ? `внешнее: ${card.waitingNote}` : 'внешнее')
+  }
+  return reasons
+}
+
+/** Задача может продолжить, когда сняты зависимости и ручные причины. */
+export function canResume(db: DatabaseSync, card: Card): boolean {
+  if (manualWait(db, card)) return false
+  if (card.phase === 'request') return true
+  return unmetDeps(db, card.id).length === 0
+}
+
 /** `review`/`done` закрывают зависимость; `cancelled` — только с waive_deps. */
 export function isSatisfied(db: DatabaseSync, id: string): boolean {
   const card = getCard(db, id)
@@ -137,13 +171,15 @@ export function refreshReadiness(db: DatabaseSync): number {
   return tx(db, () => {
     const rows = db
       .prepare(
-        "select id, status, position, saved_position from cards where phase = 'task' and status in ('waiting', 'ready') order by created_at, rowid",
+        "select id, status, position, saved_position, wait_answer, wait_external from cards where phase = 'task' and status in ('waiting', 'ready') order by created_at, rowid",
       )
       .all() as Array<{
       id: string
       status: string
       position: number | null
       saved_position: number | null
+      wait_answer: number
+      wait_external: number
     }>
 
     let changed = 0
@@ -151,7 +187,10 @@ export function refreshReadiness(db: DatabaseSync): number {
     const restores: Array<{ id: string; before: Card; saved: number | null }> = []
 
     for (const row of rows) {
-      const ready = listDeps(db, row.id).every((dep) => isSatisfied(db, dep))
+      const ready =
+        unmetDeps(db, row.id).length === 0 &&
+        row.wait_external !== 1 &&
+        !(row.wait_answer === 1 && hasOpenQuestion(db, row.id))
       const wanted = ready ? 'ready' : 'waiting'
       const before = getCard(db, row.id)!
       if (wanted === row.status) {

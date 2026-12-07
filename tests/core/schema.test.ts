@@ -10,7 +10,7 @@ function columns(db: DatabaseSync, table: string): string[] {
 test('новый файл получает схему v3 с полями spec/review и tags', () => {
   const db = new DatabaseSync(':memory:')
   assert.equal(migrate(db), SCHEMA_VERSION)
-  assert.equal(SCHEMA_VERSION, 20)
+  assert.equal(SCHEMA_VERSION, 21)
   assert.ok(columns(db, 'cards').includes('acceptance'))
   assert.ok(columns(db, 'cards').includes('legacy_ids'))
   assert.ok(columns(db, 'cards').includes('main_commit'))
@@ -29,6 +29,9 @@ test('новый файл получает схему v3 с полями spec/re
   assert.ok(columns(db, 'cards').includes('saved_position'))
   assert.ok(columns(db, 'cards').includes('skip_reason'))
   assert.ok(columns(db, 'cards').includes('skipped_at'))
+  assert.ok(columns(db, 'cards').includes('wait_answer'))
+  assert.ok(columns(db, 'cards').includes('wait_external'))
+  assert.ok(columns(db, 'cards').includes('waiting_note'))
 })
 
 test('база v10 получает поля приёмки владельцем', () => {
@@ -197,7 +200,9 @@ test('база v14 сливает позиции запросов и задач'
   assert.equal(migrate(db), SCHEMA_VERSION)
   const dev = (
     db
-      .prepare("select id, position from cards where skill = 'dev' and status != 'blocked' order by position")
+      .prepare(
+        "select id, position from cards where skill = 'dev' and status not in ('blocked', 'waiting') order by position",
+      )
       .all() as Array<{ id: string; position: number }>
   ).map((row) => ({ id: row.id, position: row.position }))
   assert.deepEqual(dev, [
@@ -208,17 +213,18 @@ test('база v14 сливает позиции запросов и задач'
     { id: 'DEV-ACC', position: 5 },
   ])
   assert.equal((db.prepare('select count(*) as n from cards').get() as { n: number }).n, 7)
-  const blocked = db.prepare("select position from cards where id = 'DEV-B'").get() as {
-    position: number | null
-  }
-  assert.equal(blocked.position, null)
+  const waiting = db
+    .prepare("select status, position from cards where id = 'DEV-B'")
+    .get() as { status: string; position: number | null }
+  assert.equal(waiting.status, 'waiting')
+  assert.equal(waiting.position, null)
   const mkt = db.prepare("select position from cards where id = 'MKT'").get() as {
     position: number
   }
   assert.equal(mkt.position, 1)
 })
 
-test('база v16 убирает blocked из позиций и перенумеровывает', () => {
+test('база v16 переводит blocked в waiting и перенумеровывает', () => {
   const db = new DatabaseSync(':memory:')
   db.exec(`create table meta (key text primary key, value text not null);
     create table cards (
@@ -231,14 +237,16 @@ test('база v16 убирает blocked из позиций и перенум�
     insert into cards values ('DEV-2', 'task', 'ready', 'dev', 3, '2026-01-03');`)
 
   assert.equal(migrate(db), SCHEMA_VERSION)
-  assert.equal(
-    (db.prepare("select position from cards where id = 'DEV-B'").get() as { position: number | null })
-      .position,
-    null,
-  )
+  const migrated = db
+    .prepare("select status, position from cards where id = 'DEV-B'")
+    .get() as { status: string; position: number | null }
+  assert.equal(migrated.status, 'waiting')
+  assert.equal(migrated.position, null)
   const dev = (
     db
-      .prepare("select id, position from cards where status != 'blocked' order by position")
+      .prepare(
+        "select id, position from cards where status not in ('blocked', 'waiting') order by position",
+      )
       .all() as Array<{ id: string; position: number }>
   ).map((row) => ({ id: row.id, position: row.position }))
   assert.deepEqual(dev, [
@@ -321,6 +329,100 @@ test('база v19 с частичным skip_reason получает skipped_at
     .get() as { skip_reason: string | null; skipped_at: string | null }
   assert.equal(row.skip_reason, 'старая причина')
   assert.equal(row.skipped_at, null)
+})
+
+test('база v20 переводит blocked в waiting с причинами', () => {
+  const db = new DatabaseSync(':memory:')
+  db.exec(`create table meta (key text primary key, value text not null);
+    create table cards (
+      id text primary key, phase text not null, status text not null, skill text,
+      position integer, saved_position integer, created_at text not null, updated_at text not null,
+      note text, previous_holder text, holder text, run_id text, lease_until text
+    );
+    create table discussion (
+      id integer primary key autoincrement, card_id text not null, author text not null,
+      kind text not null, text text not null, status text not null,
+      answer_to integer, created_at text not null, answered_at text
+    );
+    create table deps (from_id text not null, to_id text not null);
+    create table events (
+      id integer primary key autoincrement, at text not null, type text not null,
+      actor text not null, subject text not null, before text, after text, note text
+    );
+    create table run_cards (run_id text not null, card_id text not null, position integer, status text not null);
+    insert into meta values ('schemaVersion', '20');
+
+    insert into cards values ('BLOCKER', 'task', 'ready', 'dev', 1, null, '2026-01-01', '2026-01-01', null, null, null, null, null);
+    insert into cards values ('A', 'task', 'blocked', 'dev', 2, null, '2026-01-02', '2026-01-02', null, null, 'dev', 'RUN-1', null);
+    insert into cards values ('B', 'task', 'blocked', 'dev', 3, null, '2026-01-03', '2026-01-03', 'заметка B', null, null, null, null);
+    insert into cards values ('C', 'task', 'blocked', 'dev', 4, null, '2026-01-04', '2026-01-04', 'нет стенда', null, null, null, null);
+    insert into cards values ('D', 'request', 'blocked', 'dev', 5, null, '2026-01-05', '2026-01-05', null, null, null, 'RUN-1', null);
+    insert into cards values ('E', 'task', 'blocked', 'dev', 6, null, '2026-01-06', '2026-01-06', null, null, null, null, null);
+
+    insert into discussion (card_id, author, kind, text, status, created_at)
+      values ('A', 'dev', 'question', 'что?', 'open', '2026-01-02');
+    insert into deps values ('B', 'BLOCKER');
+    insert into deps values ('D', 'BLOCKER');
+    insert into events (at, type, actor, subject) values ('2026-01-06', 'card.taken', 'developer', 'E');
+    insert into run_cards values ('RUN-1', 'A', 1, 'blocked');
+    insert into run_cards values ('RUN-1', 'D', 2, 'blocked');`)
+
+  assert.equal(migrate(db), SCHEMA_VERSION)
+
+  const rows = db
+    .prepare(
+      'select id, status, position, saved_position, wait_answer, wait_external, waiting_note, previous_holder, run_id from cards order by position, id',
+    )
+    .all() as Array<{
+    id: string
+    status: string
+    position: number | null
+    saved_position: number | null
+    wait_answer: number
+    wait_external: number
+    waiting_note: string | null
+    previous_holder: string | null
+    run_id: string | null
+  }>
+  const byId = new Map(rows.map((row) => [row.id, row]))
+
+  assert.equal(byId.get('A')!.status, 'waiting')
+  assert.equal(byId.get('A')!.wait_answer, 1)
+  assert.equal(byId.get('A')!.wait_external, 0)
+  assert.equal(byId.get('A')!.position, null)
+  assert.equal(byId.get('A')!.saved_position, null)
+
+  // незакрытая зависимость задачи — только зависимость, note не становится причиной
+  assert.equal(byId.get('B')!.status, 'waiting')
+  assert.equal(byId.get('B')!.wait_answer, 0)
+  assert.equal(byId.get('B')!.wait_external, 0)
+  assert.equal(byId.get('B')!.waiting_note, null)
+
+  // note без вопроса и зависимостей — внешнее ожидание
+  assert.equal(byId.get('C')!.wait_external, 1)
+  assert.equal(byId.get('C')!.waiting_note, 'нет стенда')
+
+  // запрос с зависимостью — внешнее ожидание с пометкой
+  assert.equal(byId.get('D')!.wait_external, 1)
+  assert.match(byId.get('D')!.waiting_note ?? '', /запрос ждёт зависимость/)
+  assert.equal(byId.get('D')!.run_id, 'RUN-1')
+
+  // пустой blocked — внешнее ожидание с пометкой, previous_holder из истории
+  assert.equal(byId.get('E')!.wait_external, 1)
+  assert.equal(byId.get('E')!.waiting_note, 'перенесено из blocked')
+  assert.equal(byId.get('E')!.previous_holder, 'developer')
+  assert.equal(byId.get('E')!.run_id, null)
+
+  const runRows = db
+    .prepare('select card_id, status from run_cards order by card_id')
+    .all() as Array<{ card_id: string; status: string }>
+  assert.deepEqual(
+    runRows.map((row) => ({ card_id: row.card_id, status: row.status })),
+    [
+      { card_id: 'A', status: 'dropped' },
+      { card_id: 'D', status: 'waiting' },
+    ],
+  )
 })
 
 test('база v13 получает bubbles=0', () => {

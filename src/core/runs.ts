@@ -3,8 +3,14 @@ import { UserError } from '../cli/errors.ts'
 import { getCard, listCards } from './cards.ts'
 import { nowIso } from './clock.ts'
 import { tx } from './db.ts'
-import { isSatisfied, listDeps, refreshReadiness } from './deps.ts'
-import { openQuestions } from './discussion.ts'
+import {
+  canResume,
+  hasOpenQuestion,
+  isSatisfied,
+  listDeps,
+  manualWait,
+  refreshReadiness,
+} from './deps.ts'
 import { appendEvent } from './events.ts'
 import type { Basis } from './events.ts'
 import { ownerBasis } from './authority.ts'
@@ -69,7 +75,7 @@ const ACTIVE_CARD_STATUSES: readonly RunCardStatus[] = [
   'planned',
   'booked',
   'in_progress',
-  'blocked',
+  'waiting',
   'done',
   'review',
   'reviewed',
@@ -249,6 +255,12 @@ function requireRunnableCard(db: DatabaseSync, executor: Executor, cardId: strin
       `карточка ${card.id} в статусе ${card.status}: в забег берутся ready или waiting`,
     )
   }
+  if (card.status === 'waiting' && manualWait(db, card)) {
+    throw new UserError(
+      3,
+      `карточка ${card.id} ждёт ответа или внешнего события: сначала снимите причину`,
+    )
+  }
   if (!canTake(executor, card)) {
     throw new UserError(
       3,
@@ -386,7 +398,7 @@ function releaseCard(
   })
 }
 
-/** Заблокированная карточка остаётся blocked, но перестаёт принадлежать забегу. */
+/** Ждущая карточка сохраняет причину, но перестаёт принадлежать забегу. */
 function detachBlockedCard(
   db: DatabaseSync,
   card: Card,
@@ -442,8 +454,13 @@ function releaseRunCards(
       continue
     }
 
-    if (row.status === 'blocked' || card.status === 'blocked') {
-      detachBlockedCard(db, card, actor, `${reason}: заблокирована`)
+    // Ждущий запрос остаётся waiting, но покидает закрытый забег; задача уже
+    // вне забега, остаётся только закрыть строку run_cards.
+    if (row.status === 'waiting' || card.status === 'waiting') {
+      db.prepare('update cards set run_id = null, updated_at = ? where id = ?').run(
+        nowIso(),
+        card.id,
+      )
       db.prepare("update run_cards set status = 'dropped' where run_id = ? and card_id = ?").run(
         run.id,
         row.cardId,
@@ -665,9 +682,10 @@ export function addToRun(
 
     const rows = listRunCards(db, run.id)
     const existing = rows.find((row) => row.cardId === input.cardId)
-    // Stale blocked-строка (после block → ask → answer) не значит, что карточка
-    // всё ещё в забеге: её переиспользуем, но саму карточку проверит requireRunnableCard.
-    if (existing && existing.status !== 'dropped' && existing.status !== 'blocked') {
+    // Stale waiting-строка (после block → answer/unblock) не значит, что
+    // карточка всё ещё в забеге: её переиспользуем, саму карточку проверит
+    // requireRunnableCard.
+    if (existing && existing.status !== 'dropped' && existing.status !== 'waiting') {
       throw new UserError(3, `карточка ${input.cardId} уже в забеге ${run.id}`)
     }
 
@@ -729,9 +747,9 @@ export function dropFromRun(
       })
       return
     }
-    if (row.status === 'blocked' || card.status === 'blocked') {
-      // Решение владельца «blocked» сохраняется; карточка лишь покидает забег,
-      // чтобы после approve её можно было вернуть тем же `run add`.
+    if (row.status === 'waiting' || card.status === 'waiting') {
+      // Причина ожидания сохраняется; карточка лишь покидает забег, чтобы
+      // после снятия причины её можно было вернуть тем же `run add`.
       db.prepare("update run_cards set status = 'dropped' where run_id = ? and card_id = ?").run(
         run.id,
         card.id,
@@ -753,7 +771,7 @@ export function dropFromRun(
 
 /**
  * Следующая карточка забега §8.3: только booked, зависимости закрыты или
- * закрыты раньше в этом забеге. blocked и in_progress пропускаются.
+ * закрыты раньше в этом забеге. waiting и in_progress пропускаются.
  */
 export function nextCard(
   db: DatabaseSync,
@@ -765,12 +783,12 @@ export function nextCard(
   const rows = listRunCards(db, run.id)
 
   for (const row of rows) {
-    if (row.status !== 'blocked') continue
+    if (row.status !== 'waiting') continue
     const card = getCard(db, row.cardId)
     if (!card || card.phase !== 'request' || card.runId !== run.id) continue
-    if (card.status === 'blocked' || openQuestions(db, card.id).length > 0) continue
+    if (!canResume(db, card)) continue
 
-    // Отвеченный запрос — в голову, позиции снова 1..N.
+    // Запрос без причин — в голову, позиции снова 1..N.
     db.prepare(
       "update run_cards set status = 'planned', position = 1 where run_id = ? and card_id = ?",
     ).run(run.id, card.id)
@@ -790,7 +808,7 @@ export function nextCard(
     if (row.status !== 'planned') continue
     const card = getCard(db, row.cardId)
     if (!card || card.phase !== 'request' || card.runId !== run.id) continue
-    if (card.status === 'blocked' || openQuestions(db, card.id).length > 0) continue
+    if (!canResume(db, card) || hasOpenQuestion(db, card.id)) continue
     return card
   }
 
@@ -799,6 +817,7 @@ export function nextCard(
 
     const card = getCard(db, row.cardId)
     if (!card || card.status !== 'booked') continue
+    if (!canResume(db, card)) continue
 
     const completedEarlier = new Set(
       rows

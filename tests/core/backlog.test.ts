@@ -48,7 +48,6 @@ test('renderBacklog: статусы, группы, отложенные и го�
   card(board, 'ready', { title: 'Готов' })
   card(board, 'in_progress', { title: 'В работе' })
   card(board, 'review', { title: 'Ревью' })
-  card(board, 'blocked', { note: 'нужен ответ', title: 'Блок' })
   card(board, 'deferred', { note: 'позже', title: 'Отложено' })
 
   const done = card(board, 'done', { title: 'Готово' })
@@ -63,11 +62,9 @@ test('renderBacklog: статусы, группы, отложенные и го�
   assert.match(md, /## Задачи для владельца/)
   assert.match(md, /## Задачи для dev/)
   assert.match(md, /ТРЕБУЕТ ПОДТВЕРЖДЕНИЯ/)
-  assert.match(md, /Ждёт другие карточки/)
   assert.match(md, /\| Ждёт \|.*ждёт: /)
   assert.match(md, /В работе/)
   assert.match(md, /Ждёт финального ревью/)
-  assert.match(md, /Заблокирована/)
   assert.match(md, /## Отложенные/)
   assert.match(md, /позже/)
   assert.match(md, /## Готово за последние 12 часов/)
@@ -116,7 +113,6 @@ test('бэклог по навыку: группы статусов и прио�
   const work = card(board, 'in_progress', { title: 'В работе', position: 3 })
   const approval = card(board, 'approval', { title: 'Подтверждение', position: 4 })
   const acceptance = card(board, 'acceptance', { title: 'Приёмка', position: 5 })
-  const blocked = card(board, 'blocked', { title: 'Блок', position: 6 })
 
   // Группа важнее зависимости: ревью не уезжает вниз к своей зависимости.
   addDep(board.db, review.id, ready.id, 'owner')
@@ -127,7 +123,7 @@ test('бэклог по навыку: группы статусов и прио�
   const section = buildBacklog(board.db).skills.find((item) => item.skill === 'dev')!
   assert.deepEqual(
     section.rows.map((row) => row.id),
-    [review.id, acceptance.id, work.id, approval.id, ready.id, blocked.id, waiting.id],
+    [review.id, acceptance.id, work.id, approval.id, ready.id, waiting.id],
   )
   assert.deepEqual(
     section.rows.map((row) => row.groupLabel),
@@ -137,7 +133,6 @@ test('бэклог по навыку: группы статусов и прио�
       'В работе',
       'Требует подтверждения',
       'Очередь и запросы',
-      'Заблокировано',
       'Ждёт',
     ],
   )

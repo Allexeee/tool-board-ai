@@ -78,7 +78,6 @@ test('isSatisfied: только review, done и waived cancelled', (t) => {
     ['ready', false],
     ['booked', false],
     ['in_progress', false],
-    ['blocked', false],
     ['review', true],
     ['done', true],
     ['cancelled', false],

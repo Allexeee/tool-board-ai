@@ -20,7 +20,13 @@ import {
   suggestVariantRuns,
   startRun,
 } from '../../src/core/runs.ts'
-import { blockCard, finishCard, resumeAfterAnswer, takeCard } from '../../src/core/lifecycle.ts'
+import {
+  blockCard,
+  finishCard,
+  resumeAfterAnswer,
+  takeCard,
+  unblockCard,
+} from '../../src/core/lifecycle.ts'
 import { submitVerdict } from '../../src/core/review.ts'
 import { ask, answer } from '../../src/core/discussion.ts'
 import type { Card, CardStatus } from '../../src/core/types.ts'
@@ -305,7 +311,7 @@ test('dropFromRun возвращает waiting, если зависимости 
   assert.equal(getCard(db, waiting.id)!.status, 'waiting')
 })
 
-test('nextCard идёт по порядку, закрывает зависимости и пропускает blocked', (t) => {
+test('nextCard идёт по порядку, закрывает зависимости и пропускает waiting', (t) => {
   const { db } = board(t)
   seedExecutor(db, { id: 'developer', skills: ['dev'] })
   const first = task(db, { position: 1 })
@@ -331,7 +337,7 @@ test('nextCard идёт по порядку, закрывает зависимо
   db.prepare("update cards set status = 'review' where id = ?").run(first.id)
   assert.equal(nextCard(db, { executorId: 'developer' })!.id, second.id)
 
-  // Заблокированная карточка пропускается, даже если стоит первой.
+  // Ждущая карточка пропускается, даже если стоит первой.
   const { db: other } = board(t)
   seedExecutor(other, { id: 'developer', skills: ['dev'] })
   const a = task(other, { position: 1 })
@@ -342,14 +348,18 @@ test('nextCard идёт по порядку, закрывает зависимо
     actor: 'developer',
   })
   other
-    .prepare("update run_cards set status = 'blocked' where run_id = ? and card_id = ?")
+    .prepare("update run_cards set status = 'waiting' where run_id = ? and card_id = ?")
     .run(otherRun.id, a.id)
-  other.prepare("update cards set status = 'blocked', holder = null where id = ?").run(a.id)
+  other
+    .prepare(
+      "update cards set status = 'waiting', wait_external = 1, waiting_note = 'пауза', holder = null where id = ?",
+    )
+    .run(a.id)
 
   assert.equal(nextCard(other, { executorId: 'developer' })!.id, b.id)
 })
 
-test('endRun возвращает booked, снимает blocked и требует закрыть in_progress', (t) => {
+test('endRun возвращает booked, снимает waiting и требует закрыть in_progress', (t) => {
   const { db } = board(t)
   seedExecutor(db, { id: 'developer', skills: ['dev'] })
   const first = task(db, { position: 1 })
@@ -371,8 +381,10 @@ test('endRun возвращает booked, снимает blocked и требуе
 
   db.prepare("update cards set status = 'booked' where id = ?").run(first.id)
   db.prepare("update run_cards set status = 'booked' where card_id = ?").run(first.id)
-  db.prepare("update cards set status = 'blocked', holder = null where id = ?").run(third.id)
-  db.prepare("update run_cards set status = 'blocked' where card_id = ?").run(third.id)
+  db.prepare(
+    "update cards set status = 'waiting', wait_external = 1, waiting_note = 'пауза', holder = null where id = ?",
+  ).run(third.id)
+  db.prepare("update run_cards set status = 'waiting' where card_id = ?").run(third.id)
 
   const ended = endRun(db, { executorId: 'developer', actor: 'developer', review: true })
   assert.equal(ended.status, 'ended')
@@ -387,9 +399,9 @@ test('endRun возвращает booked, снимает blocked и требуе
     assert.equal(card.runId, null)
   }
 
-  const blocked = getCard(db, third.id)!
-  assert.equal(blocked.status, 'blocked')
-  assert.equal(blocked.runId, null)
+  const waiting = getCard(db, third.id)!
+  assert.equal(waiting.status, 'waiting')
+  assert.equal(waiting.runId, null)
 
   assert.deepEqual(
     listRunCards(db, run.id).map((card) => card.status),
@@ -760,8 +772,8 @@ test('block и ответ возвращают planned-запрос в run next'
   const run = startRun(db, { executorId: 'dev', cardIds: [req.id], actor: 'dev' })
 
   const question = ask(db, { cardId: req.id, author: 'dev', text: '?' })
-  blockCard(db, { id: req.id, actor: 'dev', reason: 'needs_decision' })
-  assert.equal(listRunCards(db, run.id)[0].status, 'blocked')
+  blockCard(db, { id: req.id, actor: 'dev', question: true })
+  assert.equal(listRunCards(db, run.id)[0].status, 'waiting')
   assert.equal(nextCard(db, { executorId: 'dev' }), null)
 
   answer(db, { cardId: req.id, questionId: question.id, actor: 'owner', text: 'ok' })
@@ -791,9 +803,11 @@ test('отвеченный planned-запрос встаёт в голову о�
   const second = seedCard(db, { phase: 'request', status: 'new' })
   const run = startRun(db, { executorId: 'dev', cardIds: [first.id, second.id], actor: 'dev' })
 
-  blockCard(db, { id: second.id, actor: 'dev', reason: 'needs_decision' })
+  const question = ask(db, { cardId: second.id, author: 'dev', text: '?' })
+  blockCard(db, { id: second.id, actor: 'dev', question: true })
   assert.equal(nextCard(db, { executorId: 'dev' })?.id, first.id)
 
+  answer(db, { cardId: second.id, questionId: question.id, actor: 'owner', text: 'ok' })
   resumeAfterAnswer(db, second.id, 'owner')
   assert.equal(nextCard(db, { executorId: 'dev' })?.id, second.id)
   assert.equal(listRunCards(db, run.id)[0].cardId, second.id)
@@ -866,24 +880,20 @@ test('забег растёт после старта: на старте не б
   assert.equal(nextCard(db, { executorId: 'developer' })?.id, cards[0].id)
 })
 
-test('blocked-карточку снимают с забега и возвращают после approve', (t) => {
+test('waiting-карточку снимают с забега и возвращают после снятия причины', (t) => {
   const { db } = board(t)
   seedExecutor(db, { id: 'developer', skills: ['dev'] })
   const card = task(db, { position: 1 })
   const run = startRun(db, { executorId: 'developer', cardIds: [card.id], actor: 'developer' })
 
-  blockCard(db, { id: card.id, actor: 'developer', reason: 'needs_decision' })
-  dropFromRun(db, { executorId: 'developer', cardId: card.id, actor: 'developer' })
+  blockCard(db, { id: card.id, actor: 'developer', reason: 'нужен доступ' })
 
   assert.equal(listRunCards(db, run.id).find((row) => row.cardId === card.id)!.status, 'dropped')
-  assert.equal(getCard(db, card.id)!.status, 'blocked')
+  assert.equal(getCard(db, card.id)!.status, 'waiting')
   assert.equal(getCard(db, card.id)!.runId, null)
 
-  // approve возвращает карточку в ready — её можно вернуть в тот же забег
-  db.prepare("update cards set status = 'ready', updated_at = ? where id = ?").run(
-    new Date().toISOString(),
-    card.id,
-  )
+  const resumed = unblockCard(db, { id: card.id, actor: 'developer' })
+  assert.equal(resumed.status, 'ready')
   addToRun(db, { executorId: 'developer', cardId: card.id, actor: 'developer' })
   assert.equal(listRunCards(db, run.id).find((row) => row.cardId === card.id)!.status, 'booked')
 
@@ -922,7 +932,7 @@ test('run add возвращает карточку после block → answer 
 
   const run = startRun(db, { executorId: 'developer', cardIds: [card.id], actor: 'developer' })
   const question = ask(db, { cardId: card.id, author: 'developer', text: '?' })
-  blockCard(db, { id: card.id, actor: 'developer', reason: 'needs_decision' })
+  blockCard(db, { id: card.id, actor: 'developer', question: true })
 
   answer(db, { cardId: card.id, questionId: question.id, text: 'ok', actor: 'owner' })
   resumeAfterAnswer(db, card.id, 'developer')

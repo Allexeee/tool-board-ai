@@ -96,6 +96,11 @@ const BOARD_TERMS: Array<{ term: string; definition: string; example: string }> 
     example: 'ID 👿 2',
   },
   {
+    term: 'Ожидание',
+    definition: 'Карточка ждёт ответа или внешнего события; место сохраняется, в номерной очереди её нет.',
+    example: 'block --reason «нет доступа»',
+  },
+  {
     term: 'Ран (забег)',
     definition: 'Набор карточек на один заход исполнителя.',
     example: 'RUN-1',

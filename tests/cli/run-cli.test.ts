@@ -281,8 +281,10 @@ test('run list снимает просроченный lease', (t) => {
 test('run next без доступных карточек завершается кодом 1', (t) => {
   const { root, db, cards } = project(t)
   json(root, ['run', 'start', '--as', 'developer', '--cards', cards[0].id])
-  db.prepare("update cards set status = 'blocked', holder = null where id = ?").run(cards[0].id)
-  db.prepare("update run_cards set status = 'blocked' where card_id = ?").run(cards[0].id)
+  db.prepare(
+    "update cards set status = 'waiting', wait_external = 1, waiting_note = 'пауза', holder = null where id = ?",
+  ).run(cards[0].id)
+  db.prepare("update run_cards set status = 'waiting' where card_id = ?").run(cards[0].id)
 
   const next = run(root, ['run', 'next', '--as', 'developer'])
   assert.equal(next.code, 1)
