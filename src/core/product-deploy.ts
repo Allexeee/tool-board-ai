@@ -9,7 +9,7 @@ import { ownerBasis } from './authority.ts'
 import { appendEvent } from './events.ts'
 import type { Basis } from './events.ts'
 import { isAncestor, isRepo, resolveBranches, runGit } from './git.ts'
-import { lastProductVersion } from './product-release.ts'
+import { lastProductVersion, productsMissingHint } from './products.ts'
 import { readProducts, type Product } from './products.ts'
 
 export interface ProductDeployResult {
@@ -85,7 +85,13 @@ export function deployProduct(
   if (!isRepo(root)) throw new UserError(3, `деплой требует git-репозиторий: ${root}`)
 
   const product = readProducts(root).find((item) => item.id === productId)
-  if (!product) throw new UserError(3, `продукт ${productId} не найден в products.json`)
+  if (!product) {
+    const hint = productsMissingHint(root)
+    throw new UserError(
+      3,
+      `продукт ${productId} не найден в products.json${hint ? `. ${hint}` : ''}`,
+    )
+  }
 
   // Остаток прерванного запуска снимаем до проверок тега и команды: даже
   // неудачная попытка не должна оставлять чужой checkout.

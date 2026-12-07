@@ -79,6 +79,9 @@ export interface SeedCardInput extends Partial<NewCardInput> {
   createdAt?: string
   skipReason?: string | null
   skippedAt?: string | null
+  waitAnswer?: boolean
+  waitExternal?: boolean
+  waitingNote?: string | null
 }
 
 /**
@@ -158,6 +161,18 @@ export function seedCard(db: DatabaseSync, input: SeedCardInput = {}): Card {
   if (input.skippedAt !== undefined) {
     sets.push('skipped_at = ?')
     params.push(input.skippedAt)
+  }
+  if (input.waitAnswer !== undefined) {
+    sets.push('wait_answer = ?')
+    params.push(input.waitAnswer ? 1 : 0)
+  }
+  if (input.waitExternal !== undefined) {
+    sets.push('wait_external = ?')
+    params.push(input.waitExternal ? 1 : 0)
+  }
+  if (input.waitingNote !== undefined) {
+    sets.push('waiting_note = ?')
+    params.push(input.waitingNote)
   }
   if (input.holder !== undefined) {
     sets.push('holder = ?')

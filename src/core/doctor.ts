@@ -11,7 +11,7 @@ import { reclaimExpired } from './runs.ts'
 import { hasReviewVerdict, hasReviewWaiver, packageCovers } from './review.ts'
 import { findingsScope, modelContext } from './review-policy.ts'
 import { SCHEMA_VERSION, schemaVersionOf } from './schema.ts'
-import { readSettings } from './settings.ts'
+import { normalizePackagePath, readSettings, settingsPath } from './settings.ts'
 import { parseSemver } from './version.ts'
 import { tagExists } from './tags.ts'
 import { CONFLICTING_SKILLS_ADVICE, conflictingSkillsDisabled, SUPERPOWERS_ADVICE, superpowersConfigured } from './superpowers.ts'
@@ -79,6 +79,7 @@ export function doctorData(
 
   checkCards(db, warnings, findingsScope(settings, modelContext(process.env)))
   checkProjectPackage(root, settings, warnings)
+  checkRawPackagePath(root, warnings)
   checkAcceptance(db, root, settings, warnings)
   checkQueues(db, warnings)
 
@@ -99,11 +100,35 @@ function checkProjectPackage(
   }
   try {
     const version = (JSON.parse(readFileSync(path, 'utf8')) as { version?: unknown }).version
+    // Дефолтный корневой package.json может быть без version или с prerelease:
+    // это не ошибка doctor, release/bump сами объяснят, что нужен semver.
+    if (!explicit) return
     if (typeof version !== 'string' || parseSemver(version) === null) {
       warnings.push(`версия в ${settings.package.path} не semver: нужен X.Y.Z`)
     }
   } catch {
     warnings.push(`package.path не читается: ${settings.package.path}`)
+  }
+}
+
+/** Невалидный package.path в settings.json молча откатывается — предупреждаем. */
+function checkRawPackagePath(root: string, warnings: string[]): void {
+  const file = settingsPath(root)
+  if (!existsSync(file)) return
+  try {
+    const parsed = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, '')) as {
+      package?: { path?: unknown }
+    }
+    const raw = parsed.package?.path
+    if (raw === undefined) return
+    if (typeof raw !== 'string' || normalizePackagePath(raw) === null) {
+      const value = typeof raw === 'string' ? `«${raw}»` : 'должен быть строкой'
+      warnings.push(
+        `settings.json: package.path ${value} недопустим; используется package.json`,
+      )
+    }
+  } catch {
+    /* битый settings.json уже обрабатывает readSettings */
   }
 }
 

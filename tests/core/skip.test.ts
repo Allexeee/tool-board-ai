@@ -109,9 +109,9 @@ test('пропуск ждущей карточки только пишет пр�
   assert.equal(skipped.skipReason, 'ждёт владельца')
 })
 
-test('пропуск запрещён для карточек в работе, ревью, приёмке и блоке', (t) => {
+test('пропуск запрещён для карточек в работе, ревью и приёмке', (t) => {
   const { db } = board(t)
-  const statuses: CardStatus[] = ['booked', 'in_progress', 'review', 'acceptance', 'blocked']
+  const statuses: CardStatus[] = ['booked', 'in_progress', 'review', 'acceptance']
   for (const status of statuses) {
     const card = task(db, 1, status)
     assert.throws(
@@ -182,7 +182,7 @@ test('причина пропуска экранируется и при отк�
   const row = buildBacklog(db)
     .skills.flatMap((section) => section.rows)
     .find((item) => item.id === waiting.id)!
-  assert.equal(row.note, `ждёт: ${dep.id} · a \\| b c`)
+  assert.equal(row.note, `ждёт: зависимость ${dep.id} · a \\| b c`)
 })
 
 test('пропуск запроса двигает его в очереди', (t) => {

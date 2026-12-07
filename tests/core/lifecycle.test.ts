@@ -23,6 +23,7 @@ import {
   shapeCard,
   submitCard,
   takeCard,
+  unblockCard,
 } from '../../src/core/lifecycle.ts'
 import { endRun, listRunCards, startRun } from '../../src/core/runs.ts'
 import { makeBoard, seedCard, seedExecutor } from '../helpers/board.ts'
@@ -214,18 +215,13 @@ test('amend не обходит открытый вопрос', (t) => {
   const card = seedCard(db)
   shapeCard(db, { id: card.id, actor: 'developer' })
   ask(db, { cardId: card.id, author: 'owner', text: 'Какой scope?' })
-  blockCard(db, {
-    id: card.id,
-    actor: 'developer',
-    reason: 'needs_decision',
-    note: 'нужен ответ',
-  })
+  blockCard(db, { id: card.id, actor: 'developer', question: true })
 
   assert.throws(
     () => amendCard(db, { id: card.id, actor: 'developer', reason: 'обойти вопрос' }),
     /вопрос|ответ/,
   )
-  assert.equal(getCard(db, card.id)!.status, 'blocked')
+  assert.equal(getCard(db, card.id)!.status, 'waiting')
 })
 
 test('amend запрещён для карточки в работе', (t) => {
@@ -351,62 +347,69 @@ test('block в фазе request освобождает держателя и п�
   const card = seedCard(db)
   shapeCard(db, { id: card.id, actor: 'developer' })
 
-  const blocked = blockCard(db, { id: card.id, actor: 'developer', reason: 'нужно решение', note: 'какой SSO?' })
-  assert.equal(blocked.status, 'blocked')
-  assert.equal(blocked.phase, 'request')
-  assert.equal(blocked.holder, null)
-  assert.equal(blocked.note, 'какой SSO?')
+  const question = ask(db, {
+    cardId: card.id,
+    author: 'developer',
+    text: 'какой SSO?',
+  })
+  const waiting = blockCard(db, { id: card.id, actor: 'developer', question: true })
+  assert.equal(waiting.status, 'waiting')
+  assert.equal(waiting.phase, 'request')
+  assert.equal(waiting.holder, null)
+  assert.equal(waiting.waitAnswer, true)
 
   const event = listEvents(db, card.id).at(-1)!
-  assert.equal(event.type, 'card.blocked')
-  assert.equal(event.note, 'нужно решение — какой SSO?')
+  assert.equal(event.type, 'card.waiting')
+  assert.equal(event.note, 'ответ')
 
-  ask(db, { cardId: card.id, author: 'developer', text: 'какой SSO?' })
-  answer(db, { cardId: card.id, actor: 'owner', questionId: openQuestions(db, card.id)[0].id, text: 'без SSO' })
+  answer(db, { cardId: card.id, actor: 'owner', questionId: question.id, text: 'без SSO' })
 
   const resumed = resumeAfterAnswer(db, card.id, 'owner')!
   assert.equal(resumed.status, 'new')
 })
 
-test('block в фазе task и после ответа переходит в ready', (t) => {
+test('block с вопросом и после ответа переходит в ready', (t) => {
   const { db } = board(t)
   const card = seedCard(db, { phase: 'task', status: 'in_progress' })
   db.prepare('update cards set holder = ? where id = ?').run('developer', card.id)
   const question = ask(db, { cardId: card.id, author: 'developer', text: 'нужен доступ?' })
 
-  const blocked = blockCard(db, { id: card.id, actor: 'developer', reason: 'нужен доступ', note: '' })
-  assert.equal(blocked.status, 'blocked')
-  assert.equal(blocked.phase, 'task')
-  assert.equal(blocked.holder, null)
+  const waiting = blockCard(db, { id: card.id, actor: 'developer', question: true })
+  assert.equal(waiting.status, 'waiting')
+  assert.equal(waiting.phase, 'task')
+  assert.equal(waiting.holder, null)
+  assert.equal(waiting.waitAnswer, true)
 
   answer(db, { cardId: card.id, actor: 'owner', questionId: question.id, text: 'выдам' })
   const resumed = resumeAfterAnswer(db, card.id, 'owner')!
   assert.equal(resumed.status, 'ready')
 })
 
-test('resumeAfterAnswer не трогает карточку с открытыми вопросами и не blocked', (t) => {
+test('resumeAfterAnswer не трогает карточку с открытыми вопросами и не waiting', (t) => {
   const { db } = board(t)
-  const blocked = seedCard(db, { status: 'blocked', holder: null })
-  const question = ask(db, { cardId: blocked.id, author: 'developer', text: 'первый' })
-  ask(db, { cardId: blocked.id, author: 'developer', text: 'второй' })
+  const waiting = seedCard(db, { phase: 'task', status: 'waiting', waitAnswer: true })
+  const question = ask(db, { cardId: waiting.id, author: 'developer', text: 'первый' })
+  ask(db, { cardId: waiting.id, author: 'developer', text: 'второй' })
 
-  answer(db, { cardId: blocked.id, actor: 'owner', questionId: question.id, text: 'да' })
-  assert.equal(resumeAfterAnswer(db, blocked.id, 'owner'), null)
+  answer(db, { cardId: waiting.id, actor: 'owner', questionId: question.id, text: 'да' })
+  assert.equal(resumeAfterAnswer(db, waiting.id, 'owner'), null)
 
   const ready = seedCard(db, { phase: 'task', status: 'ready' })
   assert.equal(resumeAfterAnswer(db, ready.id, 'owner'), null)
 })
 
-test('resumeAfterAnswer на task с незакрытой зависимостью ставит waiting', (t) => {
+test('resumeAfterAnswer на task с незакрытой зависимостью оставляет waiting', (t) => {
   const { db } = board(t)
   const dep = seedCard(db, { phase: 'task', status: 'booked' })
-  const card = seedCard(db, { phase: 'task', status: 'blocked', holder: null })
+  const card = seedCard(db, { phase: 'task', status: 'waiting', waitAnswer: true })
   addDep(db, card.id, dep.id)
   const question = ask(db, { cardId: card.id, author: 'developer', text: 'что делать?' })
 
   answer(db, { cardId: card.id, actor: 'owner', questionId: question.id, text: 'жди' })
-  const resumed = resumeAfterAnswer(db, card.id, 'owner')!
-  assert.equal(resumed.status, 'waiting')
+  assert.equal(resumeAfterAnswer(db, card.id, 'owner'), null)
+  const after = getCard(db, card.id)!
+  assert.equal(after.status, 'waiting')
+  assert.equal(after.waitAnswer, false)
 })
 
 test('cancel отменяет карточку: держатель или владелец, waive_deps по флагу', (t) => {
@@ -594,16 +597,17 @@ test('reopen очищает run_id/lease: карточка из finish снов�
   assert.equal(getCard(db, card.id)!.runId, second.id)
 })
 
-test('block очищает run_id и аренду', (t) => {
+test('block снимает run_id и аренду', (t) => {
   const { db } = board(t)
   const card = seedCard(db, { phase: 'task', status: 'in_progress' })
   db.prepare("update cards set holder = ?, run_id = 'RUN-1', lease_until = ? where id = ?")
     .run('developer', nowIso(), card.id)
 
-  const blocked = blockCard(db, { id: card.id, actor: 'developer', reason: 'стоп' })
-  assert.equal(blocked.runId, null)
-  assert.equal(blocked.leaseUntil, null)
-  assert.equal(blocked.holder, null)
+  const waiting = blockCard(db, { id: card.id, actor: 'developer', reason: 'стоп' })
+  assert.equal(waiting.runId, null)
+  assert.equal(waiting.leaseUntil, null)
+  assert.equal(waiting.holder, null)
+  assert.equal(waiting.waitExternal, true)
 })
 
 test('ownerDone разблокирует waiting зависимого', (t) => {
@@ -791,19 +795,19 @@ test('defer/resume не обходят approve', (t) => {
   )
 })
 
-test('resume задачи с открытым вопросом возвращает blocked', (t) => {
+test('resume задачи с открытым вопросом возвращает waiting', (t) => {
   const { db } = board(t)
   seedExecutor(db, { id: 'developer', skills: ['dev'] })
-  const card = seedCard(db, { phase: 'task', status: 'blocked' })
+  const card = seedCard(db, { phase: 'task', status: 'waiting', waitAnswer: true })
   db.prepare('update cards set approved_at = ? where id = ?').run(nowIso(), card.id)
   ask(db, { cardId: card.id, author: 'developer', text: 'какой вариант?' })
 
   deferCard(db, { id: card.id, actor: 'developer' })
   const resumed = resumeCard(db, { id: card.id, actor: 'developer' })
-  assert.equal(resumed.status, 'blocked')
+  assert.equal(resumed.status, 'waiting')
   assert.throws(
     () => takeCard(db, { id: card.id, actor: 'developer', root: '' }),
-    /не забронирована|ждёт ответа/,
+    /не забронирована|ждёт/,
   )
 })
 
@@ -848,12 +852,12 @@ test('одна карточка в работе на держателя держ
 test('после ответа на вопрос resume задачи возвращает её в очередь', (t) => {
   const { db } = board(t)
   seedExecutor(db, { id: 'developer', skills: ['dev'] })
-  const card = seedCard(db, { phase: 'task', status: 'blocked' })
+  const card = seedCard(db, { phase: 'task', status: 'waiting', waitAnswer: true })
   db.prepare('update cards set approved_at = ? where id = ?').run(nowIso(), card.id)
   const question = ask(db, { cardId: card.id, author: 'developer', text: 'какой вариант?' })
 
   deferCard(db, { id: card.id, actor: 'developer' })
-  assert.equal(resumeCard(db, { id: card.id, actor: 'developer' }).status, 'blocked')
+  assert.equal(resumeCard(db, { id: card.id, actor: 'developer' }).status, 'waiting')
 
   answer(db, { cardId: card.id, questionId: question.id, text: 'второй', actor: 'owner' })
   deferCard(db, { id: card.id, actor: 'developer' })
@@ -880,7 +884,8 @@ test('продвижение запроса правилом забега фик
   assert.equal(promoted.status, 'in_progress')
   assert.ok(promoted.approvedAt)
 
-  blockCard(db, { id: request.id, actor: 'developer', reason: 'needs_decision', note: '?' })
+  blockCard(db, { id: request.id, actor: 'developer', reason: 'needs_decision' })
+  unblockCard(db, { id: request.id, actor: 'developer' })
   deferCard(db, { id: request.id, actor: 'developer' })
   const resumed = resumeCard(db, { id: request.id, actor: 'developer' })
   assert.equal(resumed.status, 'ready')
@@ -1003,7 +1008,7 @@ test('block очищает position, submit сохраняет место, rejec
     const card = seedCard(db, { phase: 'request', status: 'new', title })
     insertIntoQueue(db, card.id)
     const question = ask(db, { cardId: card.id, author: 'developer', text: '?' })
-    blockCard(db, { id: card.id, actor: 'developer', reason: 'needs_decision' })
+    blockCard(db, { id: card.id, actor: 'developer', question: true })
     assert.equal(getCard(db, card.id)!.position, null)
 
     answer(db, { cardId: card.id, questionId: question.id, text: 'ok', actor: 'owner' })

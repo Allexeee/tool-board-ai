@@ -8,8 +8,6 @@ import {
   backlogStatePath,
   buildBacklog,
   flushBacklog,
-  renderBacklog,
-  writeBacklog,
   writeBacklogHtml,
 } from '../../src/core/backlog.ts'
 import { readSettings, updateSettings } from '../../src/core/settings.ts'
@@ -38,7 +36,7 @@ function card(
   return created
 }
 
-test('renderBacklog: статусы, группы, отложенные и готовые', (t) => {
+test('HTML-бэклог: статусы, группы, отложенные и готовые', (t) => {
   const board = makeBoard()
   t.after(board.close)
 
@@ -48,7 +46,6 @@ test('renderBacklog: статусы, группы, отложенные и го�
   card(board, 'ready', { title: 'Готов' })
   card(board, 'in_progress', { title: 'В работе' })
   card(board, 'review', { title: 'Ревью' })
-  card(board, 'blocked', { note: 'нужен ответ', title: 'Блок' })
   card(board, 'deferred', { note: 'позже', title: 'Отложено' })
 
   const done = card(board, 'done', { title: 'Готово' })
@@ -58,21 +55,22 @@ test('renderBacklog: статусы, группы, отложенные и го�
   const dep = card(board, 'ready', { title: 'Зависимость' })
   addDep(board.db, waiting.id, dep.id, 'owner')
 
-  const md = renderBacklog(board.db)
+  const data = buildBacklog(board.db)
+  const labels = data.skills.flatMap((section) => section.rows.map((row) => row.groupLabel))
+  assert.ok(labels.includes('Требует подтверждения'))
+  assert.ok(labels.includes('В работе'))
+  assert.ok(labels.includes('Ожидает финального ревью'))
+  assert.ok(labels.includes('Ждёт'))
+  assert.equal(data.deferred.find((row) => row.title === 'Отложено')?.note, 'позже')
+  assert.equal(data.done.find((row) => row.title === 'Готово')?.title, 'Готово')
 
-  assert.match(md, /## Задачи для владельца/)
-  assert.match(md, /## Задачи для dev/)
-  assert.match(md, /ТРЕБУЕТ ПОДТВЕРЖДЕНИЯ/)
-  assert.match(md, /Ждёт другие карточки/)
-  assert.match(md, /\| Ждёт \|.*ждёт: /)
-  assert.match(md, /В работе/)
-  assert.match(md, /Ждёт финального ревью/)
-  assert.match(md, /Заблокирована/)
-  assert.match(md, /## Отложенные/)
-  assert.match(md, /позже/)
-  assert.match(md, /## Готово за последние 12 часов/)
-  assert.match(md, /Готово/)
-  assert.doesNotMatch(md, /Отменена/)
+  const html = renderBacklogPage(data)
+  assert.match(html, /Задачи для владельца/)
+  assert.match(html, /Задачи для dev/)
+  assert.match(html, /ТРЕБУЕТ ПОДТВЕРЖДЕНИЯ/)
+  assert.match(html, /Ждёт/)
+  assert.match(html, /Отложено/)
+  assert.doesNotMatch(html, /Отменена/)
 })
 
 test('бэклог показывает демона в ID', (t) => {
@@ -81,16 +79,14 @@ test('бэклог показывает демона в ID', (t) => {
   const card = seedCard(board.db, { phase: 'task', status: 'ready', position: 1 })
   board.db.prepare('update cards set demons = 2 where id = ?').run(card.id)
 
-  const md = renderBacklog(board.db)
   const html = renderBacklogPage(buildBacklog(board.db))
-  assert.match(md, new RegExp(`${card.id} 👿 2`))
   assert.match(html, new RegExp(`${card.id} 👿 2`))
 
   board.db.prepare('update cards set demons = 0 where id = ?').run(card.id)
-  assert.doesNotMatch(renderBacklog(board.db), /👿/)
+  assert.doesNotMatch(renderBacklogPage(buildBacklog(board.db)), /👿/)
 })
 
-test('renderBacklog: причина отложенной приходит из defer --note', (t) => {
+test('HTML-бэклог: причина отложенной приходит из defer --note', (t) => {
   const board = makeBoard()
   t.after(board.close)
   seedExecutor(board.db)
@@ -116,7 +112,6 @@ test('бэклог по навыку: группы статусов и прио�
   const work = card(board, 'in_progress', { title: 'В работе', position: 3 })
   const approval = card(board, 'approval', { title: 'Подтверждение', position: 4 })
   const acceptance = card(board, 'acceptance', { title: 'Приёмка', position: 5 })
-  const blocked = card(board, 'blocked', { title: 'Блок', position: 6 })
 
   // Группа важнее зависимости: ревью не уезжает вниз к своей зависимости.
   addDep(board.db, review.id, ready.id, 'owner')
@@ -127,7 +122,7 @@ test('бэклог по навыку: группы статусов и прио�
   const section = buildBacklog(board.db).skills.find((item) => item.skill === 'dev')!
   assert.deepEqual(
     section.rows.map((row) => row.id),
-    [review.id, acceptance.id, work.id, approval.id, ready.id, blocked.id, waiting.id],
+    [review.id, acceptance.id, work.id, approval.id, ready.id, waiting.id],
   )
   assert.deepEqual(
     section.rows.map((row) => row.groupLabel),
@@ -137,26 +132,18 @@ test('бэклог по навыку: группы статусов и прио�
       'В работе',
       'Требует подтверждения',
       'Очередь и запросы',
-      'Заблокировано',
       'Ждёт',
     ],
   )
 
-  const md = renderBacklog(board.db)
   const labels = section.rows.map((row) => row.groupLabel)
-  const places = labels.map((label) => md.indexOf(`| **${label}** |`))
-  assert.ok(places.every((place) => place >= 0), labels.join(' | '))
-  for (let index = 1; index < places.length; index++) {
-    assert.ok(places[index] > places[index - 1], `${labels[index - 1]} → ${labels[index]}`)
-  }
-
   const html = renderBacklogPage(buildBacklog(board.db))
   for (const label of labels) {
-    assert.match(html, new RegExp(`<tr class="group"><td colspan="4">${label}</td></tr>`))
+    assert.match(html, new RegExp(`<tr class="group"><td colspan="6">${label}</td></tr>`))
   }
 })
 
-test('renderBacklog: приёмка живёт в группе своего навыка, без дубля у владельца', (t) => {
+test('HTML-бэклог: приёмка живёт в группе своего навыка, без дубля у владельца', (t) => {
   const board = makeBoard()
   t.after(board.close)
   const acceptance = seedCard(board.db, {
@@ -176,41 +163,44 @@ test('renderBacklog: приёмка живёт в группе своего на
   assert.equal(dev.rows[0].groupLabel, 'Ожидает приёмки')
   assert.equal(owner.rows.some((row) => row.id === acceptance.id), false)
 
-  const md = renderBacklog(board.db)
-  assert.match(md, /Ожидает приёмки/)
-  assert.match(md, /ТРЕБУЕТ ПРИЕМКИ/)
+  const html = renderBacklogPage(data)
+  assert.match(html, /Ожидает приёмки/)
+  assert.match(html, /ТРЕБУЕТ ПРИЕМКИ/)
 })
 
-test('renderBacklog: идеи — отдельная таблица в конце, не в отложенных', (t) => {
+test('HTML-бэклог: идеи — отдельная таблица в конце, не в отложенных', (t) => {
   const board = makeBoard()
   t.after(board.close)
   card(board, 'deferred', { note: 'обычная', title: 'Отложенная задача' })
   const idea = addIdea(board.db, { text: 'Идея на будущее', actor: 'owner' })
   const detailed = addIdea(board.db, {
-    text: 'Короткий заголовок\nПодробный текст идеи для md.',
+    text: 'Короткий заголовок\nПодробный текст идеи.',
     title: 'Короткий заголовок',
     actor: 'owner',
   })
 
-  const md = renderBacklog(board.db)
-  assert.match(md, /## Идеи/)
-  assert.match(md, new RegExp(`\\| ${idea.id} \\| Идея на будущее \\|`))
-  assert.match(md, new RegExp(`\\| ${detailed.id} \\| Короткий заголовок Подробный текст идеи для md\\. \\|`))
-  const beforeIdeas = md.split('## Идеи')[0]
-  assert.doesNotMatch(beforeIdeas, /Идея на будущее/)
-  assert.match(beforeIdeas, /Отложенная задача/)
+  const data = buildBacklog(board.db)
+  assert.equal(data.ideas.find((item) => item.id === idea.id)?.text, 'Идея на будущее')
+  assert.equal(data.ideas.find((item) => item.id === detailed.id)?.title, 'Короткий заголовок')
+  assert.equal(data.deferred.some((item) => item.id === idea.id), false)
+
+  const html = renderBacklogPage(data)
+  assert.match(html, /<h2>Идеи<\/h2>/)
+  assert.match(html, /Идея на будущее/)
+  assert.match(html, /Отложенная задача/)
 })
 
-test('writeBacklog: путь из настроек, файл создаётся', (t) => {
+test('writeBacklogHtml: путь из настроек, md не создаётся', (t) => {
   const board = makeBoard()
   t.after(board.close)
   card(board, 'new', { title: 'Одна' })
 
   const settings = readSettings(board.root)
-  const path = writeBacklog(board.db, board.root, settings)
+  const path = writeBacklogHtml(board.db, board.root, settings)
 
-  assert.equal(path, join(board.root, 'docs/board/BACKLOG.md'))
+  assert.equal(path, join(board.root, 'docs/board/BACKLOG.html'))
   assert.match(readFileSync(path, 'utf8'), /Одна/)
+  assert.equal(existsSync(join(board.root, 'docs/board/BACKLOG.md')), false)
 })
 
 test('writeBacklogHtml: Inter.ttf копируется рядом с HTML', (t) => {
@@ -229,7 +219,7 @@ test('flushBacklog: флаг по ревизии, без изменений фа
   card(board, 'ready', { title: 'Первая' })
 
   const first = flushBacklog(board.db, board.root)
-  assert.equal(first.path, join(board.root, 'docs/board/BACKLOG.md'))
+  assert.equal(first.path, join(board.root, 'docs/board/BACKLOG.html'))
   assert.ok(existsSync(backlogStatePath(board.root)))
   assert.match(readFileSync(first.path!, 'utf8'), /Первая/)
 
@@ -238,13 +228,13 @@ test('flushBacklog: флаг по ревизии, без изменений фа
 
   card(board, 'ready', { title: 'Вторая' })
   const third = flushBacklog(board.db, board.root)
-  assert.equal(third.path, join(board.root, 'docs/board/BACKLOG.md'))
+  assert.equal(third.path, join(board.root, 'docs/board/BACKLOG.html'))
   assert.match(readFileSync(third.path!, 'utf8'), /Вторая/)
 
   updateSettings(board.root, { backlog: { refreshSeconds: 10 } })
   const changed = flushBacklog(board.db, board.root)
   assert.ok(changed.path)
-  const changedHtml = readFileSync(changed.path!.replace(/\.md$/, '.html'), 'utf8')
+  const changedHtml = readFileSync(changed.path!, 'utf8')
   assert.match(changedHtml, /Вторая/)
   assert.match(changedHtml, /авто 10 с/)
 

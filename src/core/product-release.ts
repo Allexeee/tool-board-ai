@@ -8,9 +8,14 @@ import { cardTouchesPath } from './diff.ts'
 import { appendEvent } from './events.ts'
 import type { Basis } from './events.ts'
 import { refreshMergeState, resolveBranches, runGit, tagRelease } from './git.ts'
-import { readProducts, type Product } from './products.ts'
+import {
+  lastProductVersion,
+  productsMissingHint,
+  readProducts,
+  type Product,
+} from './products.ts'
 import { hasReviewVerdict, hasReviewWaiver, packageCovers } from './review.ts'
-import { bumpVersion, compareSemver, parseSemver, type BumpKind } from './version.ts'
+import { bumpVersion, compareSemver, type BumpKind } from './version.ts'
 
 export interface ProductReleaseOptions {
   /** По умолчанию patch. */
@@ -45,22 +50,6 @@ function branchExists(root: string, branch: string): boolean {
   }
 }
 
-export function lastProductVersion(root: string, prefix: string): string | null {
-  let tags: string[] = []
-  try {
-    tags = runGit(root, ['tag', '--list', `${prefix}*`])
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean)
-  } catch {
-    return null
-  }
-  const versions = tags
-    .map((tag) => tag.slice(prefix.length))
-    .filter((version) => parseSemver(version) !== null)
-  return versions.sort(compareSemver).at(-1) ?? null
-}
-
 function treeFiles(root: string, ref: string, path: string): string[] {
   return runGit(root, ['ls-tree', '-r', '--name-only', ref, '--', path])
     .split('\n')
@@ -84,7 +73,13 @@ export function releaseProduct(
 ): ProductReleaseResult {
   const authority = ownerBasis(actor, basis, 'релиз продукта')
   const product = readProducts(root).find((item) => item.id === productId)
-  if (!product) throw new UserError(3, `продукт ${productId} не найден в products.json`)
+  if (!product) {
+    const hint = productsMissingHint(root)
+    throw new UserError(
+      3,
+      `продукт ${productId} не найден в products.json${hint ? `. ${hint}` : ''}`,
+    )
+  }
 
   const bump = options.bump ?? 'patch'
   if (bump !== 'patch' && bump !== 'minor' && bump !== 'major') {

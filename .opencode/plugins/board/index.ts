@@ -961,18 +961,41 @@ export default Plugin.define({
 
       editor.add({
         name: 'block',
-        description: 'Заблокировать карточку с причиной',
+        description: 'Поставить карточку ждать ответа (question) или внешнего события (reason)',
         input: schema(
-          { id: { type: 'string' }, reason: { type: 'string' }, note: { type: 'string' }, as: { type: 'string' } },
-          ['id', 'reason'],
+          {
+            id: { type: 'string' },
+            question: { type: 'boolean', description: 'Ждать ответа на открытый вопрос' },
+            reason: { type: 'string', description: 'Внешняя причина ожидания' },
+            as: { type: 'string' },
+          },
+          ['id'],
         ),
-        execute: (input, context) =>
-          call(ctx, [
+        execute: (input, context) => {
+          if (input.question !== true && !input.reason) {
+            return {
+              content: 'укажите question (ждём ответ) или reason (внешнее событие)',
+              isError: true,
+            }
+          }
+          return call(ctx, [
             'block',
             input.id,
-            '--reason',
-            input.reason,
-            ...(input.note ? ['--note', input.note] : []),
+            ...(input.question ? ['--question'] : []),
+            ...(input.reason ? ['--reason', input.reason] : []),
+            ...(input.as ? ['--as', input.as] : []),
+          ], context)
+        },
+      })
+
+      editor.add({
+        name: 'unblock',
+        description: 'Снять внешнее ожидание карточки',
+        input: schema({ id: { type: 'string' }, as: { type: 'string' } }, ['id']),
+        execute: (input, context) =>
+          call(ctx, [
+            'unblock',
+            input.id,
             ...(input.as ? ['--as', input.as] : []),
           ], context),
       })

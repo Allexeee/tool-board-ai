@@ -1,15 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   addBoardSubmodule,
   ensureWorktree,
   mergeToDev,
+  releasePackageToMain,
   releaseToMain,
   runGit,
+  tagRelease,
   startCardBranch,
   syncWithDev,
 } from '../../src/core/git.ts'
@@ -281,6 +283,134 @@ test('ensureWorktree: gitlink есть, но bin/board.ts нет', (t) => {
     /bin\/board|submodule/,
   )
   assert.equal(existsSync(join(repo.root, '.worktrees', 'developer')), false)
+})
+
+function makeNoBinBoardSource(t: { after: (fn: () => void) => void }): string {
+  const base = mkdtempSync(join(tmpdir(), 'board-nobin-source-'))
+  t.after(() => rmSync(base, { recursive: true, force: true }))
+  const work = join(base, 'work')
+  const source = join(base, 'source.git')
+  const git = (cwd: string, args: string[]) =>
+    execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true }).trim()
+
+  git(tmpdir(), ['init', '-b', 'main', work])
+  git(work, ['config', 'user.email', 'test@example.com'])
+  git(work, ['config', 'user.name', 'Test'])
+  writeFileSync(join(work, 'README.md'), '# no bin\n')
+  git(work, ['add', '.'])
+  git(work, ['commit', '-m', 'no bin'])
+  git(work, ['tag', 'no-bin'])
+
+  mkdirSync(join(work, 'bin'), { recursive: true })
+  mkdirSync(join(work, 'src', 'core'), { recursive: true })
+  writeFileSync(join(work, 'bin', 'board.ts'), '#!/usr/bin/env node\n')
+  writeFileSync(join(work, 'src', 'core', 'now.ts'), 'export const now = true\n')
+  writeFileSync(join(work, 'package.json'), JSON.stringify({ name: 'tool-board-ai', version: '1.1.0' }))
+  git(work, ['add', '.'])
+  git(work, ['commit', '-m', 'with bin'])
+  git(work, ['tag', 'v1.1.0'])
+
+  git(tmpdir(), ['init', '--bare', '--initial-branch=main', source])
+  git(work, ['remote', 'add', 'origin', source])
+  git(work, ['push', 'origin', 'main', '--tags'])
+  return source
+}
+
+function repoWithNoBinBoard(t: { after: (fn: () => void) => void }) {
+  const repo = makeRepo()
+  const source = makeNoBinBoardSource(t)
+  t.after(repo.close)
+  addBoardSubmodule(repo.root, source, 'v1.1.0')
+  runGit(repo.root, ['add', '-A'])
+  runGit(repo.root, ['commit', '-m', 'board submodule'])
+  runGit(repo.root, ['branch', '-f', 'dev', 'main'])
+  return repo
+}
+
+function moveDevSubmodule(root: string, tag: string): string {
+  runGit(root, ['checkout', 'dev'])
+  runGit(join(root, 'tools', 'board'), ['checkout', tag])
+  runGit(root, ['add', 'tools/board'])
+  runGit(root, ['commit', '-m', `dev board ${tag}`])
+  return runGit(root, ['rev-parse', 'HEAD'])
+}
+
+test('releaseToMain синхронизирует submodule и не оставляет грязный main', (t) => {
+  const { repo } = repoWithBoard(t)
+  const root = repo.root
+  moveDevSubmodule(root, 'v1.0.0')
+  const devGitlink = runGit(root, ['rev-parse', 'dev:tools/board'])
+  assert.notEqual(devGitlink, runGit(root, ['rev-parse', 'main:tools/board']))
+
+  const commit = releaseToMain(root)
+  assert.equal(commit.length, 40)
+  assert.equal(runGit(root, ['branch', '--show-current']), 'dev')
+  assert.equal(runGit(root, ['status', '--porcelain']), '')
+  assert.equal(runGit(root, ['rev-parse', 'main:tools/board']), devGitlink)
+  assert.equal(runGit(join(root, 'tools', 'board'), ['rev-parse', 'HEAD']), devGitlink)
+
+  // Повторный release после синхронизации не оставляет грязи.
+  releaseToMain(root)
+  assert.equal(runGit(root, ['status', '--porcelain']), '')
+})
+
+test('releaseToMain откатывает main при сбое submodule', (t) => {
+  const repo = repoWithNoBinBoard(t)
+  const root = repo.root
+  runGit(root, ['checkout', 'dev'])
+  runGit(join(root, 'tools', 'board'), ['checkout', 'no-bin'])
+  runGit(root, ['add', 'tools/board'])
+  runGit(root, ['commit', '-m', 'dev no bin'])
+  const mainBefore = runGit(root, ['rev-parse', 'main'])
+
+  assert.throws(() => releaseToMain(root), /submodule|bin/)
+  assert.equal(runGit(root, ['rev-parse', 'main']), mainBefore)
+  assert.equal(runGit(root, ['branch', '--show-current']), 'dev')
+  assert.equal(runGit(root, ['status', '--porcelain']), '')
+
+  // После исправления submodule повторный release проходит и ставит тег.
+  runGit(join(root, 'tools', 'board'), ['checkout', 'v1.1.0'])
+  runGit(root, ['add', 'tools/board'])
+  runGit(root, ['commit', '-m', 'dev board back'])
+  const retry = releaseToMain(root)
+  assert.equal(retry.length, 40)
+  assert.equal(runGit(root, ['rev-parse', 'main:tools/board']), runGit(root, ['rev-parse', 'dev:tools/board']))
+  assert.equal(runGit(root, ['status', '--porcelain']), '')
+  assert.equal(tagRelease(root, '1.1.0', retry), true)
+  assert.equal(runGit(root, ['rev-parse', 'v1.1.0^{commit}']), retry)
+})
+
+test('releasePackageToMain откатывает main при сбое submodule', (t) => {
+  const repo = repoWithNoBinBoard(t)
+  const root = repo.root
+  runGit(root, ['checkout', 'dev'])
+  runGit(join(root, 'tools', 'board'), ['checkout', 'no-bin'])
+  runGit(root, ['add', 'tools/board'])
+  runGit(root, ['commit', '-m', 'dev no bin'])
+  const commit = runGit(root, ['rev-parse', 'HEAD'])
+  const mainBefore = runGit(root, ['rev-parse', 'main'])
+
+  assert.throws(() => releasePackageToMain(root, [commit]), /submodule|bin/)
+  assert.equal(runGit(root, ['rev-parse', 'main']), mainBefore)
+  assert.equal(runGit(root, ['branch', '--show-current']), 'dev')
+  assert.equal(runGit(root, ['status', '--porcelain']), '')
+  assert.equal(runGit(root, ['branch', '--list', 'release/package-*']), '')
+})
+
+test('releasePackageToMain синхронизирует submodule и не оставляет грязный корень', (t) => {
+  const { repo } = repoWithBoard(t)
+  const root = repo.root
+  const commit = moveDevSubmodule(root, 'v1.0.0')
+  const devGitlink = runGit(root, ['rev-parse', 'dev:tools/board'])
+  assert.notEqual(devGitlink, runGit(root, ['rev-parse', 'main:tools/board']))
+
+  const merged = releasePackageToMain(root, [commit])
+  assert.equal(merged.length, 40)
+  assert.equal(runGit(root, ['branch', '--show-current']), 'dev')
+  assert.equal(runGit(root, ['status', '--porcelain']), '')
+  assert.equal(runGit(root, ['rev-parse', 'main:tools/board']), devGitlink)
+  assert.equal(runGit(join(root, 'tools', 'board'), ['rev-parse', 'HEAD']), devGitlink)
+  assert.equal(runGit(root, ['branch', '--list', 'release/package-*']), '')
 })
 
 

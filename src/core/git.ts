@@ -301,11 +301,15 @@ function requireClean(root: string, softBoardSubmodule = false): void {
 
 /**
  * Переключает основной worktree на `target`, выполняет `action` (merge или
- * revert), записывает HEAD и возвращает исходную ветку. Конфликт прерывает
- * действие и возвращает исходную ветку.
+ * revert), при необходимости синхронизирует submodule, записывает HEAD и
+ * возвращает исходную ветку. Конфликт прерывает действие и возвращает
+ * исходную ветку.
  *
  * `softBoardSubmodule` — только для finish: грязный tools/board не блокирует,
  * а checkout идёт с --recurse-submodules, чтобы submodule не мешал переключению.
+ * `recurseSubmodules` — строгий checkout с submodule (release), но без
+ * ослабления проверки чистоты. `afterAction` выполняется на целевой ветке:
+ * release обновляет submodule после merge, пока main ещё активен.
  */
 function onBranch(
   root: string,
@@ -313,48 +317,27 @@ function onBranch(
   action: () => void,
   abort: () => void,
   conflictLabel: string,
-  options: { softBoardSubmodule?: boolean } = {},
+  options: {
+    softBoardSubmodule?: boolean
+    recurseSubmodules?: boolean
+    afterAction?: () => void
+  } = {},
 ): string {
   const soft = options.softBoardSubmodule === true
+  const recurse = soft || options.recurseSubmodules === true
   requireClean(root, soft)
   const original = currentBranch(root)
+  const before = runGit(root, ['rev-parse', target])
 
   const checkout = (ref: string): void => {
-    if (soft) {
+    if (recurse) {
       runGit(root, ['-c', 'protocol.file.allow=always', 'checkout', '--recurse-submodules', ref])
     } else {
       runGit(root, ['checkout', ref])
     }
   }
 
-  try {
-    try {
-      checkout(target)
-    } catch (error) {
-      if (!soft) throw error
-      const message = error instanceof Error ? error.message : String(error)
-      throw new UserError(
-        3,
-        `не удалось переключить основной worktree на ${target}: ${message}. ` +
-          'Проверьте submodule tools/board (git submodule update --init --recursive).',
-      )
-    }
-    action()
-  } catch (error) {
-    const conflicted = listUnmerged(root)
-    try {
-      abort()
-    } catch {
-      // не конфликт: сообщаем исходную ошибку, но ветку всё равно возвращаем
-      if (original && original !== target) {
-        try {
-          checkout(original)
-        } catch {
-          /* ветку вернуть не удалось — оставляем как есть */
-        }
-      }
-      throw error
-    }
+  const restore = (): void => {
     if (original && original !== target) {
       try {
         checkout(original)
@@ -362,11 +345,51 @@ function onBranch(
         /* ветку вернуть не удалось — оставляем как есть */
       }
     }
+  }
+
+  try {
+    checkout(target)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    if (!soft && !options.recurseSubmodules) throw error
+    throw new UserError(
+      3,
+      `не удалось переключить основной worktree на ${target}: ${message}. ` +
+        'Проверьте submodule tools/board (git submodule update --init --recursive).',
+    )
+  }
+
+  try {
+    action()
+  } catch (error) {
+    const conflicted = listUnmerged(root)
+    try {
+      abort()
+    } catch {
+      // не конфликт: сообщаем исходную ошибку, но ветку всё равно возвращаем
+      restore()
+      throw error
+    }
+    restore()
     throw new UserError(3, `${conflictLabel}: ${conflicted.join(', ') || 'без списка файлов'}`)
   }
 
+  try {
+    options.afterAction?.()
+  } catch (error) {
+    // Merge уже прошёл, но релиз не завершён: откатываем целевую ветку,
+    // чтобы повторный release не наткнулся на уже влитый коммит.
+    try {
+      runGit(root, ['reset', '--hard', before])
+    } catch {
+      /* откат не удался — сообщаем исходную ошибку */
+    }
+    restore()
+    throw error
+  }
+
   const commit = runGit(root, ['rev-parse', 'HEAD'])
-  if (original && original !== target) checkout(original)
+  restore()
   return commit
 }
 
@@ -727,6 +750,25 @@ export function tagRelease(
   return true
 }
 
+function releaseSubmoduleFailure(root: string, error: unknown): UserError {
+  const message = error instanceof Error ? error.message : String(error)
+  return new UserError(
+    2,
+    `submodule tools/board не обновлён (${message}). ` +
+      `Выполните git -c protocol.file.allow=always submodule update --init --recursive в ${root}; ` +
+      'main не изменён, тег не поставлен.',
+  )
+}
+
+function releaseCheckoutFailure(root: string, target: string, error: unknown): UserError {
+  const message = error instanceof Error ? error.message : String(error)
+  return new UserError(
+    3,
+    `не удалось переключить основной worktree на ${target}: ${message}. ` +
+      `Проверьте submodule tools/board в ${root}; main не изменён, тег не поставлен.`,
+  )
+}
+
 /** Мержит `dev` в `main` без fast-forward; возвращает release-коммит. */
 export function releaseToMain(root: string): string {
   if (!isRepo(root)) throw new UserError(3, `не git-репозиторий: ${root}`)
@@ -738,6 +780,16 @@ export function releaseToMain(root: string): string {
     () => runGit(root, ['merge', '--no-ff', dev, '-m', 'release']),
     () => runGit(root, ['merge', '--abort']),
     `конфликт слияния ${dev} в ${main}`,
+    {
+      recurseSubmodules: true,
+      afterAction: () => {
+        try {
+          updateWorktreeSubmodules(root, root)
+        } catch (error) {
+          throw releaseSubmoduleFailure(root, error)
+        }
+      },
+    },
   )
 }
 
@@ -779,12 +831,75 @@ export function releasePackageToMain(root: string, commits: string[]): string {
     else runGit(root, ['cherry-pick', commit])
   }
 
+  const mainBefore = runGit(root, ['rev-parse', main])
+
+  const restoreOriginal = (): void => {
+    if (original && original !== main) {
+      try {
+        runGit(root, [
+          '-c',
+          'protocol.file.allow=always',
+          'checkout',
+          '--recurse-submodules',
+          original,
+        ])
+      } catch {
+        /* ветку вернуть не удалось */
+      }
+    }
+  }
+
+  type Phase = 'checkout-temp' | 'pick' | 'checkout-main' | 'merge'
+  let phase: Phase = 'checkout-temp'
+
   try {
-    runGit(root, ['checkout', '-b', temp, main])
+    runGit(root, [
+      '-c',
+      'protocol.file.allow=always',
+      'checkout',
+      '--recurse-submodules',
+      '-b',
+      temp,
+      main,
+    ])
+    phase = 'pick'
     for (const commit of ordered) pick(commit)
-    runGit(root, ['checkout', main])
+    phase = 'checkout-main'
+    runGit(root, [
+      '-c',
+      'protocol.file.allow=always',
+      'checkout',
+      '--recurse-submodules',
+      main,
+    ])
+    phase = 'merge'
     runGit(root, ['merge', '--no-ff', temp, '-m', `release package: ${ordered.length}`])
   } catch (error) {
+    if (phase === 'checkout-temp' || phase === 'checkout-main') {
+      try {
+        runGit(root, ['cherry-pick', '--abort'])
+      } catch {
+        /* не cherry-pick */
+      }
+      try {
+        runGit(root, ['reset', '--hard', 'HEAD'])
+      } catch {
+        /* уже чисто */
+      }
+      try {
+        runGit(root, ['checkout', '-f', main])
+      } catch {
+        /* main не менялся */
+      }
+      try {
+        runGit(root, ['branch', '-D', temp])
+      } catch {
+        /* ветки нет */
+      }
+      restoreOriginal()
+      throw releaseCheckoutFailure(root, phase === 'checkout-temp' ? temp : main, error)
+    }
+
     const conflicted = listUnmerged(root)
     try {
       runGit(root, ['cherry-pick', '--abort'])
@@ -797,7 +912,13 @@ export function releasePackageToMain(root: string, commits: string[]): string {
       /* уже чисто */
     }
     try {
-      runGit(root, ['checkout', main])
+      runGit(root, [
+        '-c',
+        'protocol.file.allow=always',
+        'checkout',
+        '--recurse-submodules',
+        main,
+      ])
     } catch {
       /* уже на main */
     }
@@ -806,25 +927,57 @@ export function releasePackageToMain(root: string, commits: string[]): string {
     } catch {
       /* ветки нет */
     }
-    if (original && original !== main) {
-      try {
-        runGit(root, ['checkout', original])
-      } catch {
-        /* ветку вернуть не удалось */
-      }
-    }
+    restoreOriginal()
     throw new UserError(
       2,
       `конфликт переноса пакета в ${main}: ${conflicted.join(', ') || 'см. git'}; main не изменён`,
     )
   }
 
-  const commit = runGit(root, ['rev-parse', 'HEAD'])
+  let submoduleError: unknown = null
+  try {
+    updateWorktreeSubmodules(root, root)
+  } catch (error) {
+    submoduleError = error
+  }
+
+  let commit = ''
+  if (submoduleError === null) {
+    commit = runGit(root, ['rev-parse', 'HEAD'])
+  } else {
+    // main уже слит, но релиз нельзя завершить: откатываем main, чтобы
+    // повторный release не наткнулся на уже влитый коммит.
+    try {
+      runGit(root, ['reset', '--hard', mainBefore])
+      updateWorktreeSubmodules(root, root)
+    } catch {
+      /* откат/уборка не удались — сообщаем исходную ошибку */
+    }
+  }
+
   try {
     runGit(root, ['branch', '-D', temp])
   } catch {
     /* ветка уже удалена */
   }
-  if (original && original !== main) runGit(root, ['checkout', original])
+  let checkoutError: unknown = null
+  if (original && original !== main) {
+    try {
+      runGit(root, [
+        '-c',
+        'protocol.file.allow=always',
+        'checkout',
+        '--recurse-submodules',
+        original,
+      ])
+    } catch (error) {
+      checkoutError = error
+    }
+  }
+  if (submoduleError !== null) throw releaseSubmoduleFailure(root, submoduleError)
+  if (checkoutError !== null) {
+    const message = checkoutError instanceof Error ? checkoutError.message : String(checkoutError)
+    throw new UserError(2, `main выпущен, но не удалось вернуться на ${original}: ${message}`)
+  }
   return commit
 }

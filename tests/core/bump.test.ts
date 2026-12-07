@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { bumpVersion } from '../../src/core/version.ts'
@@ -58,6 +58,41 @@ test('bump вложенного package.json и [Unreleased]', (t) => {
     /## \[Unreleased\]\n\n## v1\.1\.0 — \d{2}\.\d{2}\.\d{4}\n\n- новая функция/,
   )
   assert.equal(readFileSync(join(dir, 'CHANGELOG.md'), 'utf8'), '# Root\n\n## v9.9.9 — 01.01.2026\n')
+})
+
+test('bump: пустой [Unreleased] отделяет новый заголовок пустой строкой', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'board-bump-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ version: '1.0.0' }, null, 2))
+  writeFileSync(
+    join(dir, 'CHANGELOG.md'),
+    '# Changelog\n\n## [Unreleased]\n## v1.0.0 — 01.01.2026\n\n- старое\n',
+  )
+
+  bumpVersion(dir, 'patch')
+  const changelog = readFileSync(join(dir, 'CHANGELOG.md'), 'utf8')
+  assert.match(
+    changelog,
+    /## \[Unreleased\]\n\n## v1\.0\.1 — \d{2}\.\d{2}\.\d{4}\n\n## v1\.0\.0 — 01\.01\.2026/,
+  )
+})
+
+test('bump: вложенный package без CHANGELOG рядом берёт корневой', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'board-bump-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  mkdirSync(join(dir, 'app'), { recursive: true })
+  writeFileSync(
+    join(dir, 'app', 'package.json'),
+    JSON.stringify({ name: 'app', version: '1.0.0' }, null, 2),
+  )
+  writeFileSync(join(dir, 'CHANGELOG.md'), '# Root\n\n## v1.0.0 — 01.01.2026\n\n- старое\n')
+
+  bumpVersion(dir, 'patch', 'app/package.json')
+  assert.equal(existsSync(join(dir, 'app', 'CHANGELOG.md')), false)
+  assert.match(
+    readFileSync(join(dir, 'CHANGELOG.md'), 'utf8'),
+    /## v1\.0\.1 — \d{2}\.\d{2}\.\d{4}/,
+  )
 })
 
 test('bump отвергает не-semver', (t) => {

@@ -134,7 +134,7 @@ test('now 3: фильтры --group, --status, --skill и --mine через CLI'
   seedExecutor(db, { id: 'developer', skills: ['dev'] })
   seedCard(db, { phase: 'task', status: 'ready', position: 1 }) // UI-1
   seedCard(db, { phase: 'task', status: 'ready', position: 2, group: 'IM', skill: 'marketing' }) // IM-1
-  seedCard(db, { phase: 'task', status: 'blocked', position: 3, holder: 'developer', group: 'OPS' }) // OPS-1
+  seedCard(db, { phase: 'task', status: 'review', position: 3, holder: 'developer', group: 'OPS' }) // OPS-1
   db.close()
 
   const byGroup = json(dir, ['now', '3', '--group', 'IM'])
@@ -143,7 +143,7 @@ test('now 3: фильтры --group, --status, --skill и --mine через CLI'
   const bySkill = json(dir, ['now', '3', '--skill', 'marketing'])
   assert.deepEqual(bySkill.queue.map((card: { id: string }) => card.id), ['IM-1'])
 
-  const byStatus = json(dir, ['now', '3', '--status', 'blocked'])
+  const byStatus = json(dir, ['now', '3', '--status', 'review'])
   assert.deepEqual(byStatus.queue.map((card: { id: string }) => card.id), ['OPS-1'])
 
   const mine = json(dir, ['now', '3', '--mine', '--as', 'developer'])

@@ -64,7 +64,7 @@ export interface BoardSettings {
   package: { path: string }
   /** Приватный git-репозиторий для копии базы; null — sync выключен. */
   sync: { remote: string | null }
-  /** md-бэклог: путь относительно корня и автосборка после finish/run end. */
+  /** HTML-бэклог: путь относительно корня и автосборка после finish/run end. */
   backlog: { path: string; auto: boolean; refreshSeconds: number }
   /** Когда мастер настроек последний раз завершался; null — ещё не запускался. */
   setupAt: string | null
@@ -78,6 +78,8 @@ export const DEFAULT_REVIEW: ReviewSettings = {
 
 export const DEFAULT_ACCEPTANCE: AcceptanceSettings = { rules: [] }
 
+const DEFAULT_BACKLOG_PATH = 'docs/board/BACKLOG.html'
+
 export const DEFAULT_SETTINGS: BoardSettings = {
   version: 2,
   reviewer: { model: null },
@@ -89,7 +91,7 @@ export const DEFAULT_SETTINGS: BoardSettings = {
   git: true,
   package: { path: 'package.json' },
   sync: { remote: null },
-  backlog: { path: 'docs/board/BACKLOG.md', auto: true, refreshSeconds: 5 },
+  backlog: { path: DEFAULT_BACKLOG_PATH, auto: true, refreshSeconds: 5 },
   setupAt: null,
 }
 
@@ -226,16 +228,36 @@ function syncRemoteValue(raw: unknown): string | null {
   return value === '' ? null : value
 }
 
+/** Старые сохранённые .md-пути безопасно становятся .html. */
+export function normalizeBacklogPath(raw: unknown): string {
+  if (typeof raw !== 'string') return DEFAULT_BACKLOG_PATH
+  let value = raw.trim().replace(/\\/g, '/')
+  if (value === '') return DEFAULT_BACKLOG_PATH
+  if (/\.md$/i.test(value)) value = value.replace(/\.md$/i, '.html')
+  if (!/\.html$/i.test(value)) value = `${value}.html`
+  return value
+}
+
+/** Явный новый путь: .md — ошибка с подсказкой, остальное нормализуется в HTML. */
+export function validateBacklogPath(raw: string): string {
+  const value = raw.trim().replace(/\\/g, '/')
+  if (value === '') {
+    throw new UserError(3, 'backlog.path: нужен путь к HTML-файлу бэклога')
+  }
+  if (/\.md$/i.test(value)) {
+    throw new UserError(3, 'бэклог теперь только HTML: укажите путь с .html вместо .md')
+  }
+  return normalizeBacklogPath(value)
+}
+
 function backlogPathValue(raw: unknown): string {
-  if (typeof raw !== 'string') return 'docs/board/BACKLOG.md'
-  const value = raw.trim()
-  return value === '' ? 'docs/board/BACKLOG.md' : value
+  return normalizeBacklogPath(raw)
 }
 
 const DEFAULT_PACKAGE_PATH = 'package.json'
 
 /** package.path: только относительный путь внутри проекта, без .. и абсолютных путей. */
-function normalizePackagePath(raw: unknown): string | null {
+export function normalizePackagePath(raw: unknown): string | null {
   if (typeof raw !== 'string') return null
   const value = raw.trim().replace(/\\/g, '/').replace(/^\.\//, '')
   if (!value || value.startsWith('/') || /^[A-Za-z]:/.test(value)) return null
@@ -287,7 +309,7 @@ function normalizeSettings(raw: unknown): BoardSettings {
       git: true,
       package: { path: 'package.json' },
       sync: { remote: null },
-      backlog: { path: 'docs/board/BACKLOG.md', auto: true, refreshSeconds: 5 },
+      backlog: { path: DEFAULT_BACKLOG_PATH, auto: true, refreshSeconds: 5 },
       setupAt: setupAtValue(raw.setupAt),
     }
   }
@@ -521,7 +543,7 @@ export function updateSettings(
     backlog: {
       path:
         patch.backlog?.path !== undefined
-          ? backlogPathValue(patch.backlog.path)
+          ? validateBacklogPath(patch.backlog.path)
           : current.backlog.path,
       auto: patch.backlog?.auto !== undefined ? patch.backlog.auto : current.backlog.auto,
       refreshSeconds:

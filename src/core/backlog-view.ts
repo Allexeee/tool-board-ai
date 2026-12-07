@@ -12,7 +12,6 @@ const ROW_COLORS: Array<{ status: string; color: string }> = [
   { status: 'in_progress', color: '#60a5fa' },
   { status: 'review', color: '#a78bfa' },
   { status: 'acceptance', color: '#fb923c' },
-  { status: 'blocked', color: '#f87171' },
   { status: 'deferred', color: '#6b7280' },
   { status: 'frozen', color: '#64748b' },
   { status: 'done', color: '#16a34a' },
@@ -22,6 +21,10 @@ const ROW_COLORS: Array<{ status: string; color: string }> = [
 const ROW_STYLE = ROW_COLORS.map(
   (item) => `tr.status-${item.status} { --row: ${item.color}; }`,
 ).join('\n')
+
+/** Пять оттенков свежести: от самого давнего к самому свежему. */
+const FRESH_COLORS = ['#64748b', '#7c8a99', '#94a3b8', '#7fd1b9', '#5eead4']
+const FRESH_LABELS = ['самые давние', 'давние', 'средние', 'свежие', 'самые свежие']
 
 /** Тёмная тема в духе панели OpenCode: Inter рядом с HTML, моноширинные ID, спокойные таблицы. */
 const STYLE = `
@@ -155,6 +158,28 @@ tr[class*="status-"] td:first-child { box-shadow: inset 3px 0 0 var(--row); }
 .owner-confirmation { background: #f472b6; }
 .owner-acceptance { background: #fb923c; }
 .legend .owner-mark { margin-right: 0; }
+td.num {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  width: 44px;
+}
+td.age {
+  color: var(--muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.fresh {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  vertical-align: middle;
+  background: var(--fresh);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.legend .fresh { margin-right: 0; }
+.legend .freshness-scale { flex-direction: row; flex-wrap: wrap; gap: 10px; }
 `
 
 function esc(value: string): string {
@@ -213,11 +238,33 @@ function ownerMark(item: BacklogRow): string {
     .join('')
 }
 
+function ageCell(item: BacklogRow): string {
+  const band = item.freshnessBand
+  const dot =
+    band === null
+      ? ''
+      : `<span class="fresh" style="--fresh: ${FRESH_COLORS[band]}" title="${esc(item.freshnessTitle)}"></span>`
+  const title = item.freshnessTitle === '' ? item.ageTitle : `${item.ageTitle}, ${item.freshnessTitle}`
+  return (
+    `<td class="age">${dot}<span class="age-label" data-created="${esc(item.createdAt)}" ` +
+    `data-fresh="${esc(item.freshnessTitle)}" title="${esc(title)}">${esc(item.ageLabel)}</span></td>`
+  )
+}
+
+function doneAgeCell(item: { createdAt: string; ageLabel: string; ageTitle: string }): string {
+  return (
+    `<td class="age"><span class="age-label" data-created="${esc(item.createdAt)}" ` +
+    `title="${esc(item.ageTitle)}">${esc(item.ageLabel)}</span></td>`
+  )
+}
+
 function rowsFor(rows: BacklogRow[]): string[][] {
   return rows.map((item) => [
+    `<td class="num">${item.queueNumber ?? '—'}</td>`,
     `<td class="id">${ownerMark(item)}${esc(idLabel(item))}</td>`,
     `<td>${esc(item.title)}</td>`,
     `<td class="status">${esc(item.status)}</td>`,
+    ageCell(item),
     `<td class="note">${esc(item.note)}</td>`,
   ])
 }
@@ -233,6 +280,22 @@ function renderLegend(): string {
       `<li style="--row: ${item.color}"><span class="swatch"></span>${esc(legendLabel(item.status))}</li>`,
   ).join('\n')
   return `<section class="legend"><h2>Цвета</h2><ul>${items}</ul></section>`
+}
+
+function renderFreshness(): string {
+  const items = [...FRESH_COLORS]
+    .map((color, index) => ({ color, label: FRESH_LABELS[index] }))
+    .reverse()
+    .map(
+      (item) =>
+        `<li style="--row: ${item.color}"><span class="fresh" style="--fresh: ${item.color}"></span>${esc(item.label)}</li>`,
+    )
+    .join('')
+  return (
+    `<section class="legend freshness"><h2>Свежесть</h2>` +
+    `<ul class="freshness-scale">${items}</ul>` +
+    `<p class="hint">свежие → давние</p></section>`
+  )
 }
 
 function renderMarkers(): string {
@@ -263,6 +326,66 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
       var y = sessionStorage.getItem(scrollKey)
       if (y !== null) window.scrollTo(0, Number(y))
     } catch (e) {}
+  }
+  function plural(value, forms) {
+    var mod100 = value % 100
+    var mod10 = value % 10
+    if (mod100 >= 11 && mod100 <= 14) return forms[2]
+    if (mod10 === 1) return forms[0]
+    if (mod10 >= 2 && mod10 <= 4) return forms[1]
+    return forms[2]
+  }
+  function ago(value, forms) {
+    return value + ' ' + plural(value, forms) + ' назад'
+  }
+  function ageLabel(minutes) {
+    if (minutes < 1) return 'только что'
+    if (minutes < 5) return '1 мин'
+    if (minutes < 15) return '5 мин'
+    if (minutes < 30) return '15 мин'
+    if (minutes < 60) return '30 мин'
+    if (minutes < 120) return '1 ч'
+    if (minutes < 240) return '2 ч'
+    if (minutes < 480) return '4 ч'
+    if (minutes < 720) return '8 ч'
+    if (minutes < 1440) return '12 ч'
+    if (minutes < 2880) return '1 дн.'
+    if (minutes < 4320) return '2 дн.'
+    if (minutes < 10080) return '3 дн.'
+    if (minutes < 20160) return '1 нед.'
+    if (minutes < 43200) return '2 нед.'
+    if (minutes < 86400) return '1 мес.'
+    if (minutes < 129600) return '2 мес.'
+    if (minutes < 259200) return '3 мес.'
+    if (minutes < 525600) return '6 мес.'
+    if (minutes < 1051200) return '1 год'
+    return '2 года+'
+  }
+  function ageTitle(minutes) {
+    if (minutes < 1) return 'добавлена только что'
+    if (minutes < 60) return 'добавлена ' + ago(minutes, ['минуту', 'минуты', 'минут'])
+    var hours = Math.floor(minutes / 60)
+    if (hours < 24) return 'добавлена ' + ago(hours, ['час', 'часа', 'часов'])
+    var days = Math.floor(hours / 24)
+    if (days < 7) return 'добавлена ' + ago(days, ['день', 'дня', 'дней'])
+    var weeks = Math.floor(days / 7)
+    if (weeks < 5) return 'добавлена ' + ago(weeks, ['неделю', 'недели', 'недель'])
+    var months = Math.floor(days / 30)
+    if (months < 12) return 'добавлена ' + ago(months, ['месяц', 'месяца', 'месяцев'])
+    return 'добавлена ' + ago(Math.floor(days / 365), ['год', 'года', 'лет'])
+  }
+  function recalcAges() {
+    var now = Date.now()
+    var nodes = document.querySelectorAll('.age-label[data-created]')
+    for (var i = 0; i < nodes.length; i++) {
+      var node = nodes[i]
+      var created = Date.parse(node.getAttribute('data-created'))
+      if (!isFinite(created)) continue
+      var minutes = Math.max(0, Math.floor((now - created) / 60000))
+      node.textContent = ageLabel(minutes)
+      var fresh = node.getAttribute('data-fresh') || ''
+      node.title = ageTitle(minutes) + (fresh ? ', ' + fresh : '')
+    }
   }
   function manualMode() {
     var updated = document.querySelector('.updated')
@@ -316,6 +439,7 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
     bindDeferred()
     var nextDetails = document.getElementById('deferred')
     if (nextDetails && wasOpen) nextDetails.open = true
+    recalcAges()
     restoreScroll()
     return true
   }
@@ -345,6 +469,7 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
   window.addEventListener('pagehide', saveScroll)
   restoreScroll()
   bindDeferred()
+  recalcAges()
   ${auto ? `autoTimer = setInterval(function () {
     if (document.visibilityState !== 'visible') return
     refresh(false)
@@ -362,7 +487,7 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
     parts.push(
       `<section><h2>Задачи для ${esc(section.label)}</h2>` +
         table(
-          ['ID', 'Заголовок', 'Статус', 'Заметка'],
+          ['№', 'ID', 'Заголовок', 'Статус', 'Добавлена', 'Заметка'],
           rowsFor(section.rows),
           section.rows.map((item) => `status-${item.statusKey}`),
           groups,
@@ -376,11 +501,12 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
     const rows = data.deferred.map((item) => [
       `<td class="id">${esc(idLabel(item))}</td>`,
       `<td>${esc(item.title)}</td>`,
+      ageCell(item),
       `<td class="note reason"><div class="clamp2">${esc(item.reason ?? item.note)}</div></td>`,
     ])
     parts.push(
       `<section class="deferred"><details id="deferred"><summary>Отложенные (${data.deferred.length})</summary>${table(
-        ['ID', 'Заголовок', 'Причина'],
+        ['ID', 'Заголовок', 'Добавлена', 'Причина'],
         rows,
         data.deferred.map(() => 'status-deferred'),
       )}</details></section>`,
@@ -391,11 +517,12 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
     const rows = data.frozen.map((item) => [
       `<td class="id">${esc(idLabel(item))}</td>`,
       `<td>${esc(item.title)}</td>`,
+      ageCell(item),
       `<td class="note reason"><div class="clamp2">${esc(item.reason ?? item.note)}</div></td>`,
     ])
     parts.push(
       `<section><h2>Замороженные (${data.frozen.length})</h2>${table(
-        ['ID', 'Заголовок', 'Причина'],
+        ['ID', 'Заголовок', 'Добавлена', 'Причина'],
         rows,
         data.frozen.map(() => 'status-frozen'),
       )}</section>`,
@@ -406,11 +533,12 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
     const rows = data.done.map((item) => [
       `<td class="id">${esc(item.id)}</td>`,
       `<td>${esc(item.title)}</td>`,
+      doneAgeCell(item),
       `<td class="note">${fmt(item.doneAt)}</td>`,
     ])
     parts.push(
       `<section><h2>Готово за последние 12 часов</h2>${table(
-        ['ID', 'Заголовок', 'Завершено'],
+        ['ID', 'Заголовок', 'Добавлена', 'Завершено'],
         rows,
         data.done.map(() => 'status-done'),
       )}</section>`,
@@ -433,6 +561,7 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
   }
 
   parts.push(renderLegend())
+  parts.push(renderFreshness())
   parts.push(renderMarkers())
 
   return `<!doctype html>

@@ -1,7 +1,7 @@
 ﻿import type { DatabaseSync } from 'node:sqlite'
 import { nowIso } from './clock.ts'
 
-export const SCHEMA_VERSION = 20
+export const SCHEMA_VERSION = 21
 
 /** Схема v2: spec/acceptance, версии spec и режимы ревью. */
 const DDL = `
@@ -80,7 +80,10 @@ create table cards (
   cancel_reason text,
   note text,
   skip_reason text,
-  skipped_at text
+  skipped_at text,
+  wait_answer integer not null default 0,
+  wait_external integer not null default 0,
+  waiting_note text
 );
 create index idx_cards_status on cards(status);
 create index idx_cards_phase on cards(phase, position);
@@ -368,6 +371,165 @@ const MIGRATE_V19_TO_V20_SKIPPED_AT = `
 alter table cards add column skipped_at text;
 `
 
+/** v20 → v21: у waiting две ручные причины; статуса blocked больше нет. */
+const MIGRATE_V20_TO_V21_WAIT = `
+alter table cards add column wait_answer integer not null default 0;
+alter table cards add column wait_external integer not null default 0;
+alter table cards add column waiting_note text;
+`
+
+function hasTable(db: DatabaseSync, name: string): boolean {
+  return Boolean(
+    db.prepare("select 1 as found from sqlite_master where type = 'table' and name = ?").get(name),
+  )
+}
+
+/**
+ * Старые blocked-карточки становятся waiting с причиной: открытый вопрос —
+ * ожидание ответа; незакрытые зависимости задачи — только зависимость;
+ * запрос с зависимостями и любой blocked без вопроса — внешнее ожидание с
+ * пометкой. Место blocked не восстанавливается: карточка вернётся в конец.
+ * run_cards: wait-запрос остаётся в забеге, задача выходит из него.
+ */
+function migrateBlockedToWaiting(db: DatabaseSync): void {
+  if (!hasTable(db, 'cards')) return
+  const columns = (db.prepare('pragma table_info(cards)').all() as Array<{ name: string }>).map(
+    (row) => row.name,
+  )
+  if (!columns.includes('wait_answer')) return
+
+  const hasDiscussion = hasTable(db, 'discussion')
+  const hasDeps = hasTable(db, 'deps')
+  const hasEvents = hasTable(db, 'events')
+  const has = (name: string): boolean => columns.includes(name)
+
+  // Синтетические базы старых версий могут не иметь части колонок: без фазы
+  // и статуса конвертировать нечего, остальные отсутствующие считаем null.
+  if (!has('status') || !has('phase')) return
+
+  // Синтетические базы старых версий могут не иметь части колонок: берём
+  // только существующие, отсутствующие считаем null.
+  const select = [
+    'id',
+    'phase',
+    has('note') ? 'note' : 'null as note',
+    has('previous_holder') ? 'previous_holder' : 'null as previous_holder',
+  ].join(', ')
+  const rows = db
+    .prepare(`select ${select} from cards where status = 'blocked' order by id`)
+    .all() as Array<{
+    id: string
+    phase: string
+    note: string | null
+    previous_holder: string | null
+  }>
+
+  const openQuestion = hasDiscussion
+    ? db.prepare(
+        "select 1 as found from discussion where card_id = ? and kind = 'question' and status = 'open' limit 1",
+      )
+    : null
+  const depsOf = hasDeps
+    ? db.prepare('select to_id from deps where from_id = ?')
+    : null
+  const dependency = db.prepare(
+    `select status, ${has('waive_deps') ? 'waive_deps' : '0 as waive_deps'} from cards where id = ?`,
+  )
+  const lastTaker = hasEvents
+    ? db.prepare(
+        "select actor from events where subject = ? and type = 'card.taken' order by id desc limit 1",
+      )
+    : null
+
+  const depsSatisfied = (id: string): boolean => {
+    if (!depsOf) return true
+    for (const dep of depsOf.all(id) as Array<{ to_id: string }>) {
+      const row = dependency.get(dep.to_id) as
+        | { status: string; waive_deps: number }
+        | undefined
+      if (!row) continue
+      if (row.status === 'review' || row.status === 'done') continue
+      if (row.status === 'cancelled' && row.waive_deps === 1) continue
+      return false
+    }
+    return true
+  }
+
+  for (const row of rows) {
+    const question = openQuestion ? Boolean(openQuestion.get(row.id)) : false
+    const depsReady = depsSatisfied(row.id)
+    let waitAnswer = 0
+    let waitExternal = 0
+    let waitingNote: string | null = null
+
+    if (question) {
+      waitAnswer = 1
+    } else if (row.phase === 'task' && !depsReady) {
+      // причина — только зависимость, ручных причин нет
+    } else if (row.phase === 'request' && !depsReady) {
+      waitExternal = 1
+      waitingNote = 'перенесено из blocked: запрос ждёт зависимость'
+    } else if (row.note && row.note.trim() !== '') {
+      waitExternal = 1
+      waitingNote = row.note.trim()
+    } else {
+      waitExternal = 1
+      waitingNote = 'перенесено из blocked'
+    }
+
+    const taker = lastTaker?.get(row.id) as { actor: string } | undefined
+    const sets = ["status = 'waiting'"]
+    const params: Array<string | number | null> = []
+
+    if (has('holder')) sets.push('holder = null')
+    if (has('lease_until')) sets.push('lease_until = null')
+    if (has('run_id')) {
+      sets.push("run_id = case when phase = 'request' then run_id else null end")
+    }
+    if (has('position')) sets.push('position = null')
+    if (has('saved_position')) sets.push('saved_position = null')
+    if (has('previous_holder')) {
+      sets.push('previous_holder = coalesce(previous_holder, ?, ?)')
+      params.push(row.previous_holder, taker?.actor ?? null)
+    }
+    sets.push('wait_answer = ?', 'wait_external = ?', 'waiting_note = ?')
+    params.push(waitAnswer, waitExternal, waitingNote)
+    if (has('updated_at')) {
+      sets.push('updated_at = ?')
+      params.push(nowIso())
+    }
+    params.push(row.id)
+
+    db.prepare(`update cards set ${sets.join(', ')} where id = ?`).run(...params)
+  }
+
+  if (hasTable(db, 'run_cards')) {
+    db.prepare(
+      `update run_cards set status = case
+         when (select phase from cards where cards.id = run_cards.card_id) = 'request'
+           then 'waiting'
+         else 'dropped'
+       end
+       where status = 'blocked'`,
+    ).run()
+  }
+
+  // blocked больше не занимает место; очередь перенумеровывается без дыр.
+  db.exec(`
+    with ranked as (
+      select id, row_number() over (
+        partition by coalesce(nullif(trim(skill), ''), 'executors')
+        order by position, case phase when 'request' then 0 else 1 end, created_at, id
+      ) as rn
+      from cards
+      where position is not null
+        and status in ('new', 'shaping', 'ready', 'booked', 'in_progress', 'review', 'approval', 'acceptance')
+    )
+    update cards set position = (select rn from ranked where ranked.id = cards.id)
+    where id in (select id from ranked);
+  `)
+}
+
 /** Наполняет реестр служебными тегами и тегами существующих карточек. */
 function seedTags(db: DatabaseSync): void {
   const hasCards = db
@@ -443,7 +605,8 @@ export function migrate(db: DatabaseSync): number {
       from !== 16 &&
       from !== 17 &&
       from !== 18 &&
-      from !== 19
+      from !== 19 &&
+      from !== 20
     ) {
       throw new Error(`нет миграции схемы ${from} → ${SCHEMA_VERSION}`)
     }
@@ -574,6 +737,18 @@ export function migrate(db: DatabaseSync): number {
         ).map((row) => row.name)
         if (!columns.includes('skip_reason')) db.exec(MIGRATE_V19_TO_V20_SKIP_REASON)
         if (!columns.includes('skipped_at')) db.exec(MIGRATE_V19_TO_V20_SKIPPED_AT)
+      }
+    }
+    if (from >= 1 && from < 21) {
+      const hasCards = db
+        .prepare("select 1 as found from sqlite_master where type = 'table' and name = 'cards'")
+        .get()
+      if (hasCards) {
+        const columns = (
+          db.prepare('pragma table_info(cards)').all() as Array<{ name: string }>
+        ).map((row) => row.name)
+        if (!columns.includes('wait_answer')) db.exec(MIGRATE_V20_TO_V21_WAIT)
+        migrateBlockedToWaiting(db)
       }
     }
 

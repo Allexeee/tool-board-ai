@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { seedCard, seedExecutor, seedRun } from '../helpers/board.ts'
@@ -33,6 +33,69 @@ test('doctorData: чистая доска без ошибок и предупр�
     const data = doctorData(board.db, board.root)
     assert.deepEqual(data.errors, [])
     assert.deepEqual(data.warnings, [])
+  } finally {
+    board.close()
+  }
+})
+
+test('doctorData: дефолтный package.json без version не предупреждает о package.path', () => {
+  const board = makeBoardRepo()
+  try {
+    writeFileSync(join(board.root, 'package.json'), JSON.stringify({ name: 'x' }))
+    const data = doctorData(board.db, board.root)
+    assert.ok(
+      !data.warnings.some((warning) => warning.includes('package.path')),
+      data.warnings.join(' | '),
+    )
+  } finally {
+    board.close()
+  }
+})
+
+test('doctorData: явный package.path отсутствует — предупреждение', () => {
+  const board = makeBoardRepo()
+  try {
+    updateSettings(board.root, { package: { path: 'app/package.json' } })
+    const data = doctorData(board.db, board.root)
+    assert.ok(
+      data.warnings.some((warning) => warning.includes('package.path не найден')),
+      data.warnings.join(' | '),
+    )
+  } finally {
+    board.close()
+  }
+})
+
+test('doctorData: невалидный package.path в settings.json — предупреждение', () => {
+  const board = makeBoardRepo()
+  try {
+    const file = join(board.root, '.board', 'settings.json')
+    const raw = JSON.parse(readFileSync(file, 'utf8')) as { package?: { path?: string } }
+    for (const path of ['../outside.json', '/abs/package.json', 'C:\\app\\package.json', '']) {
+      raw.package = { path }
+      writeFileSync(file, JSON.stringify(raw, null, 2))
+      const data = doctorData(board.db, board.root)
+      assert.ok(
+        data.warnings.some(
+          (warning) => warning.includes('settings.json') && warning.includes('package.path'),
+        ),
+        `${path}: ${data.warnings.join(' | ')}`,
+      )
+    }
+  } finally {
+    board.close()
+  }
+})
+
+test('doctorData: нечитаемый дефолтный package.json — предупреждение', () => {
+  const board = makeBoardRepo()
+  try {
+    writeFileSync(join(board.root, 'package.json'), '{ not json')
+    const data = doctorData(board.db, board.root)
+    assert.ok(
+      data.warnings.some((warning) => warning.includes('package.path не читается')),
+      data.warnings.join(' | '),
+    )
   } finally {
     board.close()
   }

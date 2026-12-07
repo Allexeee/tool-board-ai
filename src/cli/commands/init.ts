@@ -129,7 +129,7 @@ function proposalLines(proposal: SetupProposal): string[] {
       : 'конкурирующие навыки не выключены — board init --refresh'
   return [
     'Мастер первичной настройки:',
-    `  бэклог: ${defaults.backlog.path} (+ .html), авто ${defaults.backlog.refreshSeconds} с`,
+    `  бэклог: ${defaults.backlog.path}, авто ${defaults.backlog.refreshSeconds} с`,
     `  ревью spec: ${defaults.specReview}, ревью забега: ${defaults.runReview}`,
     `  модель ревьюера: ${defaults.reviewer ?? 'не задана'}`,
     `  исполнитель: ${

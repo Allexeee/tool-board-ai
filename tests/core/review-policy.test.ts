@@ -35,7 +35,7 @@ const base: BoardSettings = {
   git: true,
   package: { path: 'package.json' },
   sync: { remote: null },
-  backlog: { path: 'docs/board/BACKLOG.md', auto: true, refreshSeconds: 5 },
+  backlog: { path: 'docs/board/BACKLOG.html', auto: true, refreshSeconds: 5 },
   setupAt: null,
 }
 
