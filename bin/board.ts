@@ -126,7 +126,7 @@ const COMMAND_HELP: Record<string, string> = {
   'sync push': 'board sync push — копия базы в приватный git',
   'sync pull': 'board sync pull — обновить базу из приватного git (с бэкапом .pre-pull)',
   backlog:
-    'board backlog [--out <path>] [--html] [--open] — md или HTML-снимок; --open открывает в браузере (BOARD_OPEN=echo — только URL)',
+    'board backlog [--out <path.html>] [--open] — HTML-бэклог; --open открывает в браузере (BOARD_OPEN=echo — только URL); --md — ошибка',
 }
 
 async function main(argv: string[]): Promise<number> {
