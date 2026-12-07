@@ -120,6 +120,15 @@ test('card add пересобирает бэклог по флагу измен�
   assert.match(readFileSync(join(dir, 'docs/board/BACKLOG.html'), 'utf8'), /Авто/)
 })
 
+test('board backlog --help говорит только про HTML', (t) => {
+  const dir = project(t)
+  const help = run(dir, ['backlog', '--help'])
+  assert.equal(help.code, 0, help.err)
+  assert.match(help.out, /HTML-бэклог/)
+  assert.doesNotMatch(help.out, /md или HTML/)
+  assert.doesNotMatch(help.out, /--html/)
+})
+
 test('board backlog --open собирает html и отдаёт file-url', (t) => {
   const dir = project(t)
   run(dir, ['card', 'add', '--group', 'SITE', '--title', 'Открыть', '--skill', 'dev'])
