@@ -35,7 +35,8 @@ const HELP = `board — доска карточек для людей и аге�
   card dep add|remove|list
   queue move|reorder|skip
   run start|add|drop|next|end|release|note|list
-  take / finish / block / touch
+  take / finish / touch
+  block [--question | --reason "..."] / unblock
   ask / answer
   decision add|list|supersede|obsolete
   term add|list|show
@@ -82,6 +83,8 @@ const COMMAND_HELP: Record<string, string> = {
   'card step': 'board card step add <ID> "текст" --as <id> | done <ID> <n> --as <id> | remove <ID> <n> --as <id> | list <ID>',
   'card scope': 'board card scope add <ID> <path> [<path>...] --as <исполнитель>',
   'take': 'board take <ID> --as <исполнитель>',
+  'block': 'board block <ID> --as <исполнитель> (--question | --reason "внешнее событие")',
+  'unblock': 'board unblock <ID> --as <исполнитель>',
   'finish': 'board finish <ID> --as <исполнитель> --summary "..." [--no-merge] [--merge-commit <sha>] [--no-review --on-instruction "..."]',
   'run start': 'board run start --as <исполнитель> (--cards ID,ID | --suggest 1|2|3)',
   'run release': 'board run release <RUN> --as <id> --on-instruction "..." --reason "..."',

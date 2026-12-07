@@ -182,7 +182,7 @@ board run note RUN-1 --text "итоги прохода" --as developer
 
 На старте забега агент пишет «Начинаю RUN-N» и по строке на карточку: `- ID — задача. Кратко, что будет сделано`. При взятии карточки — «Беру в работу ID. Сделаю: …»; если запрос пришёл во время работы — «Понял. Вношу … в карточку Y. Сейчас продолжаю X. Y будет в этом забеге / не будет». После finish — «Сделал ID: …». Ревью после `run end` запускается автоматически, отдельно его предлагать не нужно; любое следующее действие агент предлагает и ждёт утверждения владельца.
 
-`run start --suggest` берёт карточки исполнителя в порядке `position`; ручной `queue move` меняет состав следующего Рана. Карточки без позиции идут после позиционных — по score и дате. `run next` идёт по составу уже начатого забега. Owner-карточки и `blocked` в предложение не попадают; `waiting` попадает, когда её зависимости закрыты, в том числе внутри забега.
+`run start --suggest` берёт карточки исполнителя в порядке `position`; ручной `queue move` меняет состав следующего Рана. Карточки без позиции идут после позиционных — по score и дате. `run next` идёт по составу уже начатого забега. Owner-карточки и ручные ожидания в предложение не попадают; `waiting` попадает, когда её зависимости закрыты, в том числе внутри забега.
 
 Пропуск карточки при сборке забега — `queue skip <ID> --reason "..." [--before <ID>] --as <исполнитель>`: причина обязательна, карточка уходит в конец или перед указанной, демон не растёт. Молча пропускать нельзя. Если причина — действие владельца, агент создаёт owner-карточку, добавляет зависимость «пропущенная → owner» и пропускает со ссылкой на неё; зависимость переводит карточку в `waiting` и сохраняет место, после закрытия owner-карточки она возвращается.
 
@@ -196,7 +196,7 @@ board run note RUN-1 --text "итоги прохода" --as developer
 
 `take` создаёт ветку `card/UI-1` и worktree `.worktrees/developer`; `finish` проверяет `scope` и мержит ветку в `dev` (`--no-ff`), затем ставит `review` или `done`. Worktree самодостаточен: доска подтягивает submodule `tools/board`; если не удалось, ошибка называет путь и ручное действие, а `doctor` предупреждает. Дрейф указателя submodule чинится при взятии; конфликт `U` — понятная ошибка. Грязный только по `tools/board` основной worktree не блокирует `finish`; остальные файлы блокируют. Если `runReview.mode != none`, `finish` отправляет в review все карточки забега, включая `review_required=false`. Если plan требует нового файла, `card scope add` расширяет scope у карточки в работе; если нового поведения или acceptance — `block`/`ask`, затем `card amend` и повторное утверждение.
 
-Если нужен владелец — `block UI-1 --as developer --reason needs_decision --note "..."` или `ask UI-1 "вопрос" --as developer [--block]`. Ответ — `answer UI-1 "ответ"`.
+`ask` сам статус не меняет. Чтобы карточка ждала, `block UI-1 --as developer --question` (нужен открытый вопрос) или `block UI-1 --as developer --reason "внешнее событие"`; причины сочетаются. `unblock UI-1 --as developer` снимает только внешнее ожидание, ответ на последний вопрос — ожидание ответа. `ask UI-1 "вопрос" --as developer --block` — синоним `ask` + `block --question`. Ответ — `answer UI-1 "ответ"`.
 
 ## Ревью
 
@@ -389,7 +389,7 @@ board term add "забег" "сессия агента над 1–3 карточ
 | `card dep add\|remove\|list` | зависимости |
 | `queue move\|reorder\|skip` | порядок очереди и пропуск с причиной |
 | `run start\|add\|drop\|next\|end\|release\|list` | забеги |
-| `take\|finish\|block\|touch` | выполнение |
+| `take\|finish\|block\|unblock\|touch` | выполнение |
 | `ask\|answer` | вопросы владельцу |
 | `decision add\|list\|supersede\|obsolete` | журнал решений |
 | `term add\|list\|show` | терминология |
@@ -407,4 +407,4 @@ board term add "забег" "сессия агента над 1–3 карточ
 
 ## OpenCode
 
-`init` создаёт скилл `board`, плагин с инструментами `board_now`, `board_setup`, `board_adopt`, `board_card`, `board_run`, `board_take`, `board_finish`, `board_block`, `board_ask`, `board_answer`, `board_review`, `board_decision`, `board_term`, `board_queue`, `board_product`, `board_touch`, `board_doctor`, `board_backup`, `board_release`, `board_bump`, `board_sync`, команды `/review`, `/spec-review`, `/setup` и read-only агентов `board-reviewer` и `auditor` (если задан `reviewer.model`). `board_card` умеет теги, фильтры списка и `show --events`; `board_setup` принимает `model_variant`/`session_model` вместе с `profile`. Ревьюер и аудитор ходят в git и доску только через `board review shell …` с allow-list команд и опций; внешний diff отключён, а итог они возвращают текстом — `run note`, вердикт и ссылку пишет оркестратор. `setup` и `init --refresh` перегенерируют обоих агентов; `.opencode/agents` локальны и в git не попадают. Остальные файлы исполнителей-агентов настраиваются руками в `.opencode/agents/<id>.md`. Плагин не содержит логики: он вызывает `board … --json`, отдаёт записи компактно (`id`, `status`, `branch`, `position`; списки и `now` — строками) и передаёт модели сессии `BOARD_MODEL_VARIANT`/`BOARD_SESSION_MODEL`.
+`init` создаёт скилл `board`, плагин с инструментами `board_now`, `board_setup`, `board_adopt`, `board_card`, `board_run`, `board_take`, `board_finish`, `board_block`, `board_unblock`, `board_ask`, `board_answer`, `board_review`, `board_decision`, `board_term`, `board_queue`, `board_product`, `board_touch`, `board_doctor`, `board_backup`, `board_release`, `board_bump`, `board_sync`, команды `/review`, `/spec-review`, `/setup` и read-only агентов `board-reviewer` и `auditor` (если задан `reviewer.model`). `board_card` умеет теги, фильтры списка и `show --events`; `board_setup` принимает `model_variant`/`session_model` вместе с `profile`. Ревьюер и аудитор ходят в git и доску только через `board review shell …` с allow-list команд и опций; внешний diff отключён, а итог они возвращают текстом — `run note`, вердикт и ссылку пишет оркестратор. `setup` и `init --refresh` перегенерируют обоих агентов; `.opencode/agents` локальны и в git не попадают. Остальные файлы исполнителей-агентов настраиваются руками в `.opencode/agents/<id>.md`. Плагин не содержит логики: он вызывает `board … --json`, отдаёт записи компактно (`id`, `status`, `branch`, `position`; списки и `now` — строками) и передаёт модели сессии `BOARD_MODEL_VARIANT`/`BOARD_SESSION_MODEL`.

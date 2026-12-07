@@ -845,9 +845,10 @@ test('разговор у brainstorming, исполнение Native: навык
 
   assert.match(skill, /spec и критерии приёмки идут в карточку/)
   assert.match(skill, /отдельного plan-файла нет/)
-  assert.match(skill, /асинхронный вопрос/)
-  assert.match(skill, /только если без ответа нельзя продолжать/)
-  assert.match(agents, /асинхронный вопрос/)
+  assert.match(skill, /block --question/)
+  assert.match(skill, /block --reason/)
+  assert.match(agents, /ask` сам статус не меняет/)
+  assert.match(agents, /block --question/)
   assert.match(agents, /без субагентов-исполнителей/)
 })
 

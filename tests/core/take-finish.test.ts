@@ -7,7 +7,15 @@ import { editCard, getCard } from '../../src/core/cards.ts'
 import { addDep } from '../../src/core/deps.ts'
 import { openDb } from '../../src/core/db.ts'
 import { isAncestor, runGit } from '../../src/core/git.ts'
-import { blockCard, finishCard, resumeAfterAnswer, shapeCard, takeCard, touchCard } from '../../src/core/lifecycle.ts'
+import {
+  blockCard,
+  finishCard,
+  resumeAfterAnswer,
+  shapeCard,
+  takeCard,
+  touchCard,
+} from '../../src/core/lifecycle.ts'
+import { ask, answer } from '../../src/core/discussion.ts'
 import { initProject } from '../../src/core/project.ts'
 import { endRun, getActiveRun, listRunCards, nextCard, startRun } from '../../src/core/runs.ts'
 import { listQueue } from '../../src/core/queue.ts'
@@ -230,7 +238,7 @@ test('touch на shaping продлевает на 30 минут, а на done/r
   assert.throws(() => touchCard(db, { id: review.id, actor: 'developer' }), /нельзя продлить/)
 })
 
-test('block помечает run_cards blocked: run next пропускает, run end снимает', (t) => {
+test('block снимает задачу с забега: run next пропускает, run end не падает', (t) => {
   const { db } = board(t)
   seedExecutor(db, { id: 'developer', skills: ['dev'] })
   const first = seedCard(db, { phase: 'task', status: 'ready', position: 1 })
@@ -243,9 +251,10 @@ test('block помечает run_cards blocked: run next пропускает, r
     first.id,
   )
 
-  const blocked = blockCard(db, { id: first.id, actor: 'developer', reason: 'needs_decision', note: '?' })
-  assert.equal(blocked.status, 'blocked')
-  assert.equal(listRunCards(db, run.id).find((row) => row.cardId === first.id)!.status, 'blocked')
+  const waiting = blockCard(db, { id: first.id, actor: 'developer', reason: 'нужен доступ' })
+  assert.equal(waiting.status, 'waiting')
+  assert.equal(waiting.waitExternal, true)
+  assert.equal(listRunCards(db, run.id).find((row) => row.cardId === first.id)!.status, 'dropped')
 
   assert.equal(nextCard(db, { executorId: 'developer' })!.id, second.id)
 
@@ -435,7 +444,9 @@ test('отпущенный promoted-запрос получает позицию
   editCard(db, { id: req.id, actor: 'owner', patch: { importance: 2, urgency: 2 } })
   takeCard(db, { id: req.id, actor: 'developer', root })
 
-  blockCard(db, { id: req.id, actor: 'developer', reason: 'needs_decision' })
+  const question = ask(db, { cardId: req.id, author: 'developer', text: 'нужен ответ' })
+  blockCard(db, { id: req.id, actor: 'developer', question: true })
+  answer(db, { cardId: req.id, questionId: question.id, text: 'ok', actor: 'owner' })
   resumeAfterAnswer(db, req.id, 'owner')
 
   const released = getCard(db, req.id)!

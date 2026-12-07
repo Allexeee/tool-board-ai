@@ -163,7 +163,7 @@ test('now 3: фильтры по группе, статусу, навыку и �
 
   const ui = readyCard(db, { position: 1 })
   const im = readyCard(db, { position: 2, skill: 'marketing', group: 'IM' })
-  const blocked = seedCard(db, { phase: 'task', status: 'blocked', position: 3, holder: 'developer', group: 'OPS' })
+  const review = seedCard(db, { phase: 'task', status: 'review', position: 3, holder: 'developer', group: 'OPS' })
 
   const byGroup = nowData(db, { view: 3, executorId: 'owner', filters: { group: 'UI' }, root })
   assert.deepEqual(byGroup.queue!.map((card) => card.id), [ui.id])
@@ -171,11 +171,11 @@ test('now 3: фильтры по группе, статусу, навыку и �
   const bySkill = nowData(db, { view: 3, executorId: 'owner', filters: { skill: 'marketing' }, root })
   assert.deepEqual(bySkill.queue!.map((card) => card.id), [im.id])
 
-  const byStatus = nowData(db, { view: 3, executorId: 'owner', filters: { status: 'blocked' }, root })
-  assert.deepEqual(byStatus.queue!.map((card) => card.id), [blocked.id])
+  const byStatus = nowData(db, { view: 3, executorId: 'owner', filters: { status: 'review' }, root })
+  assert.deepEqual(byStatus.queue!.map((card) => card.id), [review.id])
 
   const mine = nowData(db, { view: 3, executorId: 'developer', filters: { mine: true }, root })
-  assert.deepEqual(mine.queue!.map((card) => card.id), [blocked.id])
+  assert.deepEqual(mine.queue!.map((card) => card.id), [review.id])
 })
 
 test('now 0: подтвердить, задачи владельца и открытые вопросы', (t) => {

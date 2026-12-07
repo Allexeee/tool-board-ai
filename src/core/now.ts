@@ -85,7 +85,7 @@ const OWNER = 'owner'
 const QUEUE_LIMIT = 15
 
 /** Карточки, которые агент уже держит. */
-const CURRENT_STATUSES: readonly CardStatus[] = ['booked', 'in_progress', 'blocked', 'review', 'acceptance']
+const CURRENT_STATUSES: readonly CardStatus[] = ['booked', 'in_progress', 'review', 'acceptance']
 
 /**
  * Снимок доски §11. Перед чтением снимает истёкшие lease (§8.5), чтобы очереди
@@ -360,7 +360,6 @@ const STATUS_WORDS: Record<CardStatus, string> = {
   ready: 'В очереди',
   booked: 'Забронирована',
   in_progress: 'В работе',
-  blocked: 'Заблокирована',
   deferred: 'Отложена',
   frozen: 'Заморожена',
   review: 'Ждёт финального ревью',
@@ -379,7 +378,6 @@ const STATUS_COLORS: Partial<Record<CardStatus, ColorName>> = {
   in_progress: 'cyan',
   review: 'magenta',
   acceptance: 'yellow',
-  blocked: 'yellow',
   deferred: 'gray',
   frozen: 'gray',
   approval: 'pink',
@@ -497,7 +495,8 @@ function renderOpen(lines: string[], data: NowView, painter: Painter): void {
       const saved =
         card.savedPosition === null ? '' : ` · вернётся на ${card.savedPosition}`
       lines.push(
-        `  ${card.id.padEnd(7)} ${card.title}  ${statusWord(card, painter)}${saved}`,
+        `  ${card.id.padEnd(7)} ${card.title}  ${statusWord(card, painter)}` +
+          `${cardWaitCause(card)}${saved}`,
       )
     }
   }
@@ -539,4 +538,14 @@ function renderOwner(lines: string[], data: NowView, painter: Painter): void {
 
 function statusWord(card: Card, painter: Painter): string {
   return painter(STATUS_WORDS[card.status], STATUS_COLORS[card.status] ?? 'gray')
+}
+
+/** Ручные причины ожидания в текстовом now; зависимость видна в бэклоге. */
+function cardWaitCause(card: Card): string {
+  const causes: string[] = []
+  if (card.waitAnswer) causes.push('ответ')
+  if (card.waitExternal) {
+    causes.push(card.waitingNote ? `внешнее: ${card.waitingNote}` : 'внешнее')
+  }
+  return causes.length > 0 ? ` · ${causes.join(' · ')}` : ''
 }

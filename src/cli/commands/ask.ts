@@ -25,9 +25,9 @@ export default async function command(args: ParsedArgs) {
       author: actor,
       text,
     })
-    // --block: вопрос фиксируется, карточка ждёт решения владельца (§4.1).
+    // --block остаётся синонимом ask + block --question: ждём ответа на вопрос.
     if (boolFlag(args, 'block')) {
-      blockCard(db, { id: cardId, actor, reason: 'needs_decision', note: text })
+      blockCard(db, { id: cardId, actor, question: true })
     }
     ok(
       question,

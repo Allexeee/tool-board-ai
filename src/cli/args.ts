@@ -98,8 +98,10 @@ export function parseArgs(argv: string[]): ParsedArgs {
         continue
       }
       const next = argv[i + 1]
-      if (next === undefined || next.startsWith('--') || BOOLEAN_FLAGS.has(name)) {
-        if (!BOOLEAN_FLAGS.has(name) && (next === undefined || next.startsWith('--'))) {
+      // `block --question` — флаг-переключатель, а `answer --question N` — значение.
+      const boolean = BOOLEAN_FLAGS.has(name) || (name === 'question' && command === 'block')
+      if (next === undefined || next.startsWith('--') || boolean) {
+        if (!boolean && (next === undefined || next.startsWith('--'))) {
           throw new UserError(3, `флагу --${name} нужно значение`)
         }
         setFlag(name, true)

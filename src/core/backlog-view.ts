@@ -12,7 +12,6 @@ const ROW_COLORS: Array<{ status: string; color: string }> = [
   { status: 'in_progress', color: '#60a5fa' },
   { status: 'review', color: '#a78bfa' },
   { status: 'acceptance', color: '#fb923c' },
-  { status: 'blocked', color: '#f87171' },
   { status: 'deferred', color: '#6b7280' },
   { status: 'frozen', color: '#64748b' },
   { status: 'done', color: '#16a34a' },

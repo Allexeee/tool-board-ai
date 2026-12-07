@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, 
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isIdeaCard, listCards } from './cards.ts'
-import { isSatisfied, listDeps } from './deps.ts'
+import { isSatisfied, listDeps, waitingReasons } from './deps.ts'
 import { STATUS_LABEL } from './status-labels.ts'
 import { readSettings, type BoardSettings } from './settings.ts'
 import { renderBacklogPage } from './backlog-view.ts'
@@ -22,7 +22,6 @@ export type BacklogGroupKey =
   | 'work'
   | 'approval'
   | 'queue'
-  | 'blocked'
   | 'waiting'
   | 'other'
 
@@ -39,7 +38,6 @@ export const BACKLOG_GROUPS: readonly BacklogGroupDef[] = [
   { key: 'work', label: 'В работе', statuses: ['booked', 'in_progress'] },
   { key: 'approval', label: 'Требует подтверждения', statuses: ['approval'] },
   { key: 'queue', label: 'Очередь и запросы', statuses: ['new', 'shaping', 'ready'] },
-  { key: 'blocked', label: 'Заблокировано', statuses: ['blocked'] },
   { key: 'waiting', label: 'Ждёт', statuses: ['waiting'] },
   { key: 'other', label: 'Прочее', statuses: [] },
 ]
@@ -139,11 +137,11 @@ function score(card: Card): number {
 
 function noteFor(db: DatabaseSync, card: Card): string {
   if (card.status === 'waiting') {
-    const deps = listDeps(db, card.id)
+    const reasons = waitingReasons(db, card)
     const skip = card.skipReason === null ? '' : ` · ${cell(card.skipReason)}`
-    return deps.length > 0 ? `ждёт: ${deps.join(', ')}${skip}` : cell(card.skipReason ?? '')
+    return reasons.length > 0 ? `ждёт: ${reasons.join(' · ')}${skip}` : cell(card.skipReason ?? '')
   }
-  if (card.status === 'blocked' || card.status === 'deferred' || card.status === 'frozen') {
+  if (card.status === 'deferred' || card.status === 'frozen') {
     return cell(card.note ?? card.skipReason ?? '')
   }
   return cell(card.skipReason ?? '')
@@ -174,9 +172,9 @@ function row(db: DatabaseSync, card: Card): BacklogRow {
   }
 }
 
-/** waiting и blocked в конце секции: очередь не разрывается, зависимые не лезут вперёд. */
+/** waiting в конце секции: очередь не разрывается, зависимые не лезут вперёд. */
 function statusRank(card: Card): number {
-  return card.status === 'waiting' || card.status === 'blocked' ? 1 : 0
+  return card.status === 'waiting' ? 1 : 0
 }
 
 function sortCards(db: DatabaseSync, cards: Card[]): Card[] {

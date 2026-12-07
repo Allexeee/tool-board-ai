@@ -3,7 +3,16 @@ import { UserError } from '../cli/errors.ts'
 import { createCard, editCard, getCard, type CardPatch } from './cards.ts'
 import { nowIso } from './clock.ts'
 import { tx } from './db.ts'
-import { addDep, isSatisfied, listDeps, refreshReadiness } from './deps.ts'
+import {
+  addDep,
+  canResume,
+  hasOpenQuestion,
+  isSatisfied,
+  listDeps,
+  manualWait,
+  refreshReadiness,
+  unmetDeps,
+} from './deps.ts'
 import { comment, openQuestions } from './discussion.ts'
 import { appendEvent } from './events.ts'
 import type { Basis } from './events.ts'
@@ -57,7 +66,6 @@ const REOPENABLE: readonly CardStatus[] = ['review', 'acceptance', 'done']
 /** Статусы задачи, которые можно заморозить: код либо не начат, либо уже влит. */
 const FREEZABLE: readonly CardStatus[] = [
   'booked',
-  'blocked',
   'ready',
   'waiting',
   'review',
@@ -69,7 +77,7 @@ const FREEZABLE: readonly CardStatus[] = [
 const DONE_REOPEN_WINDOW_MS = 12 * 60 * 60 * 1000
 
 /** Amend меняет уже утверждённый spec; в работе и ревью сначала block/reopen. */
-const AMENDABLE: readonly CardStatus[] = ['approval', 'ready', 'waiting', 'blocked']
+const AMENDABLE: readonly CardStatus[] = ['approval', 'ready', 'waiting']
 
 /** Отложить можно всё, что не в работе; работающую карточку сначала block. */
 const DEFERRABLE: readonly CardStatus[] = [
@@ -79,7 +87,6 @@ const DEFERRABLE: readonly CardStatus[] = [
   'ready',
   'waiting',
   'booked',
-  'blocked',
 ]
 
 /** Scope можно расширять у карточки в работе или готовой к ней. */
@@ -475,52 +482,153 @@ export function ownerDone(
 }
 
 /**
- * Блокировка: карточка ждёт владельца или решение. Фаза не меняется, поэтому
- * `resumeAfterAnswer` знает, куда вернуть карточку: `request` → `new`,
- * `task` → `waiting`/`ready`.
+ * Ожидание вместо blocked. `question` требует открытый вопрос и держит карточку
+ * до ответа на все; `reason` — внешнее событие с текстом. Обе причины могут
+ * быть одновременно. Карточка сохраняет место, задачу снимает с забега,
+ * запрос оставляет в забеге.
  */
 export function blockCard(
   db: DatabaseSync,
-  input: { id: string; actor: string; reason: string; note?: string },
+  input: { id: string; actor: string; question?: boolean; reason?: string; note?: string },
 ): Card {
   return tx(db, () => {
     const card = requireCard(db, input.id)
     const actor = requireActor(input.actor)
-    const reason = requireReason(input.reason)
+    const question = input.question === true
+    const reason = (input.reason ?? input.note ?? '').trim()
+
+    if (!question && reason === '') {
+      throw new UserError(3, 'нужна причина: --reason «...» или --question')
+    }
 
     const blockable =
       card.phase === 'request'
         ? BLOCKABLE_REQUEST.includes(card.status)
         : BLOCKABLE_TASK.includes(card.status)
     if (!blockable) {
-      throw new UserError(3, `карточку ${card.id} в статусе ${card.status} нельзя заблокировать`)
+      throw new UserError(3, `карточку ${card.id} в статусе ${card.status} нельзя поставить ждать`)
+    }
+    if (question && openQuestions(db, card.id).length === 0) {
+      throw new UserError(
+        3,
+        `у карточки ${card.id} нет открытого вопроса: сначала ask, затем block --question`,
+      )
     }
 
-    const note = input.note?.trim() || null
     const at = nowIso()
+    const runId = card.phase === 'request' ? card.runId : null
     db.prepare(
-      `update cards set status = 'blocked', holder = null, position = null,
-       run_id = case when phase = 'request' then run_id else null end,
-       lease_until = null, note = ?, updated_at = ? where id = ?`,
-    ).run(note, at, card.id)
+      `update cards set status = 'waiting', holder = null,
+       previous_holder = coalesce(previous_holder, ?), position = null,
+       saved_position = coalesce(saved_position, position), run_id = ?,
+       lease_until = null, wait_answer = ?, wait_external = ?, waiting_note = ?,
+       updated_at = ? where id = ?`,
+    ).run(card.holder, runId, question ? 1 : 0, reason === '' ? 0 : 1, reason || null, at, card.id)
 
-    // Карточка остаётся в забеге с пометкой blocked (§8.3): `run next` её
-    // пропустит, `run end` снимет корректно.
+    // Задача ждёт вне забега; запрос остаётся в забеге до снятия причины.
     if (card.runId) {
-      db.prepare("update run_cards set status = 'blocked' where run_id = ? and card_id = ?").run(
+      db.prepare('update run_cards set status = ? where run_id = ? and card_id = ?').run(
+        card.phase === 'request' ? 'waiting' : 'dropped',
         card.runId,
         card.id,
       )
     }
 
+    reorderQueue(db)
     const updated = getCard(db, card.id)!
     appendEvent(db, {
-      type: 'card.blocked',
+      type: 'card.waiting',
       actor,
       subject: card.id,
       before: card,
       after: updated,
-      note: note ? `${reason} — ${note}` : reason,
+      note: [question ? 'ответ' : null, reason === '' ? null : `внешнее: ${reason}`]
+        .filter(Boolean)
+        .join(' · '),
+    })
+    return updated
+  })
+}
+
+/**
+ * Снять ручные причины и вернуть карточку, когда ничего не держит: задачи — в
+ * ready (или остаются waiting на зависимость), запросы — в new. Возврат идёт
+ * на сохранённое место; без него — в конец очереди.
+ */
+function resumeWaiting(
+  db: DatabaseSync,
+  cardId: string,
+  actor: string,
+  note: string,
+): Card | null {
+  const card = requireCard(db, cardId)
+  if (card.status !== 'waiting') return null
+
+  // Ответ на последний вопрос снимает ожидание ответа даже при внешней причине.
+  if (card.waitAnswer && !hasOpenQuestion(db, cardId)) {
+    db.prepare('update cards set wait_answer = 0 where id = ?').run(cardId)
+  }
+  const fresh = requireCard(db, cardId)
+  if (manualWait(db, fresh)) return null
+  if (fresh.phase === 'task' && unmetDeps(db, cardId).length > 0) return null
+
+  const status: CardStatus = fresh.phase === 'request' ? 'new' : 'ready'
+  const at = nowIso()
+  db.prepare(
+    'update cards set status = ?, position = null, saved_position = null, updated_at = ? where id = ?',
+  ).run(status, at, cardId)
+
+  if (fresh.skill !== OWNER) {
+    const index =
+      fresh.savedPosition === null
+        ? Number.MAX_SAFE_INTEGER
+        : Math.max(0, fresh.savedPosition - 1)
+    insertIntoQueue(db, cardId, { bubble: true, index })
+  }
+
+  refreshReadiness(db)
+  const updated = requireCard(db, cardId)
+  appendEvent(db, {
+    type: 'card.resumed',
+    actor,
+    subject: cardId,
+    before: card,
+    after: updated,
+    note,
+  })
+  return updated
+}
+
+/** `unblock` снимает только внешнее ожидание; ответ снимает ожидание ответа. */
+export function unblockCard(
+  db: DatabaseSync,
+  input: { id: string; actor: string },
+): Card {
+  return tx(db, () => {
+    const card = requireCard(db, input.id)
+    const actor = requireActor(input.actor)
+    if (card.status !== 'waiting') {
+      throw new UserError(3, `карточка ${card.id} не ждёт: ${card.status}`)
+    }
+    if (!card.waitExternal) {
+      throw new UserError(3, `у карточки ${card.id} нет внешнего ожидания`)
+    }
+
+    db.prepare(
+      'update cards set wait_external = 0, waiting_note = null, updated_at = ? where id = ?',
+    ).run(nowIso(), card.id)
+
+    const resumed = resumeWaiting(db, card.id, actor, 'внешнее ожидание снято')
+    if (resumed) return resumed
+
+    const updated = requireCard(db, card.id)
+    appendEvent(db, {
+      type: 'card.waiting',
+      actor,
+      subject: card.id,
+      before: card,
+      after: updated,
+      note: 'внешнее ожидание снято, остались другие причины',
     })
     return updated
   })
@@ -576,8 +684,8 @@ export function deferCard(
 
 /**
  * Вернуть отложенную карточку туда, где она была по смыслу: запрос — в `new`,
- * неутверждённая задача — в `approval` (гейт сохраняется), задача с открытым
- * вопросом — в `blocked`, иначе `ready`/`waiting` по зависимостям и в очередь.
+ * неутверждённая задача — в `approval` (гейт сохраняется), задача с ручными
+ * причинами или зависимостями — в `waiting`, иначе `ready`.
  */
 export function resumeCard(db: DatabaseSync, input: { id: string; actor: string }): Card {
   return tx(db, () => {
@@ -594,11 +702,10 @@ export function resumeCard(db: DatabaseSync, input: { id: string; actor: string 
       next = 'new'
     } else if (card.approvedAt === null) {
       next = 'approval'
-    } else if (openQuestions(db, card.id).length > 0) {
-      next = 'blocked'
+    } else if (manualWait(db, card) || unmetDeps(db, card.id).length > 0) {
+      next = 'waiting'
     } else {
-      const ready = listDeps(db, card.id).every((dep) => isSatisfied(db, dep))
-      next = ready ? 'ready' : 'waiting'
+      next = 'ready'
     }
 
     db.prepare('update cards set status = ?, updated_at = ? where id = ?').run(next, at, card.id)
@@ -1061,37 +1168,35 @@ export function unfreezeCard(
 }
 
 /**
- * После ответа на последний открытый вопрос заблокированная карточка
- * возвращается в работу: `request` → `new`, `task` → `waiting`/`ready`.
- * Возвращает карточку или null, если резюмировать нечего.
+ * После ответа на последний открытый вопрос снимается ожидание ответа;
+ * карточка возвращается, только если других причин не осталось.
  */
 export function resumeAfterAnswer(db: DatabaseSync, cardId: string, actor: string): Card | null {
   return tx(db, () => {
     const card = requireCard(db, cardId)
-    if (card.status !== 'blocked') return null
+    if (card.status !== 'waiting') return null
     const actorName = requireActor(actor)
     if (openQuestions(db, cardId).length > 0) return null
 
-    const ready = listDeps(db, cardId).every((dep) => isSatisfied(db, dep))
-    const status = card.phase === 'request' ? 'new' : ready ? 'ready' : 'waiting'
-    const at = nowIso()
+    if (card.waitAnswer) {
+      db.prepare('update cards set wait_answer = 0 where id = ?').run(cardId)
+    }
 
-    db.prepare(
-      'update cards set status = ?, position = null, updated_at = ? where id = ?',
-    ).run(status, at, cardId)
-    insertIntoQueue(db, cardId, { bubble: true, middle: true })
-    refreshReadiness(db)
+    const resumed = resumeWaiting(db, cardId, actorName, 'вопросы закрыты')
+    if (resumed) return resumed
 
-    const updated = getCard(db, cardId)!
-    appendEvent(db, {
-      type: 'card.resumed',
-      actor: actorName,
-      subject: cardId,
-      before: card,
-      after: updated,
-      note: 'вопросы закрыты',
-    })
-    return updated
+    if (card.waitAnswer) {
+      const updated = requireCard(db, cardId)
+      appendEvent(db, {
+        type: 'card.waiting',
+        actor: actorName,
+        subject: cardId,
+        before: card,
+        after: updated,
+        note: 'ответ получен, остались другие причины',
+      })
+    }
+    return null
   })
 }
 
@@ -1298,11 +1403,17 @@ function takeRequest(
     throw new UserError(3, `у исполнителя ${actor} нет активного забега с запросом ${card.id}`)
   }
   const row = listRunCards(db, run.id).find((item) => item.cardId === card.id)
-  if (!row || (row.status !== 'planned' && row.status !== 'blocked')) {
+  if (!row || (row.status !== 'planned' && row.status !== 'waiting')) {
     throw new UserError(3, `запрос ${card.id} не в забеге ${run.id}`)
   }
-  if (card.status === 'blocked' || openQuestions(db, card.id).length > 0) {
-    throw new UserError(3, `запрос ${card.id} ждёт ответа владельца`)
+  if (!canResume(db, card)) {
+    throw new UserError(3, `запрос ${card.id} ждёт: причина ещё не снята`)
+  }
+  if (unmetDeps(db, card.id).length > 0) {
+    throw new UserError(
+      3,
+      `зависимость ${unmetDeps(db, card.id).join(', ')} запроса ${card.id} не закрыта`,
+    )
   }
 
   if (card.status === 'new') {
