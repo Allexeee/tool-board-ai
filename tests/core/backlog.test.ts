@@ -139,7 +139,7 @@ test('бэклог по навыку: группы статусов и прио�
   const labels = section.rows.map((row) => row.groupLabel)
   const html = renderBacklogPage(buildBacklog(board.db))
   for (const label of labels) {
-    assert.match(html, new RegExp(`<tr class="group"><td colspan="4">${label}</td></tr>`))
+    assert.match(html, new RegExp(`<tr class="group"><td colspan="6">${label}</td></tr>`))
   }
 })
 
