@@ -8,6 +8,7 @@ import {
   addBoardSubmodule,
   ensureWorktree,
   mergeToDev,
+  releasePackageToMain,
   releaseToMain,
   runGit,
   startCardBranch,
@@ -281,6 +282,49 @@ test('ensureWorktree: gitlink есть, но bin/board.ts нет', (t) => {
     /bin\/board|submodule/,
   )
   assert.equal(existsSync(join(repo.root, '.worktrees', 'developer')), false)
+})
+
+function moveDevSubmodule(root: string, tag: string): string {
+  runGit(root, ['checkout', 'dev'])
+  runGit(join(root, 'tools', 'board'), ['checkout', tag])
+  runGit(root, ['add', 'tools/board'])
+  runGit(root, ['commit', '-m', `dev board ${tag}`])
+  return runGit(root, ['rev-parse', 'HEAD'])
+}
+
+test('releaseToMain синхронизирует submodule и не оставляет грязный main', (t) => {
+  const { repo } = repoWithBoard(t)
+  const root = repo.root
+  moveDevSubmodule(root, 'v1.0.0')
+  const devGitlink = runGit(root, ['rev-parse', 'dev:tools/board'])
+  assert.notEqual(devGitlink, runGit(root, ['rev-parse', 'main:tools/board']))
+
+  const commit = releaseToMain(root)
+  assert.equal(commit.length, 40)
+  assert.equal(runGit(root, ['branch', '--show-current']), 'dev')
+  assert.equal(runGit(root, ['status', '--porcelain']), '')
+  assert.equal(runGit(root, ['rev-parse', 'main:tools/board']), devGitlink)
+  assert.equal(runGit(join(root, 'tools', 'board'), ['rev-parse', 'HEAD']), devGitlink)
+
+  // Повторный release после синхронизации не оставляет грязи.
+  releaseToMain(root)
+  assert.equal(runGit(root, ['status', '--porcelain']), '')
+})
+
+test('releasePackageToMain синхронизирует submodule и не оставляет грязный корень', (t) => {
+  const { repo } = repoWithBoard(t)
+  const root = repo.root
+  const commit = moveDevSubmodule(root, 'v1.0.0')
+  const devGitlink = runGit(root, ['rev-parse', 'dev:tools/board'])
+  assert.notEqual(devGitlink, runGit(root, ['rev-parse', 'main:tools/board']))
+
+  const merged = releasePackageToMain(root, [commit])
+  assert.equal(merged.length, 40)
+  assert.equal(runGit(root, ['branch', '--show-current']), 'dev')
+  assert.equal(runGit(root, ['status', '--porcelain']), '')
+  assert.equal(runGit(root, ['rev-parse', 'main:tools/board']), devGitlink)
+  assert.equal(runGit(join(root, 'tools', 'board'), ['rev-parse', 'HEAD']), devGitlink)
+  assert.equal(runGit(root, ['branch', '--list', 'release/package-*']), '')
 })
 
 
