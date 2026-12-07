@@ -127,6 +127,8 @@ test('product validation: tagPrefix v и пересекающиеся префи
     () => addProduct(root, { id: 'v2', path: 'v2', tagPrefix: 'v2' }),
     /vX|пересек/,
   )
+  // v2-v не пересекается с общим тегом vX.Y.Z.
+  assert.equal(addProduct(root, { id: 'v2', path: 'v2', tagPrefix: 'v2-v' }).tagPrefix, 'v2-v')
 })
 
 test('lastProductVersion доступен из products', (t) => {
