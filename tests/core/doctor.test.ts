@@ -71,11 +71,29 @@ test('doctorData: невалидный package.path в settings.json — пре�
   try {
     const file = join(board.root, '.board', 'settings.json')
     const raw = JSON.parse(readFileSync(file, 'utf8')) as { package?: { path?: string } }
-    raw.package = { path: '../outside.json' }
-    writeFileSync(file, JSON.stringify(raw, null, 2))
+    for (const path of ['../outside.json', '/abs/package.json', 'C:\\app\\package.json', '']) {
+      raw.package = { path }
+      writeFileSync(file, JSON.stringify(raw, null, 2))
+      const data = doctorData(board.db, board.root)
+      assert.ok(
+        data.warnings.some(
+          (warning) => warning.includes('settings.json') && warning.includes('package.path'),
+        ),
+        `${path}: ${data.warnings.join(' | ')}`,
+      )
+    }
+  } finally {
+    board.close()
+  }
+})
+
+test('doctorData: нечитаемый дефолтный package.json — предупреждение', () => {
+  const board = makeBoardRepo()
+  try {
+    writeFileSync(join(board.root, 'package.json'), '{ not json')
     const data = doctorData(board.db, board.root)
     assert.ok(
-      data.warnings.some((warning) => warning.includes('settings.json') && warning.includes('package.path')),
+      data.warnings.some((warning) => warning.includes('package.path не читается')),
       data.warnings.join(' | '),
     )
   } finally {
