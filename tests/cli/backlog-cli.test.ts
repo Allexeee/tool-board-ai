@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -24,7 +24,7 @@ function project(t: { after: (fn: () => void) => void }): string {
   return dir
 }
 
-test('board backlog собирает md по пути из настроек', (t) => {
+test('board backlog собирает HTML по пути из настроек и не пишет md', (t) => {
   const dir = project(t)
   assert.equal(
     run(dir, ['card', 'add', '--group', 'SITE', '--title', 'Страница', '--skill', 'dev']).code,
@@ -34,25 +34,29 @@ test('board backlog собирает md по пути из настроек', (t
   const built = run(dir, ['backlog', '--json'])
   assert.equal(built.code, 0, built.err)
   const path = (JSON.parse(built.out) as { path: string }).path
-  assert.equal(path, join(dir, 'docs/board/BACKLOG.md'))
+  assert.equal(path, join(dir, 'docs/board/BACKLOG.html'))
   assert.ok(existsSync(path))
+  assert.equal(existsSync(join(dir, 'docs/board/BACKLOG.md')), false)
 
-  const md = readFileSync(path, 'utf8')
-  assert.match(md, /Страница/)
-  assert.match(md, /Новый запрос/)
-  assert.match(md, /Не редактируйте вручную/)
+  const html = readFileSync(path, 'utf8')
+  assert.match(html, /Страница/)
+  assert.match(html, /Новый запрос/)
 })
 
-test('board backlog --out пишет по указанному пути', (t) => {
+test('board backlog --out принимает только .html', (t) => {
   const dir = project(t)
   run(dir, ['card', 'add', '--group', 'SITE', '--title', 'Одна', '--skill', 'dev'])
 
-  const built = run(dir, ['backlog', '--out', 'custom/BOARD.md', '--json'])
+  const built = run(dir, ['backlog', '--out', 'custom/BOARD.html', '--json'])
   assert.equal(built.code, 0, built.err)
-  assert.ok(existsSync(join(dir, 'custom/BOARD.md')))
+  assert.ok(existsSync(join(dir, 'custom/BOARD.html')))
+
+  const rejected = run(dir, ['backlog', '--out', 'custom/BOARD.md', '--json'])
+  assert.equal(rejected.code, 3)
+  assert.match(rejected.err, /\.html/)
 })
 
-test('board backlog --html пишет HTML рядом с md', (t) => {
+test('board backlog --html остаётся совместимым no-op, --md — ошибка', (t) => {
   const dir = project(t)
   run(dir, ['card', 'add', '--group', 'SITE', '--title', 'Одна', '--skill', 'dev'])
 
@@ -63,6 +67,10 @@ test('board backlog --html пишет HTML рядом с md', (t) => {
   const html = readFileSync(path, 'utf8')
   assert.match(html, /Одна/)
   assert.match(html, /авто 5 с/)
+
+  const rejected = run(dir, ['backlog', '--md', '--json'])
+  assert.equal(rejected.code, 3)
+  assert.match(rejected.err, /только HTML/)
 })
 
 test('setup --backlog-refresh меняет интервал, --show печатает', (t) => {
@@ -77,12 +85,36 @@ test('setup --backlog-refresh меняет интервал, --show печата
   assert.equal(run(dir, ['setup', '--backlog-refresh', '3601']).code, 3)
 })
 
+test('setup --backlog-path: .md ошибка, .html работает, старый .md нормализуется', (t) => {
+  const dir = project(t)
+
+  const rejected = run(dir, ['setup', '--backlog-path', 'custom/BOARD.md', '--json'])
+  assert.equal(rejected.code, 3)
+  assert.match(rejected.err, /\.html/)
+
+  const accepted = run(dir, ['setup', '--backlog-path', 'custom/BOARD.html', '--json'])
+  assert.equal(accepted.code, 0, accepted.err)
+  assert.equal(
+    (JSON.parse(accepted.out) as { backlog: { path: string } }).backlog.path,
+    'custom/BOARD.html',
+  )
+
+  const settingsPath = join(dir, '.board/settings.json')
+  const raw = JSON.parse(readFileSync(settingsPath, 'utf8')) as Record<string, unknown>
+  raw.backlog = { path: 'docs/board/OLD.md', auto: true, refreshSeconds: 5 }
+  writeFileSync(settingsPath, JSON.stringify(raw, null, 2))
+
+  const shown = run(dir, ['setup', '--show'])
+  assert.match(shown.out, /docs\/board\/OLD\.html/)
+  assert.doesNotMatch(shown.out, /OLD\.md/)
+})
+
 test('card add пересобирает бэклог по флагу изменений', (t) => {
   const dir = project(t)
   const added = run(dir, ['card', 'add', '--group', 'SITE', '--title', 'Авто', '--skill', 'dev'])
   assert.equal(added.code, 0, added.err)
 
-  assert.ok(existsSync(join(dir, 'docs/board/BACKLOG.md')))
+  assert.equal(existsSync(join(dir, 'docs/board/BACKLOG.md')), false)
   assert.ok(existsSync(join(dir, 'docs/board/BACKLOG.html')))
   assert.ok(existsSync(join(dir, '.board/backlog.state')))
   assert.match(readFileSync(join(dir, 'docs/board/BACKLOG.html'), 'utf8'), /Авто/)

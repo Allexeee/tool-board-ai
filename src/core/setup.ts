@@ -37,7 +37,7 @@ export function buildSetupProposal(
   const executorMissing = getExecutor(db, 'developer') === null
   return {
     defaults: {
-      backlog: { path: 'docs/board/BACKLOG.md', auto: true, refreshSeconds: 5 },
+      backlog: { path: 'docs/board/BACKLOG.html', auto: true, refreshSeconds: 5 },
       specReview: 'auto',
       runReview: 'auto',
       reviewer: settings.reviewer.model ?? sessionReviewerModel(),

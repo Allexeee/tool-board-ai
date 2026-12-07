@@ -38,7 +38,7 @@ function json(dir: string, args: string[]) {
 test('card add обновляет бэклог при автообновлении', (t) => {
   const dir = project(t)
   const added = json(dir, ['card', 'add', '--group', 'UI', '--title', 'Новая', '--skill', 'dev'])
-  const file = join(dir, 'docs', 'board', 'BACKLOG.md')
+  const file = join(dir, 'docs', 'board', 'BACKLOG.html')
   assert.ok(existsSync(file))
   assert.match(readFileSync(file, 'utf8'), new RegExp(added.id))
 })
