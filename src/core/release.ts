@@ -191,9 +191,6 @@ export function release(
   const settings = readSettings(root)
   const packageFile = join(root, settings.package.path)
   const hasProjectPackage = existsSync(packageFile)
-  if (!hasProjectPackage && settings.package.path !== 'package.json') {
-    throw new UserError(3, `package.json проекта не найден: ${settings.package.path}`)
-  }
   const version = projectVersion(root, settings.package.path)
   if (!parseSemver(version)) {
     throw new UserError(2, `версия ${version} не semver: нужен X.Y.Z`)

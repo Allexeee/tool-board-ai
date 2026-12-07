@@ -96,6 +96,10 @@ export function bumpVersion(
     if (unreleased >= 0) {
       // [Unreleased] становится телом новой версии; пустой раздел остаётся сверху.
       lines.splice(unreleased, 1, '## [Unreleased]', '', heading)
+      // Пустой [Unreleased] не оставляет пустой строки перед предыдущим разделом.
+      if (lines[unreleased + 3] !== undefined && lines[unreleased + 3].trim() !== '') {
+        lines.splice(unreleased + 3, 0, '')
+      }
     } else {
       const first = lines.findIndex((line) => line.startsWith('## '))
       if (first === -1) {
