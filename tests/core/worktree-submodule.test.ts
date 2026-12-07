@@ -11,6 +11,7 @@ import {
   releasePackageToMain,
   releaseToMain,
   runGit,
+  tagRelease,
   startCardBranch,
   syncWithDev,
 } from '../../src/core/git.ts'
@@ -366,6 +367,17 @@ test('releaseToMain откатывает main при сбое submodule', (t) =>
   assert.equal(runGit(root, ['rev-parse', 'main']), mainBefore)
   assert.equal(runGit(root, ['branch', '--show-current']), 'dev')
   assert.equal(runGit(root, ['status', '--porcelain']), '')
+
+  // После исправления submodule повторный release проходит и ставит тег.
+  runGit(join(root, 'tools', 'board'), ['checkout', 'v1.1.0'])
+  runGit(root, ['add', 'tools/board'])
+  runGit(root, ['commit', '-m', 'dev board back'])
+  const retry = releaseToMain(root)
+  assert.equal(retry.length, 40)
+  assert.equal(runGit(root, ['rev-parse', 'main:tools/board']), runGit(root, ['rev-parse', 'dev:tools/board']))
+  assert.equal(runGit(root, ['status', '--porcelain']), '')
+  assert.equal(tagRelease(root, '1.1.0', retry), true)
+  assert.equal(runGit(root, ['rev-parse', 'v1.1.0^{commit}']), retry)
 })
 
 test('releasePackageToMain откатывает main при сбое submodule', (t) => {
