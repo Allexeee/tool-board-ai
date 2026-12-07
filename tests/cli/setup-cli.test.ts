@@ -335,7 +335,7 @@ test('setup --defaults: умолчания, developer один раз, бэкл�
   assert.equal(settings.specReview.mode, 'auto')
   assert.equal(settings.runReview.mode, 'auto')
   assert.equal(first.executorCreated, true)
-  assert.ok(existsSync(join(fixture.root, 'docs/board/BACKLOG.md')))
+  assert.equal(existsSync(join(fixture.root, 'docs/board/BACKLOG.md')), false)
   assert.ok(existsSync(join(fixture.root, 'docs/board/BACKLOG.html')))
 
   const second = json(fixture.root, ['setup', '--defaults'], { BOARD_SESSION_MODEL: '' })

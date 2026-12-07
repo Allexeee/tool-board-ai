@@ -1,9 +1,9 @@
 import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
-import { writeBacklog, writeBacklogHtml } from '../../core/backlog.ts'
+import { writeBacklogHtml } from '../../core/backlog.ts'
 import { openDb } from '../../core/db.ts'
 import { findProject } from '../../core/project.ts'
-import { readSettings } from '../../core/settings.ts'
+import { readSettings, validateBacklogPath } from '../../core/settings.ts'
 import { boolFlag, stringFlag, type ParsedArgs } from '../args.ts'
 import { UserError } from '../errors.ts'
 import { ok } from '../output.ts'
@@ -26,16 +26,16 @@ export default async function command(args: ParsedArgs) {
   if (!project) throw new UserError(3, 'проект не найден: выполните board init')
 
   const settings = readSettings(project.root)
+  if (boolFlag(args, 'md')) {
+    throw new UserError(3, 'бэклог теперь только HTML: флаг --md больше не нужен')
+  }
   const out = stringFlag(args, 'out')
-  if (out) settings.backlog = { ...settings.backlog, path: out }
+  if (out) settings.backlog = { ...settings.backlog, path: validateBacklogPath(out) }
 
   const db = openDb(project.dbPath, { allowOutdated: true, allowNewer: true })
   try {
     const open = boolFlag(args, 'open')
-    const htmlOnly = boolFlag(args, 'html') || open
-    const path = htmlOnly
-      ? writeBacklogHtml(db, project.root, settings)
-      : writeBacklog(db, project.root, settings)
+    const path = writeBacklogHtml(db, project.root, settings)
     if (!open) {
       ok({ path }, `бэклог собран: ${path}`)
       return 0

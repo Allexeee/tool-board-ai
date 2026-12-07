@@ -49,7 +49,7 @@ const HELP = `board — доска карточек для людей и аге�
   deploy <product>          выкатить последний тег продукта по поручению владельца
   product add|list|remove   продукты: папки, версия, тег
   bump patch|minor|major  поднять версию проекта и CHANGELOG
-  backlog [--out <path>] [--html] [--open]  md- или html-бэклог; --open — в браузере
+  backlog [--out <path.html>] [--open]  HTML-бэклог; --open — в браузере
 
   --json                  машинный вывод
   --version               версия инструмента

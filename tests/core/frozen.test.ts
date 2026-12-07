@@ -11,7 +11,7 @@ import { release } from '../../src/core/release.ts'
 import { addFinding } from '../../src/core/review.ts'
 import { listRunCards, startRun } from '../../src/core/runs.ts'
 import { runGit } from '../../src/core/git.ts'
-import { buildBacklog, renderBacklog } from '../../src/core/backlog.ts'
+import { buildBacklog } from '../../src/core/backlog.ts'
 import { renderBacklogPage } from '../../src/core/backlog-view.ts'
 import { nowData } from '../../src/core/now.ts'
 import { makeBoard, seedCard, seedExecutor } from '../helpers/board.ts'
@@ -284,7 +284,6 @@ test('frozen виден в бэклоге отдельно и не попада�
   const backlog = buildBacklog(db)
   assert.equal(backlog.frozen.length, 1)
   assert.equal(backlog.frozen[0].note, 'ждёт релиза')
-  assert.match(renderBacklog(db), /Замороженные/)
   assert.match(renderBacklogPage(backlog), /Замороженные/)
   assert.ok(
     !(nowData(db, { view: 3, executorId: 'owner', root }).cards ?? []).some(

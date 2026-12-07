@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { isIdeaCard, listCards } from './cards.ts'
 import { isSatisfied, listDeps, waitingReasons } from './deps.ts'
 import { STATUS_LABEL } from './status-labels.ts'
-import { readSettings, type BoardSettings } from './settings.ts'
+import { normalizeBacklogPath, readSettings, type BoardSettings } from './settings.ts'
 import { renderBacklogPage } from './backlog-view.ts'
 import type { Card, CardStatus } from './types.ts'
 
@@ -108,16 +108,6 @@ export interface BacklogData {
 
 function cell(value: string): string {
   return value.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ').trim()
-}
-
-function idLabel(id: string, demons: number): string {
-  return demons > 0 ? `${id} 👿 ${demons}` : id
-}
-
-function shortTime(iso: string): string {
-  const date = new Date(iso)
-  const pad = (value: number) => String(value).padStart(2, '0')
-  return `${pad(date.getDate())}.${pad(date.getMonth() + 1)} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
 /** Причина в HTML: первая фраза, не длиннее 90 символов. */
@@ -303,83 +293,9 @@ export function buildBacklog(db: DatabaseSync, reference: Date = new Date()): Ba
   }
 }
 
-/** md-бэклог: таблицы по навыкам, отложенные и недавно готовые. */
-export function renderBacklog(db: DatabaseSync, reference: Date = new Date()): string {
-  const data = buildBacklog(db, reference)
-  const lines = [
-    '# Бэклог',
-    '',
-    '> Файл собран из `.board/board.db`. Не редактируйте вручную: изменения перезапишутся.',
-    '> Пересобрать: `board backlog`. «ТРЕБУЕТ ПОДТВЕРЖДЕНИЯ» — нужен ваш ответ по spec.',
-    '',
-  ]
-
-  if (data.skills.length === 0) lines.push('Открытых карточек нет.', '')
-
-  for (const section of data.skills) {
-    lines.push(`## Задачи для ${section.label}`, '')
-    lines.push('| ID | Заголовок | Статус | Заметка |', '|---|---|---|---|')
-    let group = ''
-    for (const item of section.rows) {
-      if (item.groupLabel !== group) {
-        lines.push(`| **${item.groupLabel}** | | | |`)
-        group = item.groupLabel
-      }
-      lines.push(
-        `| ${idLabel(item.id, item.demons)} | ${cell(item.title)} | ${item.status} | ${item.note} |`,
-      )
-    }
-    lines.push('')
-  }
-
-  if (data.deferred.length > 0) {
-    lines.push('## Отложенные', '', '| ID | Заголовок | Причина |', '|---|---|---|')
-    for (const item of data.deferred) {
-      lines.push(`| ${idLabel(item.id, item.demons)} | ${cell(item.title)} | ${cell(item.note)} |`)
-    }
-    lines.push('')
-  }
-
-  if (data.frozen.length > 0) {
-    lines.push('## Замороженные', '', '| ID | Заголовок | Причина |', '|---|---|---|')
-    for (const item of data.frozen) {
-      lines.push(`| ${idLabel(item.id, item.demons)} | ${cell(item.title)} | ${cell(item.note)} |`)
-    }
-    lines.push('')
-  }
-
-  if (data.done.length > 0) {
-    lines.push(
-      `## Готово за последние ${DONE_WINDOW_HOURS} часов`,
-      '',
-      '| ID | Заголовок | Завершено |',
-      '|---|---|---|',
-    )
-    for (const item of data.done) {
-      lines.push(`| ${item.id} | ${cell(item.title)} | ${shortTime(item.doneAt)} |`)
-    }
-    lines.push('')
-  }
-
-  if (data.ideas.length > 0) {
-    lines.push('## Идеи', '', '| ID | Идея | Изменено |', '|---|---|---|')
-    for (const item of data.ideas) {
-      lines.push(`| ${item.id} | ${cell(item.text)} | ${shortTime(item.updatedAt)} |`)
-    }
-    lines.push('')
-  }
-
-  return `${lines.join('\n').trimEnd()}\n`
-}
-
-/** Путь файла бэклога относительно корня проекта. */
+/** Путь HTML-бэклога относительно корня проекта; старое .md нормализуется. */
 export function backlogPath(root: string, settings: BoardSettings): string {
-  return join(root, settings.backlog.path)
-}
-
-/** HTML-бэклог лежит рядом с md: BACKLOG.md → BACKLOG.html. */
-export function backlogHtmlPath(root: string, settings: BoardSettings): string {
-  return backlogPath(root, settings).replace(/\.md$/i, '.html')
+  return join(root, normalizeBacklogPath(settings.backlog.path))
 }
 
 /** Атомарная запись: читатель видит либо старый файл, либо новый, но не половину. */
@@ -399,16 +315,6 @@ function writeAtomic(path: string, content: string): void {
   }
 }
 
-export function writeBacklog(
-  db: DatabaseSync,
-  root: string,
-  settings: BoardSettings,
-): string {
-  const path = backlogPath(root, settings)
-  writeAtomic(path, renderBacklog(db))
-  return path
-}
-
 /** Шрифт панели OpenCode: копируется рядом с HTML, чтобы страница была самодостаточной. */
 const BACKLOG_FONT_SOURCE = fileURLToPath(new URL('../../assets/Inter.ttf', import.meta.url))
 export const BACKLOG_FONT_NAME = 'Inter.ttf'
@@ -422,13 +328,13 @@ function copyBacklogFont(htmlPath: string): void {
   }
 }
 
-/** HTML-снимок рядом с md: открывается в браузере, обновляется по F5. */
+/** HTML-снимок: открывается в браузере, обновляется по F5. */
 export function writeBacklogHtml(
   db: DatabaseSync,
   root: string,
   settings: BoardSettings,
 ): string {
-  const path = backlogHtmlPath(root, settings)
+  const path = backlogPath(root, settings)
   writeAtomic(path, renderBacklogPage(buildBacklog(db), settings.backlog.refreshSeconds))
   copyBacklogFont(path)
   return path
@@ -502,8 +408,7 @@ export function flushBacklog(
 
   const revision = backlogRevision(db)
   try {
-    const path = writeBacklog(db, root, settings)
-    writeBacklogHtml(db, root, settings)
+    const path = writeBacklogHtml(db, root, settings)
     writeAtomic(
       backlogStatePath(root),
       JSON.stringify(
