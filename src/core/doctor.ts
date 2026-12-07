@@ -98,11 +98,11 @@ function checkProjectPackage(
     if (explicit) warnings.push(`package.path не найден: ${settings.package.path}`)
     return
   }
-  // Дефолтный корневой package.json может быть без version или с prerelease:
-  // это не ошибка doctor, release/bump сами объяснят, что нужен semver.
-  if (!explicit) return
   try {
     const version = (JSON.parse(readFileSync(path, 'utf8')) as { version?: unknown }).version
+    // Дефолтный корневой package.json может быть без version или с prerelease:
+    // это не ошибка doctor, release/bump сами объяснят, что нужен semver.
+    if (!explicit) return
     if (typeof version !== 'string' || parseSemver(version) === null) {
       warnings.push(`версия в ${settings.package.path} не semver: нужен X.Y.Z`)
     }
