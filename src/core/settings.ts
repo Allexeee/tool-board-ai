@@ -235,7 +235,7 @@ function backlogPathValue(raw: unknown): string {
 const DEFAULT_PACKAGE_PATH = 'package.json'
 
 /** package.path: только относительный путь внутри проекта, без .. и абсолютных путей. */
-function normalizePackagePath(raw: unknown): string | null {
+export function normalizePackagePath(raw: unknown): string | null {
   if (typeof raw !== 'string') return null
   const value = raw.trim().replace(/\\/g, '/').replace(/^\.\//, '')
   if (!value || value.startsWith('/') || /^[A-Za-z]:/.test(value)) return null

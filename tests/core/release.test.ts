@@ -84,6 +84,16 @@ test('release блокируется на карточке в dev не в done �
   assert.equal(getCard(db, review.id)!.inMain, true)
 })
 
+test('release: явный package.path не найден — понятная ошибка', (t) => {
+  const { root, db } = repoBoard(t)
+  updateSettings(root, { package: { path: 'app/package.json' } })
+
+  assert.throws(
+    () => release(db, root, 'owner'),
+    /package\.json проекта не найден/,
+  )
+})
+
 test('release блокируется на done без ревью и waiver', (t) => {
   const { root, db } = repoBoard(t)
   const card = merged(root, db, 'done', 'dev-a')
