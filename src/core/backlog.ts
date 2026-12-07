@@ -74,12 +74,33 @@ export interface BacklogRow {
   ownerActions: Array<'confirmation' | 'acceptance'>
   /** Короткая причина для HTML: первая фраза до 90 символов. */
   reason?: string
+  /** Навык — граница секции для номера и свежести. */
+  skill: string
+  createdAt: string
+  /** Порядковый номер в активной очереди секции; null — «—». */
+  queueNumber: number | null
+  /** Возраст от createdAt до generatedAt, минут. */
+  ageMinutes: number
+  /** Короткая подпись возраста. */
+  ageLabel: string
+  /** Точная фраза для tooltip: «добавлена 5 минут назад». */
+  ageTitle: string
+  /** Перцентиль свежести 0..100; null — нет маркера. */
+  freshnessPercent: number | null
+  /** 0..4 — от самых давних к самым свежим; null — нет маркера. */
+  freshnessBand: number | null
+  /** Текстовая часть tooltip про свежесть. */
+  freshnessTitle: string
 }
 
 export interface BacklogDone {
   id: string
   title: string
   doneAt: string
+  createdAt: string
+  ageMinutes: number
+  ageLabel: string
+  ageTitle: string
 }
 
 export interface BacklogIdea {
@@ -125,6 +146,130 @@ function score(card: Card): number {
   return (card.importance ?? 0) * 4 + (card.urgency ?? 0)
 }
 
+const MINUTE = 60 * 1000
+
+/** Возраст в минутах от createdAt до generatedAt; будущее и мусор — 0. */
+export function ageMinutesOf(createdAt: string, reference: Date): number {
+  const created = Date.parse(createdAt)
+  if (!Number.isFinite(created)) return 0
+  return Math.max(0, Math.floor((reference.getTime() - created) / MINUTE))
+}
+
+/** Короткая подпись возраста по шкале из spec. */
+export function ageLabel(minutes: number): string {
+  if (minutes < 1) return 'только что'
+  if (minutes < 5) return '1 мин'
+  if (minutes < 15) return '5 мин'
+  if (minutes < 30) return '15 мин'
+  if (minutes < 60) return '30 мин'
+  if (minutes < 120) return '1 ч'
+  if (minutes < 240) return '2 ч'
+  if (minutes < 480) return '4 ч'
+  if (minutes < 720) return '8 ч'
+  if (minutes < 1440) return '12 ч'
+  if (minutes < 2880) return '1 дн.'
+  if (minutes < 4320) return '2 дн.'
+  if (minutes < 10080) return '3 дн.'
+  if (minutes < 20160) return '1 нед.'
+  if (minutes < 43200) return '2 нед.'
+  if (minutes < 86400) return '1 мес.'
+  if (minutes < 129600) return '2 мес.'
+  if (minutes < 259200) return '3 мес.'
+  if (minutes < 525600) return '6 мес.'
+  if (minutes < 1051200) return '1 год'
+  return '2 года+'
+}
+
+function plural(value: number, forms: [string, string, string]): string {
+  const mod100 = value % 100
+  const mod10 = value % 10
+  if (mod100 >= 11 && mod100 <= 14) return forms[2]
+  if (mod10 === 1) return forms[0]
+  if (mod10 >= 2 && mod10 <= 4) return forms[1]
+  return forms[2]
+}
+
+/** Точная фраза для tooltip: «добавлена 5 минут назад». */
+export function ageTitle(minutes: number): string {
+  if (minutes < 1) return 'добавлена только что'
+  const ago = (value: number, forms: [string, string, string]): string =>
+    `${value} ${plural(value, forms)} назад`
+  if (minutes < 60) return `добавлена ${ago(minutes, ['минуту', 'минуты', 'минут'])}`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `добавлена ${ago(hours, ['час', 'часа', 'часов'])}`
+  const days = Math.floor(hours / 24)
+  if (days < 7) return `добавлена ${ago(days, ['день', 'дня', 'дней'])}`
+  const weeks = Math.floor(days / 7)
+  if (weeks < 6) return `добавлена ${ago(weeks, ['неделю', 'недели', 'недель'])}`
+  const months = Math.floor(days / 30)
+  if (months < 12) return `добавлена ${ago(months, ['месяц', 'месяца', 'месяцев'])}`
+  const years = Math.floor(days / 365)
+  return `добавлена ${ago(years, ['год', 'года', 'лет'])}`
+}
+
+export interface Freshness {
+  percent: number
+  band: number
+  title: string
+}
+
+function bandOf(percent: number): number {
+  if (percent < 20) return 0
+  if (percent < 40) return 1
+  if (percent < 60) return 2
+  if (percent < 80) return 3
+  return 4
+}
+
+/**
+ * Перцентиль возраста среди открытых карточек одной секции. Равные возраста
+ * получают одну полосу; m=1 — нейтральная середина без сравнения.
+ */
+export function freshnessByAge(ages: number[]): Map<number, Freshness> {
+  const result = new Map<number, Freshness>()
+  if (ages.length === 0) return result
+  // index 0 — самый давний (0%), последний — самый свежий (100%).
+  const unique = [...new Set(ages)].sort((left, right) => right - left)
+  const m = unique.length
+  for (const age of unique) {
+    const index = unique.indexOf(age)
+    const percent = m === 1 ? 50 : Math.round((index / (m - 1)) * 100)
+    const band = m === 1 ? 2 : bandOf(percent)
+    const title =
+      m === 1
+        ? ages.length === 1
+          ? 'единственная открытая'
+          : 'без сравнения'
+        : `свежее ${percent}% открытых в разделе`
+    result.set(age, { percent, band, title })
+  }
+  return result
+}
+
+const ACTIVE_QUEUE: readonly CardStatus[] = ['new', 'shaping', 'ready', 'approval']
+
+function ageFields(card: Card, reference: Date, fresh: Freshness | undefined): Pick<
+  BacklogRow,
+  | 'createdAt'
+  | 'ageMinutes'
+  | 'ageLabel'
+  | 'ageTitle'
+  | 'freshnessPercent'
+  | 'freshnessBand'
+  | 'freshnessTitle'
+> {
+  const minutes = ageMinutesOf(card.createdAt, reference)
+  return {
+    createdAt: card.createdAt,
+    ageMinutes: minutes,
+    ageLabel: ageLabel(minutes),
+    ageTitle: ageTitle(minutes),
+    freshnessPercent: fresh?.percent ?? null,
+    freshnessBand: fresh?.band ?? null,
+    freshnessTitle: fresh?.title ?? '',
+  }
+}
+
 function noteFor(db: DatabaseSync, card: Card): string {
   if (card.status === 'waiting') {
     const reasons = waitingReasons(db, card)
@@ -147,7 +292,13 @@ function ownerActions(card: Card): BacklogRow['ownerActions'] {
   return actions
 }
 
-function row(db: DatabaseSync, card: Card): BacklogRow {
+function row(
+  db: DatabaseSync,
+  card: Card,
+  reference: Date,
+  queueNumber: number | null,
+  fresh: Freshness | undefined,
+): BacklogRow {
   const group = groupOf(card)
   return {
     id: card.id,
@@ -159,6 +310,9 @@ function row(db: DatabaseSync, card: Card): BacklogRow {
     groupLabel: group.label,
     demons: card.demons,
     ownerActions: ownerActions(card),
+    skill: card.skill ?? 'без навыка',
+    queueNumber,
+    ...ageFields(card, reference, fresh),
   }
 }
 
@@ -237,9 +391,10 @@ function dependencyOrder(
 
 /** Данные бэклога: таблицы по навыкам, отложенные и недавно готовые. */
 export function buildBacklog(db: DatabaseSync, reference: Date = new Date()): BacklogData {
-  const cards = listCards(db).filter(
-    (card) => !HIDDEN.includes(card.status) && !isIdeaCard(card),
+  const open = listCards(db).filter(
+    (card) => card.status !== 'cancelled' && card.status !== 'done' && !isIdeaCard(card),
   )
+  const cards = open.filter((card) => !HIDDEN.includes(card.status))
 
   const bySkill = new Map<string, Card[]>()
   for (const card of cards) {
@@ -247,6 +402,21 @@ export function buildBacklog(db: DatabaseSync, reference: Date = new Date()): Ba
     const list = bySkill.get(skill) ?? []
     list.push(card)
     bySkill.set(skill, list)
+  }
+
+  // Свежесть считается по всем открытым карточкам навыка, включая deferred/frozen.
+  const freshByCard = new Map<string, Freshness>()
+  const openBySkill = new Map<string, Card[]>()
+  for (const card of open) {
+    const skill = card.skill ?? 'без навыка'
+    openBySkill.set(skill, [...(openBySkill.get(skill) ?? []), card])
+  }
+  for (const list of openBySkill.values()) {
+    const fresh = freshnessByAge(list.map((card) => ageMinutesOf(card.createdAt, reference)))
+    for (const card of list) {
+      const item = fresh.get(ageMinutesOf(card.createdAt, reference))
+      if (item) freshByCard.set(card.id, item)
+    }
   }
 
   const skills = [...bySkill.keys()].sort((left, right) =>
@@ -269,11 +439,14 @@ export function buildBacklog(db: DatabaseSync, reference: Date = new Date()): Ba
       updatedAt: card.updatedAt,
     }))
 
-  const sections = skills.map((skill) => ({
-    skill,
-    label: SKILL_LABEL[skill] ?? skill,
-    rows: sortCards(db, bySkill.get(skill)!).map((card) => row(db, card)),
-  }))
+  const sections = skills.map((skill) => {
+    let number = 0
+    const rows = sortCards(db, bySkill.get(skill)!).map((card) => {
+      const queueNumber = ACTIVE_QUEUE.includes(card.status) ? ++number : null
+      return row(db, card, reference, queueNumber, freshByCard.get(card.id))
+    })
+    return { skill, label: SKILL_LABEL[skill] ?? skill, rows }
+  })
 
   return {
     generatedAt: reference.toISOString(),
@@ -281,14 +454,28 @@ export function buildBacklog(db: DatabaseSync, reference: Date = new Date()): Ba
     deferred: sortCards(
       db,
       listCards(db, { status: 'deferred' }).filter((card) => !isIdeaCard(card)),
-    ).map((card) => ({ ...row(db, card), reason: shortReason(card.note) })),
+    ).map((card) => ({
+      ...row(db, card, reference, null, freshByCard.get(card.id)),
+      reason: shortReason(card.note),
+    })),
     frozen: sortCards(db, listCards(db, { status: 'frozen' })).map((card) => ({
-      ...row(db, card),
+      ...row(db, card, reference, null, freshByCard.get(card.id)),
       reason: shortReason(card.note),
     })),
     done: done
       .sort((left, right) => (right.doneAt ?? '').localeCompare(left.doneAt ?? ''))
-      .map((card) => ({ id: card.id, title: card.title, doneAt: card.doneAt! })),
+      .map((card) => {
+        const minutes = ageMinutesOf(card.createdAt, reference)
+        return {
+          id: card.id,
+          title: card.title,
+          doneAt: card.doneAt!,
+          createdAt: card.createdAt,
+          ageMinutes: minutes,
+          ageLabel: ageLabel(minutes),
+          ageTitle: ageTitle(minutes),
+        }
+      }),
     ideas,
   }
 }
