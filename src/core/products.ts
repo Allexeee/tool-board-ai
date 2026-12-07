@@ -78,7 +78,7 @@ function normalizeTagPrefix(value: string, label = 'product.tagPrefix'): string 
   if (prefix === '' || !TAG_PREFIX.test(prefix)) {
     throw new UserError(3, `${label}: допустимы латиница, цифры, точка, дефис, подчёркивание и /`)
   }
-  if (prefix === 'v' || /^v\d/i.test(prefix)) {
+  if (prefix === 'v' || /^v\d+$/i.test(prefix)) {
     throw new UserError(3, `${label}: префикс пересекается с общим тегом vX.Y.Z`)
   }
   return prefix
