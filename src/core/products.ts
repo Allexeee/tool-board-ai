@@ -1,6 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { UserError } from '../cli/errors.ts'
+import { runGit } from './git.ts'
+import { compareSemver, parseSemver } from './version.ts'
 
 /** Продукт — папка проекта и его релизные настройки. */
 export interface Product {
@@ -26,6 +28,12 @@ const TAG_PREFIX = /^[A-Za-z0-9._/-]+$/
 
 export function productsPath(root: string): string {
   return join(root, PRODUCTS_FILE)
+}
+
+/** Подсказка, если реестра нет в текущем рабочем дереве (например, мы на main). */
+export function productsMissingHint(root: string): string | null {
+  if (existsSync(productsPath(root))) return null
+  return `${PRODUCTS_FILE} читается из текущего рабочего дерева: переключитесь на dev или добавьте реестр`
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -70,11 +78,73 @@ function normalizeTagPrefix(value: string): string {
   if (prefix === '' || !TAG_PREFIX.test(prefix)) {
     throw new UserError(3, 'product.tagPrefix: допустимы латиница, цифры, точка, дефис, подчёркивание и /')
   }
+  if (prefix === 'v') {
+    throw new UserError(3, 'product.tagPrefix: "v" занят общим тегом vX.Y.Z')
+  }
   return prefix
 }
 
 function isPrefix(parent: string, child: string): boolean {
   return parent === child || child.startsWith(`${parent}/`)
+}
+
+function tagPrefixesOverlap(left: string, right: string): boolean {
+  return left === right || left.startsWith(right) || right.startsWith(left)
+}
+
+/** Инварианты реестра: они должны выполняться и для руками исправленного файла. */
+function validateProducts(products: Product[]): void {
+  const ids = new Set<string>()
+  for (const product of products) {
+    if (ids.has(product.id)) {
+      throw new UserError(
+        3,
+        `${PRODUCTS_FILE}: продукт ${product.id} указан дважды; исправьте файл вручную`,
+      )
+    }
+    ids.add(product.id)
+    if (product.tagPrefix === 'v') {
+      throw new UserError(
+        3,
+        `${PRODUCTS_FILE}: tagPrefix "v" у ${product.id} пересекается с общим тегом vX.Y.Z; исправьте файл вручную`,
+      )
+    }
+  }
+  for (let index = 0; index < products.length; index++) {
+    for (let next = index + 1; next < products.length; next++) {
+      const left = products[index]
+      const right = products[next]
+      if (isPrefix(left.path, right.path) || isPrefix(right.path, left.path)) {
+        throw new UserError(
+          3,
+          `${PRODUCTS_FILE}: пути ${left.path} (${left.id}) и ${right.path} (${right.id}) вложены или совпадают; исправьте файл вручную`,
+        )
+      }
+      if (tagPrefixesOverlap(left.tagPrefix, right.tagPrefix)) {
+        throw new UserError(
+          3,
+          `${PRODUCTS_FILE}: tagPrefix ${left.tagPrefix} (${left.id}) и ${right.tagPrefix} (${right.id}) пересекаются; исправьте файл вручную`,
+        )
+      }
+    }
+  }
+}
+
+/** Тег последней выпущенной версии продукта по его префиксу. */
+export function lastProductVersion(root: string, prefix: string): string | null {
+  let tags: string[] = []
+  try {
+    tags = runGit(root, ['tag', '--list', `${prefix}*`])
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+  } catch {
+    return null
+  }
+  const versions = tags
+    .map((tag) => tag.slice(prefix.length))
+    .filter((version) => parseSemver(version) !== null)
+  return versions.sort(compareSemver).at(-1) ?? null
 }
 
 function normalizeStored(raw: unknown, index: number): Product {
@@ -113,7 +183,9 @@ export function readProducts(root: string): Product[] {
   if (!isRecord(parsed) || parsed.version !== 1 || !Array.isArray(parsed.products)) {
     throw new UserError(3, `${PRODUCTS_FILE}: ожидался { version: 1, products: [...] }`)
   }
-  return parsed.products.map((item, index) => normalizeStored(item, index))
+  const products = parsed.products.map((item, index) => normalizeStored(item, index))
+  validateProducts(products)
+  return products
 }
 
 export function listProducts(root: string): Product[] {
@@ -157,8 +229,12 @@ export function addProduct(root: string, input: NewProductInput): Product {
       `product.path ${path} пересекается с ${overlap.id}: вложенные продукты не поддерживаются`,
     )
   }
-  if (products.some((product) => product.tagPrefix === tagPrefix)) {
-    throw new UserError(3, `product.tagPrefix ${tagPrefix} уже занят`)
+  const tagOverlap = products.find((product) => tagPrefixesOverlap(product.tagPrefix, tagPrefix))
+  if (tagOverlap) {
+    throw new UserError(
+      3,
+      `product.tagPrefix ${tagPrefix} пересекается с ${tagOverlap.id} (${tagOverlap.tagPrefix})`,
+    )
   }
 
   const product: Product = { id, path, versionFile, tagPrefix, deploy }

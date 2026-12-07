@@ -61,4 +61,13 @@ test('release --product без продукта — понятная ошибк�
   ])
   assert.equal(result.code, 3)
   assert.match(result.err, /не найден/)
+  assert.match(result.err, /рабочего дерева|dev/)
+})
+
+test('product list без products.json — подсказка про рабочее дерево', (t) => {
+  const dir = project(t)
+  const result = run(dir, ['product', 'list'])
+  assert.equal(result.code, 0, result.err)
+  assert.match(result.out, /продуктов нет/)
+  assert.match(result.out, /рабочего дерева|dev/)
 })
