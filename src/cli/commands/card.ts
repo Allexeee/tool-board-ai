@@ -21,6 +21,7 @@ import {
   rejectCard,
   reopenCard,
   resumeCard,
+  rollbackCard,
   shapeCard,
   submitCard,
   type ShapeFile,
@@ -813,6 +814,29 @@ export default async function command(args: ParsedArgs) {
     return 0
   }
 
+  const rollback = (args: ParsedArgs): number => {
+    const id = args.positionals[0]
+    if (!id) {
+      throw new UserError(
+        3,
+        'использование: board card rollback UI-1 --reason «...» --as <исполнитель>',
+      )
+    }
+    const { actor, basis } = authorityFlags(
+      args,
+      'board card rollback UI-1 --reason «...» --as <исполнитель> [--on-instruction «…»]',
+    )
+    const card = rollbackCard(db, {
+      id,
+      actor,
+      basis,
+      reason: stringFlag(args, 'reason') ?? '',
+      root: project.root,
+    })
+    ok(card, `${card.id} возвращена в работу: dev очищен, ветка обновлена`)
+    return 0
+  }
+
   const verdict = (args: ParsedArgs): number => {
     const id = args.positionals[0]
     if (!id) {
@@ -925,6 +949,7 @@ export default async function command(args: ParsedArgs) {
     if (args.sub === 'reopen') return reopen(args)
     if (args.sub === 'freeze') return freeze(args)
     if (args.sub === 'unfreeze') return unfreeze(args)
+    if (args.sub === 'rollback') return rollback(args)
     if (args.sub === 'defer') return defer(args)
     if (args.sub === 'scope') return scope(args)
     if (args.sub === 'resume') return resume(args)
@@ -932,7 +957,7 @@ export default async function command(args: ParsedArgs) {
     if (args.sub === 'accept') return accept(args)
     throw new UserError(
       3,
-      'использование: board card add|list|show|edit|step|ref|dep|shape|submit|spec-review|approve|amend|reject|verdict|done|cancel|reopen|freeze|unfreeze|defer|resume|scope|tag|accept',
+      'использование: board card add|list|show|edit|step|ref|dep|shape|submit|spec-review|approve|amend|reject|verdict|done|cancel|reopen|freeze|unfreeze|rollback|defer|resume|scope|tag|accept',
     )
   } finally {
     db.close()

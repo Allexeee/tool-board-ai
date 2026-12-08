@@ -30,6 +30,7 @@ import {
   mergeToDev,
   outOfScope,
   refreshMergeState,
+  restoreChangesOnDev,
   resolveBranches,
   revertCommit as revertSimple,
   revertMerge,
@@ -72,6 +73,9 @@ const FREEZABLE: readonly CardStatus[] = [
   'acceptance',
   'done',
 ]
+
+/** Откат влитого merge обратно в рабочую ветку: после сдачи или заморозки. */
+const ROLLBACKABLE: readonly CardStatus[] = ['review', 'acceptance', 'frozen']
 
 /** Агент может переоткрыть ошибочно закрытую done-карточку только в этом окне. */
 const DONE_REOPEN_WINDOW_MS = 12 * 60 * 60 * 1000
@@ -1162,6 +1166,119 @@ export function unfreezeCard(
           `разморозка ${card.id} не удалась после восстановления ${restoreCommit}: обратный revert не прошёл, dev требует ручной проверки`,
         )
       }
+    }
+    throw error
+  }
+}
+
+/**
+ * Откат влитого merge: убирает изменения карточки из dev, вливает dev в её
+ * ветку и возвращает карточку в работу. Для frozen merge уже откатан
+ * заморозкой — повторного revert нет.
+ */
+export function rollbackCard(
+  db: DatabaseSync,
+  input: { id: string; actor: string; reason: string; root: string; basis?: Basis | null },
+): Card {
+  const card = requireCard(db, input.id)
+  const actor = requireActor(input.actor)
+  const reason = requireReason(input.reason)
+  if (!input.root) throw new UserError(3, `для отката ${card.id} нужен git-репозиторий`)
+  if (!card.needsMerge) throw new UserError(3, `карточка ${card.id} не мержится: откатывать нечего`)
+  if (!ROLLBACKABLE.includes(card.status)) {
+    throw new UserError(
+      3,
+      `карточку ${card.id} в статусе ${card.status} нельзя вернуть в работу: нужен review, acceptance или frozen`,
+    )
+  }
+  if (!card.branch) throw new UserError(3, `у карточки ${card.id} нет ветки: откат невозможен`)
+  if (!card.mergeCommit) throw new UserError(3, `у карточки ${card.id} нет merge-коммита`)
+
+  const basis = card.holder === actor ? null : ownerBasis(actor, input.basis, 'откат карточки')
+
+  const refreshed = refreshMergeState(db, input.root, card)
+  if (refreshed.inMain) {
+    throw new UserError(3, `карточка ${card.id} уже в main: откат из dev невозможен`)
+  }
+  if (card.status !== 'frozen' && !refreshed.inDev) {
+    throw new UserError(3, `merge ${card.mergeCommit} карточки ${card.id} уже не в dev`)
+  }
+
+  // Ветку после finish держит worktree исполнителя, а не владельца:
+  // откат идёт в его дереве, чтобы не переключать чужую занятую ветку.
+  const workHolder = card.holder ?? card.previousHolder ?? actor
+  const worktree = ensureWorktree(input.root, workHolder)
+  if (runGit(worktree, ['status', '--porcelain']) !== '') {
+    throw new UserError(
+      3,
+      `рабочее дерево ${worktree} грязное: сначала закоммитьте или откатите изменения`,
+    )
+  }
+  if (currentBranch(worktree) !== card.branch) {
+    runGit(worktree, ['checkout', card.branch])
+  }
+  const branchTip = runGit(worktree, ['rev-parse', 'HEAD'])
+
+  let reverted: string | null = null
+  if (card.status !== 'frozen') {
+    reverted = revertMerge(input.root, card.mergeCommit)
+  }
+  try {
+    restoreChangesOnDev(input.root, worktree, card.branch, card.mergeCommit)
+  } catch (error) {
+    if (reverted) {
+      try {
+        revertSimple(input.root, reverted)
+      } catch {
+        throw new UserError(
+          3,
+          `откат ${card.id} не удался после revert ${reverted}: вернуть dev не получилось, нужна ручная проверка`,
+        )
+      }
+    }
+    throw error
+  }
+
+  try {
+    return tx(db, () => {
+      const fresh = requireCard(db, card.id)
+      if (fresh.status !== card.status) {
+        throw new UserError(3, `карточка ${fresh.id} уже изменилась: ${fresh.status}`)
+      }
+      const at = nowIso()
+      const leaseUntil = new Date(Date.now() + RUN_LEASE_MS).toISOString()
+      db.prepare(
+        `update cards set status = 'in_progress', holder = ?, run_id = null, lease_until = ?,
+         merge_commit = null, in_dev = 0, reverted_at = null, revert_commit = null,
+         done_at = null, summary = null, note = null, updated_at = ? where id = ?`,
+      ).run(workHolder, leaseUntil, at, fresh.id)
+      db.prepare("update run_cards set status = 'dropped' where card_id = ?").run(fresh.id)
+
+      refreshReadiness(db)
+      revalidateDependents(db, fresh.id)
+
+      const updated = getCard(db, fresh.id)!
+      appendEvent(db, {
+        type: 'card.rolled_back',
+        actor,
+        subject: fresh.id,
+        before: card,
+        after: updated,
+        note: reverted ? `${reason} · revert ${reverted}` : reason,
+        basis,
+      })
+      return updated
+    })
+  } catch (error) {
+    // БД не приняла откат — возвращаем и git к прежнему состоянию.
+    try {
+      runGit(worktree, ['reset', '--hard', branchTip])
+      if (reverted) revertSimple(input.root, reverted)
+    } catch {
+      throw new UserError(
+        3,
+        `откат ${card.id} не удался после git-операций: вернуть dev и ветку не получилось, нужна ручная проверка`,
+      )
     }
     throw error
   }

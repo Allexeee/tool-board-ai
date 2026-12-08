@@ -64,7 +64,7 @@ export const AGENTS_BLOCK = [
   '- Коммит делаешь сам в ветке карточки; мерж в `dev` делает `finish`. `main` меняется только `release` владельцем.',
   '- Worktree после взятия самодостаточен: доска подтягивает `submodule tools/board`. Если не подтянулся — ошибка и `doctor` дают ручное действие. Дрейф чинится при взятии; `U` — конфликт, ошибка. Грязный только по `tools/board` root не блокирует finish.',
   '- Плагин без shell делает версию, синхронизацию, релиз и аварийную сдачу: `board_bump`, `board_sync`, `board_release` с `package`/`no_review`/`reason`, `board_finish` с `no_merge`/`merge_commit`.',
-  '- Заморозка (`board card freeze`) убирает merge из dev и исключает карточку из релиза; frozen виден в бэклоге отдельно. `unfreeze` возвращает merge и вливает dev в ветку; отмена frozen не делает повторный revert.',
+  '- Заморозка (`board card freeze`) убирает merge из dev и исключает карточку из релиза; frozen виден в бэклоге отдельно. `unfreeze` возвращает merge и вливает dev в ветку; отмена frozen не делает повторный revert. `card rollback` убирает влитый merge из dev, вливает dev в ветку карточки и возвращает её в работу.',
   '- Версии — semver: `board bump patch|minor|major`; major — ломающие, minor — новые возможности, patch — исправления, документация и внутренние правки. `release` без версии новее последнего тега не проходит.',
   '- Версия проекта: путь к `package.json` задаётся `package.path`; bump/release/doctor используют его. `[Unreleased]` в CHANGELOG переносится под новую версию.',
   '- Продукты: реестр `products.json`, команды `board product add|list|remove`; релиз продукта — `board release --product <id> [--bump patch|minor|major]`: короткая `release/<id>` от main, только папка продукта из dev, свой тег `<id>-vX.Y.Z`; общий `release` без продукта не меняется. Деплой продукта — `board deploy <id>` из последнего тега, по поручению владельца.',
@@ -565,6 +565,11 @@ function cardArgs(input) {
     if (input.id) args.push(input.id)
     flag(args, 'as', input.as)
     flag(args, 'on-instruction', input.instruction)
+  } else if (a === 'rollback') {
+    if (input.id) args.push(input.id)
+    flag(args, 'reason', input.reason)
+    flag(args, 'as', input.as)
+    flag(args, 'on-instruction', input.instruction)
   } else if (a === 'verdict') {
     if (input.id) args.push(input.id)
     flag(args, 'plan', input.plan)
@@ -898,7 +903,7 @@ export default Plugin.define({
 
       editor.add({
         name: 'card',
-        description: 'Карточки: add|list|show|edit|shape|submit|spec-review|approve|amend|reject|done|cancel|reopen|freeze|unfreeze|verdict|step|ref|dep|scope|tag|defer|resume',
+        description: 'Карточки: add|list|show|edit|shape|submit|spec-review|approve|amend|reject|done|cancel|reopen|freeze|unfreeze|rollback|verdict|step|ref|dep|scope|tag|defer|resume',
         input: schema({
           action: { type: 'string' },
           sub: { type: 'string', description: 'Подкоманда для step/ref/dep/scope/tag: add|done|remove|list' },
