@@ -538,6 +538,13 @@ export function backlogDigest(content: string): string {
   return createHash('sha256').update(content, 'utf8').digest('hex')
 }
 
+/** Видимое содержимое без отметки сборки: она меняется на каждом рендере. */
+function contentWithoutStamp(html: string): string {
+  return html
+    .replace(/<meta name="board-revision" content="[^"]*">/, '<meta name="board-revision" content="">')
+    .replace(/<span class="updated">[\s\S]*?<\/span>/, '<span class="updated"></span>')
+}
+
 /** Отметка «бэклог собран на такой-то ревизии»: лежит рядом с базой. */
 export interface BacklogState {
   revision: number
@@ -625,11 +632,11 @@ export function flushBacklog(
 
   try {
     const html = renderBacklogHtml(db, settings)
-    // Ревизия могла измениться без изменения видимого бэклога: не перезаписываем.
-    if (current !== html) {
-      writeAtomic(path, html)
-      copyBacklogFont(path)
-    }
+    // Ревизия могла измениться без изменения видимого бэклога: отметка сборки
+    // меняется всегда, поэтому сравниваем содержимое без неё.
+    const same = current !== null && contentWithoutStamp(current) === contentWithoutStamp(html)
+    if (!same) writeAtomic(path, html)
+    copyBacklogFont(path)
     writeAtomic(
       backlogStatePath(root),
       JSON.stringify(
@@ -637,7 +644,7 @@ export function flushBacklog(
           revision,
           path: settings.backlog.path,
           refreshSeconds: settings.backlog.refreshSeconds,
-          digest: backlogDigest(html),
+          digest: backlogDigest(same ? current! : html),
         },
         null,
         2,
