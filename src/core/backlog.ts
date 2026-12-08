@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -515,6 +516,11 @@ function copyBacklogFont(htmlPath: string): void {
   }
 }
 
+/** Итоговый HTML: один рендер для записи и проверки отпечатка. */
+function renderBacklogHtml(db: DatabaseSync, settings: BoardSettings): string {
+  return renderBacklogPage(buildBacklog(db), settings.backlog.refreshSeconds)
+}
+
 /** HTML-снимок: открывается в браузере, обновляется по F5. */
 export function writeBacklogHtml(
   db: DatabaseSync,
@@ -522,9 +528,21 @@ export function writeBacklogHtml(
   settings: BoardSettings,
 ): string {
   const path = backlogPath(root, settings)
-  writeAtomic(path, renderBacklogPage(buildBacklog(db), settings.backlog.refreshSeconds))
+  writeAtomic(path, renderBacklogHtml(db, settings))
   copyBacklogFont(path)
   return path
+}
+
+/** Отпечаток содержимого: ловит старый файл после merge/checkout. */
+export function backlogDigest(content: string): string {
+  return createHash('sha256').update(content, 'utf8').digest('hex')
+}
+
+/** Видимое содержимое без отметки сборки: она меняется на каждом рендере. */
+function contentWithoutStamp(html: string): string {
+  return html
+    .replace(/<meta name="board-revision" content="[^"]*">/, '<meta name="board-revision" content="">')
+    .replace(/<span class="updated">[\s\S]*?<\/span>/, '<span class="updated"></span>')
 }
 
 /** Отметка «бэклог собран на такой-то ревизии»: лежит рядом с базой. */
@@ -532,6 +550,8 @@ export interface BacklogState {
   revision: number
   path: string
   refreshSeconds: number
+  /** sha256 записанного HTML; старый state без него пересобирается один раз. */
+  digest?: string
 }
 
 export function backlogStatePath(root: string): string {
@@ -560,6 +580,7 @@ function readBacklogState(root: string): BacklogState | null {
       revision: parsed.revision,
       path: parsed.path,
       refreshSeconds: parsed.refreshSeconds,
+      ...(typeof parsed.digest === 'string' ? { digest: parsed.digest } : {}),
     }
   } catch {
     return null
@@ -585,17 +606,37 @@ export function flushBacklog(
   if (!settings.backlog.auto) return { path: null }
 
   const state = readBacklogState(root)
+  const revision = backlogRevision(db)
+  const path = backlogPath(root, settings)
+
+  let current: string | null = null
+  try {
+    current = readFileSync(path, 'utf8')
+  } catch {
+    current = null
+  }
+  const currentDigest = current === null ? null : backlogDigest(current)
+
+  // Файл мог замениться старым через merge/checkout: ревизия совпадает,
+  // а содержимое — нет. Сверяем отпечаток, а не только state.revision.
   const stale =
     options.force === true ||
     state === null ||
-    state.revision !== backlogRevision(db) ||
+    state.revision !== revision ||
     state.path !== settings.backlog.path ||
-    state.refreshSeconds !== settings.backlog.refreshSeconds
+    state.refreshSeconds !== settings.backlog.refreshSeconds ||
+    state.digest === undefined ||
+    current === null ||
+    state.digest !== currentDigest
   if (!stale) return { path: null }
 
-  const revision = backlogRevision(db)
   try {
-    const path = writeBacklogHtml(db, root, settings)
+    const html = renderBacklogHtml(db, settings)
+    // Ревизия могла измениться без изменения видимого бэклога: отметка сборки
+    // меняется всегда, поэтому сравниваем содержимое без неё.
+    const same = current !== null && contentWithoutStamp(current) === contentWithoutStamp(html)
+    if (!same) writeAtomic(path, html)
+    copyBacklogFont(path)
     writeAtomic(
       backlogStatePath(root),
       JSON.stringify(
@@ -603,6 +644,7 @@ export function flushBacklog(
           revision,
           path: settings.backlog.path,
           refreshSeconds: settings.backlog.refreshSeconds,
+          digest: backlogDigest(same ? current! : html),
         },
         null,
         2,
