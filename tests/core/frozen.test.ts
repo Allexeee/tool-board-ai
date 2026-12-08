@@ -171,6 +171,53 @@ test('rollback frozen не делает второй revert и возвраща�
   )
 })
 
+test('rollback владельцем возвращает карточку держателю и не трогает чужую ветку', (t) => {
+  const { root, db } = repoBoard(t)
+  seedExecutor(db, { id: 'developer', skills: ['dev'] })
+  const card = seedCard(db, { phase: 'task', status: 'ready', scope: ['src/**'] })
+  db.prepare('update cards set owner_acceptance = 1, owner_acceptance_manual = 1 where id = ?').run(
+    card.id,
+  )
+  deliver(root, db, card.id)
+
+  const rolled = rollbackCard(db, {
+    id: card.id,
+    actor: 'owner',
+    reason: 'владелец не принял',
+    root,
+  })
+  assert.equal(rolled.status, 'in_progress')
+  assert.equal(rolled.holder, 'developer')
+  const worktree = join(root, '.worktrees', 'developer')
+  assert.equal(runGit(worktree, ['branch', '--show-current']), `card/${card.id}`)
+  assert.match(runGit(worktree, ['show', `HEAD:src/${card.id}.txt`]), new RegExp(card.id))
+})
+
+test('rollback сохраняет коммиты ветки, появившиеся после finish', (t) => {
+  const { root, db } = repoBoard(t)
+  seedExecutor(db, { id: 'developer', skills: ['dev'] })
+  const card = seedCard(db, { phase: 'task', status: 'ready', scope: ['src/**'] })
+  db.prepare('update cards set owner_acceptance = 1, owner_acceptance_manual = 1 where id = ?').run(
+    card.id,
+  )
+  deliver(root, db, card.id)
+
+  const worktree = join(root, '.worktrees', 'developer')
+  writeFileSync(join(worktree, 'src', 'review-fix.txt'), 'после ревью\n')
+  runGit(worktree, ['add', '.'])
+  runGit(worktree, ['commit', '-m', 'review fix'])
+
+  rollbackCard(db, {
+    id: card.id,
+    actor: 'developer',
+    reason: 'доработать после ревью',
+    root,
+  })
+  assert.match(runGit(worktree, ['show', `HEAD:src/${card.id}.txt`]), new RegExp(card.id))
+  assert.match(runGit(worktree, ['show', 'HEAD:src/review-fix.txt']), /после ревью/)
+  assert.throws(() => runGit(root, ['show', `dev:src/${card.id}.txt`]))
+})
+
 test('freeze conflict и unfreeze conflict оставляют карточку в прежнем статусе', (t) => {
   const { root, db } = repoBoard(t)
   seedExecutor(db, { id: 'developer', skills: ['dev'] })

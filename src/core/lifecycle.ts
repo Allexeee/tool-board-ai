@@ -1204,7 +1204,10 @@ export function rollbackCard(
     throw new UserError(3, `merge ${card.mergeCommit} карточки ${card.id} уже не в dev`)
   }
 
-  const worktree = ensureWorktree(input.root, actor)
+  // Ветку после finish держит worktree исполнителя, а не владельца:
+  // откат идёт в его дереве, чтобы не переключать чужую занятую ветку.
+  const workHolder = card.holder ?? card.previousHolder ?? actor
+  const worktree = ensureWorktree(input.root, workHolder)
   if (runGit(worktree, ['status', '--porcelain']) !== '') {
     throw new UserError(
       3,
@@ -1214,6 +1217,7 @@ export function rollbackCard(
   if (currentBranch(worktree) !== card.branch) {
     runGit(worktree, ['checkout', card.branch])
   }
+  const branchTip = runGit(worktree, ['rev-parse', 'HEAD'])
 
   let reverted: string | null = null
   if (card.status !== 'frozen') {
@@ -1235,35 +1239,49 @@ export function rollbackCard(
     throw error
   }
 
-  return tx(db, () => {
-    const fresh = requireCard(db, card.id)
-    if (fresh.status !== card.status) {
-      throw new UserError(3, `карточка ${fresh.id} уже изменилась: ${fresh.status}`)
-    }
-    const at = nowIso()
-    const leaseUntil = new Date(Date.now() + RUN_LEASE_MS).toISOString()
-    db.prepare(
-      `update cards set status = 'in_progress', holder = ?, run_id = null, lease_until = ?,
-       merge_commit = null, in_dev = 0, reverted_at = null, revert_commit = null,
-       done_at = null, summary = null, note = null, updated_at = ? where id = ?`,
-    ).run(actor, leaseUntil, at, fresh.id)
-    db.prepare("update run_cards set status = 'dropped' where card_id = ?").run(fresh.id)
+  try {
+    return tx(db, () => {
+      const fresh = requireCard(db, card.id)
+      if (fresh.status !== card.status) {
+        throw new UserError(3, `карточка ${fresh.id} уже изменилась: ${fresh.status}`)
+      }
+      const at = nowIso()
+      const leaseUntil = new Date(Date.now() + RUN_LEASE_MS).toISOString()
+      db.prepare(
+        `update cards set status = 'in_progress', holder = ?, run_id = null, lease_until = ?,
+         merge_commit = null, in_dev = 0, reverted_at = null, revert_commit = null,
+         done_at = null, summary = null, note = null, updated_at = ? where id = ?`,
+      ).run(workHolder, leaseUntil, at, fresh.id)
+      db.prepare("update run_cards set status = 'dropped' where card_id = ?").run(fresh.id)
 
-    refreshReadiness(db)
-    revalidateDependents(db, fresh.id)
+      refreshReadiness(db)
+      revalidateDependents(db, fresh.id)
 
-    const updated = getCard(db, fresh.id)!
-    appendEvent(db, {
-      type: 'card.rolled_back',
-      actor,
-      subject: fresh.id,
-      before: card,
-      after: updated,
-      note: reverted ? `${reason} · revert ${reverted}` : reason,
-      basis,
+      const updated = getCard(db, fresh.id)!
+      appendEvent(db, {
+        type: 'card.rolled_back',
+        actor,
+        subject: fresh.id,
+        before: card,
+        after: updated,
+        note: reverted ? `${reason} · revert ${reverted}` : reason,
+        basis,
+      })
+      return updated
     })
-    return updated
-  })
+  } catch (error) {
+    // БД не приняла откат — возвращаем и git к прежнему состоянию.
+    try {
+      runGit(worktree, ['reset', '--hard', branchTip])
+      if (reverted) revertSimple(input.root, reverted)
+    } catch {
+      throw new UserError(
+        3,
+        `откат ${card.id} не удался после git-операций: вернуть dev и ветку не получилось, нужна ручная проверка`,
+      )
+    }
+    throw error
+  }
 }
 
 /**

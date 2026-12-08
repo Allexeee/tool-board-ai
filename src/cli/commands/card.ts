@@ -957,7 +957,7 @@ export default async function command(args: ParsedArgs) {
     if (args.sub === 'accept') return accept(args)
     throw new UserError(
       3,
-      'использование: board card add|list|show|edit|step|ref|dep|shape|submit|spec-review|approve|amend|reject|verdict|done|cancel|reopen|freeze|unfreeze|defer|resume|scope|tag|accept',
+      'использование: board card add|list|show|edit|step|ref|dep|shape|submit|spec-review|approve|amend|reject|verdict|done|cancel|reopen|freeze|unfreeze|rollback|defer|resume|scope|tag|accept',
     )
   } finally {
     db.close()
