@@ -8,6 +8,7 @@ import {
   canResume,
   hasOpenQuestion,
   isSatisfied,
+  listDependents,
   listDeps,
   manualWait,
   refreshReadiness,
@@ -802,6 +803,17 @@ export function cancelCard(
     const card = requireCard(db, input.id)
     const actor = requireActor(input.actor)
     const reason = requireReason(input.reason)
+
+    // Отмена не должна молча оставлять зависимых в подвешенном waiting:
+    // сначала их перевязывают/разделяют или явно отпускают.
+    const dependents = listDependents(db, card.id)
+    if (dependents.length > 0 && input.waiveDeps !== true) {
+      throw new UserError(
+        3,
+        `у карточки ${card.id} есть зависимые: ${dependents.join(', ')}; ` +
+          'сначала перевяжите или разделите их, либо отмените с --waive-dependents',
+      )
+    }
 
     // Свою карточку держатель отменяет сам; любую чужую — только владелец
     // или агент по его поручению.
