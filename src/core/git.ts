@@ -592,6 +592,49 @@ export function syncWithDev(root: string, worktree: string, branch: string): voi
 }
 
 /**
+ * Возвращает изменения карточки в ветку после revert merge в dev: ветка
+ * сбрасывается на dev, поверх применяется diff merge-коммита. Обычный merge
+ * и rebase здесь fast-forward-ят ветку в revert и теряют изменения.
+ */
+export function restoreChangesOnDev(
+  root: string,
+  worktree: string,
+  branch: string,
+  mergeCommit: string,
+): void {
+  const { dev } = resolveBranches(root)
+  const tip = runGit(worktree, ['rev-parse', 'HEAD'])
+  runGit(worktree, ['reset', '--hard', dev])
+  try {
+    runGit(worktree, ['cherry-pick', '-m', '1', mergeCommit])
+  } catch (error) {
+    const conflicted = listUnmerged(worktree)
+    try {
+      runGit(worktree, ['cherry-pick', '--abort'])
+    } catch {
+      // ветку всё равно вернём на сохранённый кончик
+    }
+    try {
+      runGit(worktree, ['reset', '--hard', tip])
+    } catch {
+      throw new UserError(
+        3,
+        `конфликт возврата изменений ${mergeCommit} в ${branch}: ветку не удалось восстановить, нужна ручная проверка`,
+      )
+    }
+    throw new UserError(
+      3,
+      `конфликт возврата изменений ${mergeCommit} в ${branch}: ${conflicted.join(', ') || 'без списка файлов'}`,
+    )
+  }
+  try {
+    updateWorktreeSubmodules(root, worktree)
+  } catch (error) {
+    throw submoduleFailure(worktree, error)
+  }
+}
+
+/**
  * Вливает `dev` в размороженную ветку и оставляет конфликт агенту: take уже
  * состоялся, чинить будет он. Не-конфликтную ошибку пробрасываем.
  */

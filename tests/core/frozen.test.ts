@@ -5,7 +5,14 @@ import { join } from 'node:path'
 import { openDb } from '../../src/core/db.ts'
 import { addDep } from '../../src/core/deps.ts'
 import { listEvents } from '../../src/core/events.ts'
-import { finishCard, freezeCard, takeCard, unfreezeCard, cancelCard } from '../../src/core/lifecycle.ts'
+import {
+  cancelCard,
+  finishCard,
+  freezeCard,
+  rollbackCard,
+  takeCard,
+  unfreezeCard,
+} from '../../src/core/lifecycle.ts'
 import { initProject } from '../../src/core/project.ts'
 import { release } from '../../src/core/release.ts'
 import { addFinding } from '../../src/core/review.ts'
@@ -94,6 +101,74 @@ test('unfreeze возвращает merge, take вливает dev и снима
   assert.equal(taken.status, 'in_progress')
   assert.equal(taken.revertCommit, null)
   assert.equal(taken.branch, `card/${card.id}`)
+})
+
+test('rollback убирает merge из dev, вливает dev в ветку и возвращает в работу', (t) => {
+  const { root, db } = repoBoard(t)
+  seedExecutor(db, { id: 'developer', skills: ['dev'] })
+  const card = seedCard(db, { phase: 'task', status: 'ready', scope: ['src/**'] })
+  db.prepare('update cards set owner_acceptance = 1, owner_acceptance_manual = 1 where id = ?').run(
+    card.id,
+  )
+  const finished = deliver(root, db, card.id)
+  assert.equal(finished.status, 'acceptance')
+
+  const rolled = rollbackCard(db, {
+    id: card.id,
+    actor: 'developer',
+    reason: 'владелец не принял',
+    root,
+  })
+  assert.equal(rolled.status, 'in_progress')
+  assert.equal(rolled.holder, 'developer')
+  assert.equal(rolled.inDev, false)
+  assert.equal(rolled.mergeCommit, null)
+  assert.throws(() => runGit(root, ['show', `dev:src/${card.id}.txt`]))
+
+  const worktree = join(root, '.worktrees', 'developer')
+  assert.match(runGit(worktree, ['show', `HEAD:src/${card.id}.txt`]), new RegExp(card.id))
+  assert.doesNotThrow(() =>
+    runGit(root, ['merge-base', '--is-ancestor', 'dev', `card/${card.id}`]),
+  )
+  assert.match(listEvents(db, card.id).at(-1)!.note ?? '', /не принял/)
+
+  // После доработки повторный finish снова вливает уже исправленные файлы.
+  writeFileSync(join(worktree, 'src', `${card.id}.txt`), 'исправлено\n')
+  runGit(worktree, ['add', '.'])
+  runGit(worktree, ['commit', '-m', 'исправлено'])
+  const again = finishCard(db, {
+    id: card.id,
+    actor: 'developer',
+    summary: 'исправлено',
+    root,
+  })
+  assert.equal(again.status, 'acceptance')
+  assert.match(runGit(root, ['show', `dev:src/${card.id}.txt`]), /исправлено/)
+})
+
+test('rollback frozen не делает второй revert и возвращает в работу', (t) => {
+  const { root, db } = repoBoard(t)
+  seedExecutor(db, { id: 'developer', skills: ['dev'] })
+  const card = seedCard(db, { phase: 'task', status: 'ready', scope: ['src/**'] })
+  deliver(root, db, card.id)
+  freezeCard(db, { id: card.id, actor: 'owner', reason: 'пауза', root })
+
+  const rolled = rollbackCard(db, {
+    id: card.id,
+    actor: 'developer',
+    reason: 'владелец просит доработать',
+    root,
+    basis: { kind: 'owner-instruction', text: 'доработать' },
+  })
+  assert.equal(rolled.status, 'in_progress')
+  assert.equal(rolled.inDev, false)
+  assert.throws(() => runGit(root, ['show', `dev:src/${card.id}.txt`]))
+  const worktree = join(root, '.worktrees', 'developer')
+  assert.match(runGit(worktree, ['show', `HEAD:src/${card.id}.txt`]), new RegExp(card.id))
+  assert.throws(
+    () => rollbackCard(db, { id: card.id, actor: 'developer', reason: '', root }),
+    /причина/,
+  )
 })
 
 test('freeze conflict и unfreeze conflict оставляют карточку в прежнем статусе', (t) => {

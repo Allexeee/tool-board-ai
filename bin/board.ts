@@ -28,7 +28,7 @@ const HELP = `board — доска карточек для людей и аге�
   group list|add|rename     области проекта (префиксы карточек)
   card add|list|show|edit  карточки
   card shape|submit|spec-review|approve|amend|reject|verdict
-  card done|cancel|reopen|freeze|unfreeze|defer|resume
+  card done|cancel|reopen|freeze|unfreeze|rollback|defer|resume
   card scope add <ID> <path>
   card step add|done|remove|list
   card ref add|remove|list
@@ -80,6 +80,7 @@ const COMMAND_HELP: Record<string, string> = {
     'board card spec-review <ID> --as <ревьюер> --mode self|subagent --verdict done|reopen --note "..."',
   'card approve': 'board card approve <ID> --as <id> --on-instruction "..."',
   'card reopen': 'board card reopen <ID> --as <id> --reason "..."',
+  'card rollback': 'board card rollback <ID> --as <id> --reason "..." [--on-instruction "..."]',
   'card step': 'board card step add <ID> "текст" --as <id> | done <ID> <n> --as <id> | remove <ID> <n> --as <id> | list <ID>',
   'card scope': 'board card scope add <ID> <path> [<path>...] --as <исполнитель>',
   'take': 'board take <ID> --as <исполнитель>',
