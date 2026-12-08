@@ -14,7 +14,7 @@ import { readSettings, updateSettings } from '../../src/core/settings.ts'
 import { moveCard } from '../../src/core/queue.ts'
 import { renderBacklogPage } from '../../src/core/backlog-view.ts'
 import { makeBoard, seedCard, seedExecutor } from '../helpers/board.ts'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 function card(
@@ -240,6 +240,44 @@ test('flushBacklog: флаг по ревизии, без изменений фа
 
   updateSettings(board.root, { backlog: { auto: false } })
   assert.equal(flushBacklog(board.db, board.root).path, null)
+})
+
+test('flushBacklog: старый файл при актуальной ревизии пересобирается', (t) => {
+  const board = makeBoard()
+  t.after(board.close)
+  card(board, 'ready', { title: 'Свежая' })
+
+  const first = flushBacklog(board.db, board.root)
+  assert.ok(first.path)
+  writeFileSync(first.path!, '<html><body>старый бэклог</body></html>')
+
+  const rebuilt = flushBacklog(board.db, board.root)
+  assert.equal(rebuilt.path, first.path)
+  assert.match(readFileSync(first.path!, 'utf8'), /Свежая/)
+  assert.doesNotMatch(readFileSync(first.path!, 'utf8'), /старый бэклог/)
+})
+
+test('flushBacklog: старый state без отпечатка пересобирается один раз', (t) => {
+  const board = makeBoard()
+  t.after(board.close)
+  card(board, 'ready', { title: 'Та же' })
+
+  const first = flushBacklog(board.db, board.root)
+  assert.ok(first.path)
+  const statePath = backlogStatePath(board.root)
+  const state = JSON.parse(readFileSync(statePath, 'utf8')) as Record<string, unknown>
+  delete state.digest
+  writeFileSync(statePath, JSON.stringify(state, null, 2) + '\n')
+
+  const again = flushBacklog(board.db, board.root)
+  assert.equal(again.path, first.path)
+  const updated = JSON.parse(readFileSync(statePath, 'utf8')) as { digest?: string }
+  assert.equal(typeof updated.digest, 'string')
+
+  // Отпечаток записан: следующий flush файл не трогает.
+  const before = statSync(first.path!).mtimeMs
+  assert.equal(flushBacklog(board.db, board.root).path, null)
+  assert.equal(statSync(first.path!).mtimeMs, before)
 })
 
 test('бэклог: owner после --bottom идёт последним в секции', (t) => {  const board = makeBoard()
