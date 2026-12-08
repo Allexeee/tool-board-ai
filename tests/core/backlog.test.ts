@@ -280,6 +280,31 @@ test('flushBacklog: старый state без отпечатка пересоб�
   assert.equal(statSync(first.path!).mtimeMs, before)
 })
 
+test('flushBacklog: событие без изменения бэклога не перезаписывает файл', (t) => {
+  const board = makeBoard()
+  t.after(board.close)
+  card(board, 'ready', { title: 'Стабильная' })
+
+  const first = flushBacklog(board.db, board.root)
+  assert.ok(first.path)
+  const before = statSync(first.path!).mtimeMs
+
+  board.db
+    .prepare("insert into events (at, type, actor, subject) values (?, 'test.revision', 'system', 'x')")
+    .run(new Date().toISOString())
+
+  const again = flushBacklog(board.db, board.root)
+  assert.equal(again.path, first.path)
+  assert.equal(statSync(first.path!).mtimeMs, before)
+  const state = JSON.parse(readFileSync(backlogStatePath(board.root), 'utf8')) as {
+    revision: number
+  }
+  assert.equal(
+    state.revision,
+    (board.db.prepare('select max(id) as id from events').get() as { id: number }).id,
+  )
+})
+
 test('бэклог: owner после --bottom идёт последним в секции', (t) => {  const board = makeBoard()
   t.after(board.close)
 
