@@ -19,6 +19,14 @@ export function listDeps(db: DatabaseSync, id: string): string[] {
   return rows.map((row) => row.to_id)
 }
 
+/** Карточки, которые ждут закрытия этой: обратные рёбра `from → id`. */
+export function listDependents(db: DatabaseSync, id: string): string[] {
+  const rows = db
+    .prepare('select from_id from deps where to_id = ? order by from_id')
+    .all(id) as Array<{ from_id: string }>
+  return rows.map((row) => row.from_id)
+}
+
 function requireCard(db: DatabaseSync, id: string): void {
   if (!getCard(db, id)) throw new UserError(3, `карточка ${id} не найдена`)
 }

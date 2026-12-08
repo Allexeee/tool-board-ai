@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createCard, editCard, getCard } from '../../src/core/cards.ts'
-import { addDep, listDeps } from '../../src/core/deps.ts'
+import { addDep, listDeps, removeDep } from '../../src/core/deps.ts'
 import { ask, answer, listDiscussion, openQuestions } from '../../src/core/discussion.ts'
 import { listEvents } from '../../src/core/events.ts'
 import { nowIso } from '../../src/core/clock.ts'
@@ -643,7 +643,7 @@ test('reopenCard возвращает ready и booked зависимых в wait
   assert.equal(listRunCards(db, run.id).find((r) => r.cardId === bookedDep.id)!.status, 'dropped')
 })
 
-test('cancelCard с waiveDeps открывает waiting зависимого, без waive — возвращает ready/booked в waiting', (t) => {
+test('cancelCard: зависимые требуют явного решения, waiveDeps отпускает', (t) => {
   const { db } = board(t)
   seedExecutor(db, { id: 'developer', skills: ['dev'] })
 
@@ -656,7 +656,7 @@ test('cancelCard с waiveDeps открывает waiting зависимого, �
   cancelCard(db, { id: waivedOrigin.id, actor: 'owner', reason: 'не нужно', waiveDeps: true })
   assert.equal(getCard(db, waitingDep.id)!.status, 'ready')
 
-  // 2) без waiveDeps: ready/booked -> waiting
+  // 2) без waiveDeps: отмена запрещена, пока зависимые не перевязаны.
   const origin = seedCard(db, { phase: 'task', status: 'review', position: 3 })
   const readyDep = seedCard(db, { phase: 'task', status: 'ready', position: 4 })
   addDep(db, readyDep.id, origin.id)
@@ -664,13 +664,23 @@ test('cancelCard с waiveDeps открывает waiting зависимого, �
   editCard(db, { id: bookedDep.id, actor: 'owner', patch: { needsMerge: false } })
   addDep(db, bookedDep.id, origin.id)
   const run = startRun(db, { executorId: 'developer', cardIds: [bookedDep.id], actor: 'developer' })
+
+  assert.throws(
+    () => cancelCard(db, { id: origin.id, actor: 'owner', reason: 'откат', waiveDeps: false }),
+    /зависимые/,
+  )
+  assert.equal(getCard(db, origin.id)!.status, 'review')
   assert.equal(getCard(db, readyDep.id)!.status, 'ready')
   assert.equal(getCard(db, bookedDep.id)!.status, 'booked')
+  assert.equal(listRunCards(db, run.id).find((r) => r.cardId === bookedDep.id)!.status, 'booked')
 
-  cancelCard(db, { id: origin.id, actor: 'owner', reason: 'откат', waiveDeps: false })
-  assert.equal(getCard(db, readyDep.id)!.status, 'waiting')
-  assert.equal(getCard(db, bookedDep.id)!.status, 'waiting')
-  assert.equal(listRunCards(db, run.id).find((r) => r.cardId === bookedDep.id)!.status, 'dropped')
+  // Перевязали зависимости — отмена проходит.
+  removeDep(db, readyDep.id, origin.id, 'owner')
+  removeDep(db, bookedDep.id, origin.id, 'owner')
+  const cancelled = cancelCard(db, { id: origin.id, actor: 'owner', reason: 'откат' })
+  assert.equal(cancelled.status, 'cancelled')
+  assert.equal(getCard(db, readyDep.id)!.status, 'ready')
+  assert.equal(getCard(db, bookedDep.id)!.status, 'booked')
 })
 
 test('take без забега: карточка в работе, finish закрывает, следующий take работает', (t) => {

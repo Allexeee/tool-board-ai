@@ -81,6 +81,7 @@ const COMMAND_HELP: Record<string, string> = {
   'card approve': 'board card approve <ID> --as <id> --on-instruction "..."',
   'card reopen': 'board card reopen <ID> --as <id> --reason "..."',
   'card rollback': 'board card rollback <ID> --as <id> --reason "..." [--on-instruction "..."]',
+  'card cancel': 'board card cancel <ID> --as <id> --reason "..." [--waive-dependents]',
   'card step': 'board card step add <ID> "текст" --as <id> | done <ID> <n> --as <id> | remove <ID> <n> --as <id> | list <ID>',
   'card scope': 'board card scope add <ID> <path> [<path>...] --as <исполнитель>',
   'take': 'board take <ID> --as <исполнитель>',
