@@ -540,6 +540,33 @@ test('release --all выпускает все пакеты, конфликт с 
   assert.equal(getCard(db, marketingCard.id)!.inMain, true)
 })
 
+test('release пакета блокируется незавершённой карточкой того же пакета', (t) => {
+  const { root, db } = repoBoard(t)
+  seedExecutor(db, { id: 'developer', skills: ['dev'] })
+  merged(root, db, 'done', 'developer', 'dev')
+  merged(root, db, 'review', 'developer', 'dev')
+  const mainBefore = runGit(root, ['rev-parse', 'main'])
+
+  assert.throws(
+    () => release(db, root, 'owner', { package: 'developer' }),
+    /не done|review/,
+  )
+  assert.equal(runGit(root, ['rev-parse', 'main']), mainBefore)
+})
+
+test('collectPackage: --since применяется после выбора пакета', (t) => {
+  const { root, db } = repoBoard(t)
+  seedExecutor(db, { id: 'developer', skills: ['dev'] })
+  seedExecutor(db, { id: 'marketer', skills: ['marketing'] })
+  const devCard = merged(root, db, 'done', 'developer', 'dev')
+  merged(root, db, 'done', 'marketer', 'marketing')
+
+  assert.throws(
+    () => collectPackage(db, root, { since: devCard.mergeCommit }),
+    /нескольких пакетов релиза/,
+  )
+})
+
 test('collectPackage: несколько пакетов требуют выбора, пакет фильтрует карточки', (t) => {
   const { root, db } = repoBoard(t)
   seedExecutor(db, { id: 'developer', skills: ['dev'] })
