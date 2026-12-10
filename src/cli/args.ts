@@ -141,6 +141,18 @@ export function parseArgs(argv: string[]): ParsedArgs {
   return { command, sub, flags, positionals, ...(raw ? { raw } : {}) }
 }
 
+/** Пакеты релиза: флаг можно повторять и/или передавать списком через запятую. */
+export function packageSelectors(args: ParsedArgs): string[] {
+  return [
+    ...new Set(
+      stringsFlag(args, 'package')
+        .flatMap((value) => value.split(','))
+        .map((value) => value.trim())
+        .filter(Boolean),
+    ),
+  ]
+}
+
 export function stringFlag(args: ParsedArgs, name: string): string | undefined {
   const value = args.flags[name]
   if (Array.isArray(value)) return value[value.length - 1]

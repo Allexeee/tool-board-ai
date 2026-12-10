@@ -8,7 +8,6 @@ import { tx } from './db.ts'
 import { appendEvent } from './events.ts'
 import type { Basis } from './events.ts'
 import { ownerBasis } from './authority.ts'
-import { getExecutor } from './executors.ts'
 import {
   refreshMergeState,
   releasePackageToMain,
@@ -19,6 +18,7 @@ import {
 import { compareSemver, parseSemver } from './version.ts'
 import { readSettings } from './settings.ts'
 import { hasReviewVerdict, hasReviewWaiver, packageCovers } from './review.ts'
+import { chooseReleaseScope, isUnreleasedDone } from './packages.ts'
 import type { Card } from './types.ts'
 
 /** Версия проекта из package.path; явно заданный отсутствующий путь — ошибка. */
@@ -69,22 +69,10 @@ export interface ReleaseOptions {
   /** Владелец явно отказался от ревью пакета; требуется reason. */
   noReview?: boolean
   reason?: string
-  /** Релиз только карточек исполнителя (или навыка): остальное остаётся в dev. */
-  package?: string | null
-}
-
-/** Карточки пакета: навык входит в навыки исполнителя; неизвестное имя — сам навык. */
-function selectPackage(db: DatabaseSync, cards: Card[], selector: string): Card[] {
-  const executor = getExecutor(db, selector)
-  const skills = executor ? executor.skills : [selector]
-  return cards.filter(
-    (card) =>
-      card.status !== 'frozen' &&
-      card.skill !== null &&
-      skills.includes(card.skill) &&
-      card.mergeCommit !== null &&
-      card.revertedAt === null,
-  )
+  /** Выпустить только выбранные пакеты релиза; остальное остаётся в dev. */
+  package?: string | string[] | null
+  /** Полное слияние всего dev, включая коммиты вне карточек. */
+  all?: boolean
 }
 
 /**
@@ -130,11 +118,22 @@ export function release(
     card.mergeCommit === null ? card : refreshMergeState(db, root, card),
   )
 
-  const selector = options.package?.trim() || null
-  const scoped = selector === null ? fresh : selectPackage(db, fresh, selector)
-  if (selector !== null && scoped.length === 0) {
-    throw new UserError(1, `в пакете ${selector} нет карточек в dev вне main`)
-  }
+  const selectors =
+    options.package === undefined || options.package === null
+      ? []
+      : Array.isArray(options.package)
+        ? options.package
+        : [options.package]
+  const unreleased = fresh.filter(isUnreleasedDone)
+  const scope = chooseReleaseScope(db, unreleased, {
+    packages: selectors,
+    all: options.all,
+  })
+  // Явный пакет — cherry-pick только его карточек. Auto и --all — прежнее
+  // слияние всего dev, включая коммиты вне карточек.
+  const selector =
+    scope.mode === 'packages' ? scope.packages.map((item) => item.id).join(', ') : null
+  const scoped = scope.mode === 'packages' ? scope.cards : fresh
 
   const inDevNotDone = scoped.filter(
     (card) =>
@@ -239,7 +238,12 @@ export function release(
       actor,
       subject: 'board',
       note: commit,
-      before: selector === null ? undefined : { package: selector },
+      before:
+        scope.mode === 'packages'
+          ? { packages: scope.packages.map((item) => item.id) }
+          : scope.mode === 'all'
+            ? { all: true }
+            : undefined,
       after: cards.filter((card) => card.inMain).map((card) => card.id),
       basis: authority,
     })

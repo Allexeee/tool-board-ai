@@ -501,3 +501,57 @@ test('critical из пакета блокирует релиз у done-карт�
 
   assert.throws(() => release(db, root, 'owner'), /находк/)
 })
+
+test('release: несколько пакетов требуют выбора, явный пакет выпускает только его', (t) => {
+  const { root, db } = repoBoard(t)
+  seedExecutor(db, { id: 'developer', skills: ['dev'] })
+  seedExecutor(db, { id: 'marketer', skills: ['marketing'] })
+  const devCard = merged(root, db, 'done', 'developer', 'dev')
+  const marketingCard = merged(root, db, 'done', 'marketer', 'marketing')
+  const mainBefore = runGit(root, ['rev-parse', 'main'])
+
+  assert.throws(() => release(db, root, 'owner'), /нескольких пакетов релиза/)
+  assert.equal(runGit(root, ['rev-parse', 'main']), mainBefore)
+
+  const result = release(db, root, 'owner', { package: 'developer' })
+  assert.equal(result.commit.length, 40)
+  assert.equal(getCard(db, devCard.id)!.inMain, true)
+  assert.equal(getCard(db, marketingCard.id)!.inMain, false)
+  assert.equal(getCard(db, marketingCard.id)!.inDev, true)
+})
+
+test('release --all выпускает все пакеты, конфликт с --package отвергается', (t) => {
+  const { root, db } = repoBoard(t)
+  seedExecutor(db, { id: 'developer', skills: ['dev'] })
+  seedExecutor(db, { id: 'marketer', skills: ['marketing'] })
+  const devCard = merged(root, db, 'done', 'developer', 'dev')
+  const marketingCard = merged(root, db, 'done', 'marketer', 'marketing')
+  const mainBefore = runGit(root, ['rev-parse', 'main'])
+
+  assert.throws(
+    () => release(db, root, 'owner', { all: true, package: 'developer' }),
+    /одновременно/,
+  )
+  assert.equal(runGit(root, ['rev-parse', 'main']), mainBefore)
+
+  const result = release(db, root, 'owner', { all: true })
+  assert.equal(result.commit.length, 40)
+  assert.equal(getCard(db, devCard.id)!.inMain, true)
+  assert.equal(getCard(db, marketingCard.id)!.inMain, true)
+})
+
+test('collectPackage: несколько пакетов требуют выбора, пакет фильтрует карточки', (t) => {
+  const { root, db } = repoBoard(t)
+  seedExecutor(db, { id: 'developer', skills: ['dev'] })
+  seedExecutor(db, { id: 'marketer', skills: ['marketing'] })
+  const devCard = merged(root, db, 'done', 'developer', 'dev')
+  const marketingCard = merged(root, db, 'done', 'marketer', 'marketing')
+
+  assert.throws(() => collectPackage(db, root), /нескольких пакетов релиза/)
+  assert.deepEqual(
+    collectPackage(db, root, { packages: 'developer' }).map((item) => item.id),
+    [devCard.id],
+  )
+  const all = collectPackage(db, root, { all: true }).map((item) => item.id)
+  assert.deepEqual(new Set(all), new Set([devCard.id, marketingCard.id]))
+})

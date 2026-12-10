@@ -379,6 +379,7 @@ function releaseArgs(input) {
   if (input.product) args.push('--product', input.product)
   if (input.bump) args.push('--bump', input.bump)
   if (input.package) args.push('--package', input.package)
+  if (input.all) args.push('--all')
   if (input.no_review) args.push('--no-review')
   flag(args, 'reason', input.reason)
   return args
@@ -501,6 +502,8 @@ function reviewArgs(input) {
   } else if (a === 'package') {
     flag(args, 'since', input.since)
     flag(args, 'path', input.path)
+    flag(args, 'package', input.package)
+    if (input.all) args.push('--all')
     flag(args, 'verdict', input.verdict)
     flag(args, 'note', input.note)
     flag(args, 'reviewer', input.reviewer)
@@ -884,7 +887,8 @@ export default Plugin.define({
           instruction: { type: 'string', description: 'Формулировка поручения владельца' },
           product: { type: 'string', description: 'Id продукта из products.json' },
           bump: { type: 'string', description: 'patch|minor|major для версии продукта' },
-          package: { type: 'string', description: 'Селектор исполнителя или навыка' },
+          package: { type: 'string', description: 'Пакет релиза: исполнитель или навык; можно список через запятую' },
+          all: { type: 'boolean', description: 'Выпустить весь dev, включая коммиты вне карточек' },
           no_review: { type: 'boolean', description: 'Выпустить без пакетного ревью' },
           reason: { type: 'string', description: 'Причина отказа от ревью' },
         }, ['as', 'instruction']),
@@ -1056,6 +1060,8 @@ export default Plugin.define({
           reason: { type: 'string' },
           since: { type: 'string' },
           path: { type: 'string' },
+          package: { type: 'string', description: 'Пакет релиза для ревью; можно список через запятую' },
+          all: { type: 'boolean', description: 'Ревью всех пакетов' },
           as: { type: 'string' },
           instruction: {
             type: 'string',

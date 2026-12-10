@@ -111,6 +111,11 @@ const BOARD_TERMS: Array<{ term: string; definition: string; example: string }> 
     example: 'site-v1.2.0',
   },
   {
+    term: 'Пакет релиза',
+    definition: 'Непересекающаяся группа done-карточек исполнителя или навыка для пакетного релиза и ревью; не путать с пакетом ревью.',
+    example: 'developer (dev)',
+  },
+  {
     term: 'Ревью',
     definition: 'Проверка плана и кода; итоги прохода — в run note.',
     example: '/review',
