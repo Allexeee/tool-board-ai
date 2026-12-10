@@ -21,7 +21,7 @@ import {
 import { getRun } from '../../core/runs.ts'
 import { listSteps, type Step } from '../../core/steps.ts'
 import type { Card, Severity } from '../../core/types.ts'
-import { stringFlag, type ParsedArgs } from '../args.ts'
+import { boolFlag, packageSelectors, stringFlag, type ParsedArgs } from '../args.ts'
 import { actorFlag, instructionFlag } from '../authority.ts'
 import { UserError } from '../errors.ts'
 import { ok } from '../output.ts'
@@ -328,10 +328,18 @@ export default async function command(args: ParsedArgs) {
   const packageCommand = (args: ParsedArgs): number => {
     const since = stringFlag(args, 'since') ?? null
     const path = stringFlag(args, 'path') ?? null
-    const cards = collectPackage(db, project.root, { since, path })
+    const cards = collectPackage(db, project.root, {
+      since,
+      path,
+      packages: packageSelectors(args),
+      all: boolFlag(args, 'all'),
+    })
     const verdict = stringFlag(args, 'verdict')
 
     if (verdict === undefined) {
+      if (cards.length === 0) {
+        throw new UserError(1, 'ревьюить нечего: в выбранных пакетах нет непокрытых карточек')
+      }
       ok(cards, formatPackage(cards))
       return 0
     }
@@ -345,6 +353,9 @@ export default async function command(args: ParsedArgs) {
     const reviewer = stringFlag(args, 'reviewer') ?? actor
     const findingsPath = stringFlag(args, 'findings')
     const findings = findingsPath ? parseFindings(findingsPath) : []
+    if (cards.length === 0) {
+      throw new UserError(1, 'ревьюить нечего: в выбранных пакетах нет непокрытых карточек')
+    }
     const result = submitPackage(db, {
       actor,
       reviewer,

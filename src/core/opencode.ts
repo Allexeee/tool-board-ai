@@ -54,6 +54,7 @@ export const AGENTS_BLOCK = [
   '- Ревью идёт пакетом: ревьюер только читает, итоги прохода — `run note`. Первый проход полный; повторный — только дельта: исправлены ли находки и нет ли регрессий, новых он не ищет. Critical и регрессии блокируют релиз и чинятся сразу; important чинятся сразу же, но релиз не блокируют; other — сборник в `deferred`.',
   '- Итоги ревью в чате — одной строкой: «Ревьюер закончил работу. Ревью обнаружило n критичных находок и n важных.» Затем — что устраняешь сразу. Находки не перечисляй: они в `run note` и карточке.',
   '- Перед релизом — `board review package`: пакет done-карточек dev вне main, проход записывается `--verdict done|reopen`. Release без пакета — только `--no-review --reason` владельца.',
+  '- Если release или review package сообщают о нескольких пакетах релиза, покажи окно выбора: только мой пакет, все, выбрать пакеты, не выпускать. Без выбора не запускай; ревью и релиз идут только по выбранным пакетам.',
   '- В отчёте не пиши «suite»: «все тесты прошли» или «полный прогон тестов».',
   '- Пользователю не показывай команды, флаги и внутренние параметры доски: только простой язык. Команды выполняй сам и пересказывай результат по-человечески.',
   '- Ревьюер не гоняет тесты и не пишет в доску; его shell — только `board review shell git …` и `board review shell board …`, прямые git/board запрещены; итоги и вердикт записывает оркестратор.',
@@ -651,6 +652,7 @@ function releaseArgs(input) {
   if (input.product) args.push('--product', input.product)
   if (input.bump) args.push('--bump', input.bump)
   if (input.package) args.push('--package', input.package)
+  if (input.all) args.push('--all')
   if (input.no_review) args.push('--no-review')
   flag(args, 'reason', input.reason)
   return args
@@ -773,6 +775,8 @@ function reviewArgs(input) {
   } else if (a === 'package') {
     flag(args, 'since', input.since)
     flag(args, 'path', input.path)
+    flag(args, 'package', input.package)
+    if (input.all) args.push('--all')
     flag(args, 'verdict', input.verdict)
     flag(args, 'note', input.note)
     flag(args, 'reviewer', input.reviewer)
@@ -1156,7 +1160,8 @@ export default Plugin.define({
           instruction: { type: 'string', description: 'Формулировка поручения владельца' },
           product: { type: 'string', description: 'Id продукта из products.json' },
           bump: { type: 'string', description: 'patch|minor|major для версии продукта' },
-          package: { type: 'string', description: 'Селектор исполнителя или навыка' },
+          package: { type: 'string', description: 'Пакет релиза: исполнитель или навык; можно список через запятую' },
+          all: { type: 'boolean', description: 'Выпустить весь dev, включая коммиты вне карточек' },
           no_review: { type: 'boolean', description: 'Выпустить без пакетного ревью' },
           reason: { type: 'string', description: 'Причина отказа от ревью' },
         }, ['as', 'instruction']),
@@ -1328,6 +1333,8 @@ export default Plugin.define({
           reason: { type: 'string' },
           since: { type: 'string' },
           path: { type: 'string' },
+          package: { type: 'string', description: 'Пакет релиза для ревью; можно список через запятую' },
+          all: { type: 'boolean', description: 'Ревью всех пакетов' },
           as: { type: 'string' },
           instruction: {
             type: 'string',

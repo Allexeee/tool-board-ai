@@ -4,7 +4,7 @@ import { release } from '../../core/release.ts'
 import { releaseProduct } from '../../core/product-release.ts'
 import type { BumpKind } from '../../core/version.ts'
 import type { Card } from '../../core/types.ts'
-import { boolFlag, stringFlag, type ParsedArgs } from '../args.ts'
+import { boolFlag, packageSelectors, stringFlag, type ParsedArgs } from '../args.ts'
 import { authorityFlags } from '../authority.ts'
 import { UserError } from '../errors.ts'
 import { ok } from '../output.ts'
@@ -25,8 +25,8 @@ export default async function command(args: ParsedArgs) {
       throw new UserError(3, '--bump: patch, minor или major')
     }
     if (product !== undefined && product !== '') {
-      if (stringFlag(args, 'package') !== undefined) {
-        throw new UserError(3, '--product и --package вместе не используются')
+      if (stringFlag(args, 'package') !== undefined || boolFlag(args, 'all')) {
+        throw new UserError(3, '--product не сочетается с --package и --all')
       }
       const result = releaseProduct(db, project.root, actor, product, {
         bump: bumpRaw as BumpKind | undefined,
@@ -42,7 +42,8 @@ export default async function command(args: ParsedArgs) {
     const result = release(db, project.root, actor, {
       noReview: boolFlag(args, 'no-review'),
       reason: stringFlag(args, 'reason'),
-      package: stringFlag(args, 'package'),
+      package: packageSelectors(args),
+      all: boolFlag(args, 'all'),
     }, basis)
     ok(result, formatRelease(result))
     return 0

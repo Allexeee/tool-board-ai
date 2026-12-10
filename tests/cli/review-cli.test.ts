@@ -196,12 +196,12 @@ test('второй review reopen через CLI требует владельц�
 test('review package: пустой пакет и запись без карточек', (t) => {
   const { root } = fixture(t)
   const empty = run(root, ['review', 'package', '--json'])
-  assert.equal(empty.code, 0, empty.err)
-  assert.deepEqual(JSON.parse(empty.out), [])
+  assert.equal(empty.code, 1)
+  assert.match(empty.err, /нечего/)
 
   const submit = run(root, ['review', 'package', '--verdict', 'done', '--reviewer', 'reviewer'])
-  assert.equal(submit.code, 2)
-  assert.match(submit.err, /пуст/)
+  assert.equal(submit.code, 1)
+  assert.match(submit.err, /нечего/)
 })
 
 test('review package: пустой cardId в findings.json — ошибка', (t) => {
