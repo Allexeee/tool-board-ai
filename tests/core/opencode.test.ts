@@ -433,6 +433,18 @@ test('плагин собирает аргументы run note, очереди 
   assert.deepEqual(buildArgs(source, 'reviewArgs')({ action: 'package', path: 'site' }), [
     'review', 'package', '--path', 'site',
   ])
+  assert.deepEqual(
+    buildArgs(source, 'reviewArgs')({ action: 'package', package: 'developer', all: true }),
+    ['review', 'package', '--package', 'developer', '--all'],
+  )
+  assert.deepEqual(
+    buildArgs(source, 'releaseArgs')({
+      as: 'developer',
+      instruction: 'выпускай всё',
+      all: true,
+    }),
+    ['release', '--as', 'developer', '--on-instruction', 'выпускай всё', '--all'],
+  )
   assert.deepEqual(buildArgs(source, 'backupArgs')({ action: 'export', format: 'md' }), [
     'export', '--format', 'md',
   ])

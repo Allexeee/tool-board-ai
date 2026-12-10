@@ -99,7 +99,7 @@ const COMMAND_HELP: Record<string, string> = {
   'review submit':
     'board review submit <ID> --plan done|failed [--acceptance done|failed] --verdict done|reopen --reviewer <id> --as <id> --note "..."',
   'review package':
-    'board review package [--since <ref>] [--verdict done|reopen --reviewer <id> --as <id> --note "..." --findings findings.json]',
+    'board review package [--since <ref>] [--path <dir>] [--package <name[,name]> | --all] [--verdict done|reopen --reviewer <id> --as <id> --note "..." --findings findings.json]',
   'review waive': 'board review waive <ID> --as <id> --on-instruction "..." --reason "..."',
   'idea add': 'board idea add "текст" [--title "..."] [--as <id>]',
   'idea list': 'board idea list [--json]',
@@ -117,7 +117,7 @@ const COMMAND_HELP: Record<string, string> = {
     'board acceptance rule add <name> [--include-group G] [--include-tag T] [--include-skill S] [--include-path P] [--exclude-tag T] ... | list | remove <name>',
   'acceptance check': 'board acceptance check <ID>',
   'card tag': 'board card tag add|remove|list <ID> [тег] [--as <id>]',
-  'release': 'board release --as <id> --on-instruction "..." [--product <id> [--bump patch|minor|major]] [--package <executor|skill>] [--no-review --reason "..."]',
+  'release': 'board release --as <id> --on-instruction "..." [--product <id> [--bump patch|minor|major]] [--package <name[,name]> | --all] [--no-review --reason "..."]',
   'product': 'board product add <id> --path <dir> [--version-file <file>] [--tag-prefix <prefix>] [--deploy "<cmd>"] | list | remove <id>',
   'deploy': 'board deploy <product> --as <id> --on-instruction "..." — выкатить последний тег продукта; --as owner действует сам',
   'bump': 'board bump patch|minor|major',

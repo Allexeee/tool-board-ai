@@ -12,6 +12,7 @@ import { bubbleAfterLeave, insertIntoQueue, parkWaiting, reorderQueue } from './
 import { getRun } from './runs.ts'
 import { listSteps } from './steps.ts'
 import { isAncestor, refreshMergeState } from './git.ts'
+import { chooseReleaseScope } from './packages.ts'
 import type { Card, Severity } from './types.ts'
 
 /** Находка ревью §9.6: severity + текст; skill/scope перекрывают наследуемое. */
@@ -149,16 +150,35 @@ export function listPackages(db: DatabaseSync): ReviewPackage[] {
 export function collectPackage(
   db: DatabaseSync,
   root: string,
-  options: { since?: string | null; path?: string | null } = {},
+  options: {
+    since?: string | null
+    path?: string | null
+    packages?: string | string[] | null
+    all?: boolean
+  } = {},
 ): PackageCard[] {
   const since = options.since?.trim() || null
   const scopedPath = options.path?.trim() || null
-  const cards = listCards(db)
+  const selectors =
+    options.packages === undefined || options.packages === null
+      ? []
+      : Array.isArray(options.packages)
+        ? options.packages
+        : [options.packages]
+
+  const base = listCards(db)
     .filter((card) => card.status === 'done' && card.mergeCommit !== null && card.revertedAt === null)
     .map((card) => refreshMergeState(db, root, card))
     .filter((card) =>
       card.inDev && (since ? !isAncestor(root, card.mergeCommit!, since) : !card.inMain),
     )
+    .sort((left, right) => left.id.localeCompare(right.id))
+
+  // Выбор пакета — до --since/--path и до отбрасывания уже покрытых ревью.
+  const scope = chooseReleaseScope(db, base, { packages: selectors, all: options.all })
+  const scoped = scope.mode === 'packages' ? scope.cards : base
+
+  const cards = scoped
     .filter((card) => !packageCovers(db, card.mergeCommit!))
     .filter(
       (card) =>
