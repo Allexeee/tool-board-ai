@@ -166,19 +166,22 @@ export function collectPackage(
         ? options.packages
         : [options.packages]
 
-  const base = listCards(db)
+  const inDev = listCards(db)
     .filter((card) => card.status === 'done' && card.mergeCommit !== null && card.revertedAt === null)
     .map((card) => refreshMergeState(db, root, card))
-    .filter((card) =>
-      card.inDev && (since ? !isAncestor(root, card.mergeCommit!, since) : !card.inMain),
-    )
+    .filter((card) => card.inDev)
     .sort((left, right) => left.id.localeCompare(right.id))
+  const packageCards = since === null ? inDev.filter((card) => !card.inMain) : inDev
 
   // Выбор пакета — до --since/--path и до отбрасывания уже покрытых ревью.
-  const scope = chooseReleaseScope(db, base, { packages: selectors, all: options.all })
-  const scoped = scope.mode === 'packages' ? scope.cards : base
+  const scope = chooseReleaseScope(db, packageCards, {
+    packages: selectors,
+    all: options.all,
+  })
+  const scoped = scope.mode === 'packages' ? scope.cards : packageCards
 
   const cards = scoped
+    .filter((card) => (since ? !isAncestor(root, card.mergeCommit!, since) : !card.inMain))
     .filter((card) => !packageCovers(db, card.mergeCommit!))
     .filter(
       (card) =>

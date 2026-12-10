@@ -18,7 +18,11 @@ import {
 import { compareSemver, parseSemver } from './version.ts'
 import { readSettings } from './settings.ts'
 import { hasReviewVerdict, hasReviewWaiver, packageCovers } from './review.ts'
-import { chooseReleaseScope, isUnreleasedDone } from './packages.ts'
+import {
+  chooseReleaseScope,
+  isUnreleasedDone,
+  selectReleaseCards,
+} from './packages.ts'
 import type { Card } from './types.ts'
 
 /** Версия проекта из package.path; явно заданный отсутствующий путь — ошибка. */
@@ -134,8 +138,22 @@ export function release(
   const selector =
     scope.mode === 'packages' ? scope.packages.map((item) => item.id).join(', ') : null
   const scoped = scope.mode === 'packages' ? scope.cards : fresh
+  // Гейты смотрят на весь пакет в dev, а cherry-pick — только на done-карточки.
+  const gateCards =
+    scope.mode === 'packages'
+      ? selectReleaseCards(
+          db,
+          fresh,
+          scope.packages.map((item) => item.id),
+        ).filter(
+          (card) =>
+            card.status !== 'frozen' &&
+            card.mergeCommit !== null &&
+            card.revertedAt === null,
+        )
+      : fresh
 
-  const inDevNotDone = scoped.filter(
+  const inDevNotDone = gateCards.filter(
     (card) =>
       card.inDev &&
       card.status !== 'done' &&
@@ -148,7 +166,7 @@ export function release(
     throw new UserError(2, `релиз заблокирован: в dev есть карточки не done: ${detail}`)
   }
 
-  const waitingAcceptance = scoped.filter(
+  const waitingAcceptance = gateCards.filter(
     (card) => card.inDev && card.status === 'acceptance' && card.revertedAt === null,
   )
   if (waitingAcceptance.length > 0) {
@@ -158,7 +176,7 @@ export function release(
 
   // Релиз блокируют только критичные находки: важные чинятся сразу, но не ждут.
   const severities = ['critical']
-  const selectedIds = new Set(scoped.map((card) => card.id))
+  const selectedIds = new Set(gateCards.map((card) => card.id))
   const byId = new Map(fresh.map((card) => [card.id, card]))
   const blocking = fresh.filter(
     (card) =>
