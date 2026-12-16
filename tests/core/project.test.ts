@@ -125,11 +125,16 @@ test('initProject создаёт docs/board и дописывает .gitignore �
   assert.equal(lines.filter((line) => line === '.worktrees/').length, 1)
   assert.ok(lines.includes('docs/board/Inter.ttf'))
   assert.equal(lines.filter((line) => line === '.drafts/').length, 1)
+  assert.equal(lines.filter((line) => line === 'drafts/').length, 1)
   assert.ok(lines.includes('.opencode/agents/board-reviewer.md'))
   assert.ok(lines.includes('.opencode/agents/auditor.md'))
   assert.ok(lines.includes('node_modules/'))
-  assert.match(readFileSync(join(root, '.drafts', 'README.md'), 'utf8'), /Черновики/)
-  assert.match(readFileSync(join(root, '.drafts', 'README.md'), 'utf8'), /в корне проекта/)
+  const draftsReadme = readFileSync(join(root, 'drafts', 'README.md'), 'utf8')
+  assert.match(draftsReadme, /Черновики/)
+  assert.match(draftsReadme, /drafts\/<тема>\/ от корня рабочего пространства/)
+  assert.match(draftsReadme, /\.worktrees\/<исполнитель>\/drafts\//)
+  assert.doesNotMatch(draftsReadme, /в корне проекта, не в рабочем дереве/)
+  assert.doesNotMatch(draftsReadme, /путь: \.drafts/)
 })
 
 test('initProject снимает старый хук toolbox-al и новый не ставит', (t) => {
