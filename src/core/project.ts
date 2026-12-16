@@ -83,6 +83,7 @@ const GITIGNORE_ENTRIES = [
   '.board/',
   '.worktrees/',
   '.drafts/',
+  'drafts/',
   '.opencode/agents/board-reviewer.md',
   '.opencode/agents/auditor.md',
   'docs/board/BACKLOG.md',
@@ -94,8 +95,10 @@ const DRAFTS_README = `# Черновики
 
 Личные рабочие материалы агентов. Папка не попадает в git.
 
-- путь: .drafts/<исполнитель>/<тема>/ в корне проекта, не в рабочем дереве
+- путь: drafts/<тема>/ от корня рабочего пространства (у исполнителя — его рабочее дерево, у владельца — корень проекта)
 - писать только в свой черновик, чужие — только читать
+- черновики исполнителей лежат в .worktrees/<исполнитель>/drafts/; владелец и ревьюер читают их только на чтение
+- старое .drafts/ остаётся вне git; новые черновики туда не кладём
 - финальные файлы копируются в проект и коммитятся обычным порядком
 - автоматической очистки нет
 `
@@ -244,15 +247,15 @@ export function initProject(
     created.push('docs/board/')
   }
 
-  const draftsDir = join(root, '.drafts')
+  const draftsDir = join(root, 'drafts')
   if (!existsSync(draftsDir)) {
     mkdirSync(draftsDir, { recursive: true })
-    created.push('.drafts/')
+    created.push('drafts/')
   }
   const draftsPointer = join(draftsDir, 'README.md')
   if (!existsSync(draftsPointer)) {
     writeFileSync(draftsPointer, DRAFTS_README, 'utf8')
-    created.push('.drafts/README.md')
+    created.push('drafts/README.md')
   }
 
   const dbPath = join(boardDir, 'board.db')

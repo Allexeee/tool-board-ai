@@ -95,6 +95,21 @@ test('закоммиченные .opencode файлы совпадают с ша
   assert.ok(eol(agents).includes(eol(AGENTS_BLOCK)), 'AGENTS.md: блок board совпадает')
 })
 
+test('правило черновиков — в своём рабочем пространстве, чужие только читать', () => {
+  const agents = readFileSync(new URL('../../AGENTS.md', import.meta.url), 'utf8')
+  const work = readFileSync(new URL('../../.opencode/skills/board-work/SKILL.md', import.meta.url), 'utf8')
+  for (const text of [agents, work]) {
+    assert.match(text, /Черновики — в своём рабочем пространстве: `drafts\/<тема>\/` от корня сессии/)
+    assert.match(text, /у исполнителя — его рабочее дерево, у владельца — корень проекта/)
+    assert.match(text, /\.worktrees\/<исполнитель>\/drafts\//)
+    assert.match(text, /чужие — только читай/)
+    assert.doesNotMatch(text, /\.drafts\/<исполнитель>\/<тема>\/` в корне проекта/)
+    assert.doesNotMatch(text, /`\.drafts\/<тема>\/` от корня сессии/)
+  }
+  const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8')
+  assert.match(readme, /`drafts\/<тема>\/` от корня рабочего пространства/)
+})
+
 test('документация открывает бэклог через browser.tabs.open, а не preview', () => {
   for (const file of ['AGENTS.md', '.opencode/skills/board-now/SKILL.md', 'README.md']) {
     const text = readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8')
@@ -861,6 +876,7 @@ test('разговор у brainstorming, исполнение Native: навык
   assert.match(skill, /block --reason/)
   assert.match(agents, /ask` сам статус не меняет/)
   assert.match(agents, /block --question/)
+  assert.match(agents, /вторую можно добавить к уже ждущей карточке/)
   assert.match(agents, /без субагентов-исполнителей/)
 })
 

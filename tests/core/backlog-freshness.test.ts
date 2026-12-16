@@ -41,22 +41,17 @@ test('ageLabel: все границы шкалы', () => {
     [2880, '2 дн.'],
     [4319, '2 дн.'],
     [4320, '3 дн.'],
-    [10079, '3 дн.'],
-    [10080, '1 нед.'],
-    [20159, '1 нед.'],
-    [20160, '2 нед.'],
-    [43199, '2 нед.'],
-    [43200, '1 мес.'],
-    [86399, '1 мес.'],
-    [86400, '2 мес.'],
-    [129599, '2 мес.'],
-    [129600, '3 мес.'],
-    [259199, '3 мес.'],
-    [259200, '6 мес.'],
-    [525599, '6 мес.'],
-    [525600, '1 год'],
-    [1051199, '1 год'],
-    [1051200, '2 года+'],
+    [10079, '6 дн.'],
+    [10080, '7 дн.'],
+    [20159, '13 дн.'],
+    [20160, '14 дн.'],
+    [43199, '29 дн.'],
+    [43200, '30 дн.'],
+    [86400, '60 дн.'],
+    [525600, '365 дн.'],
+    [1051199, '729 дн.'],
+    [1051200, '730 дн.'],
+    [2628000, '1825 дн.'],
   ]
   for (const [minutes, label] of cases) assert.equal(ageLabel(minutes), label, String(minutes))
 })
@@ -73,17 +68,43 @@ test('ageTitle: падежи точной фразы', () => {
     [1440, 'добавлена 1 день назад'],
     [2880, 'добавлена 2 дня назад'],
     [7200, 'добавлена 5 дней назад'],
-    [10080, 'добавлена 1 неделю назад'],
-    [20160, 'добавлена 2 недели назад'],
-    [50400, 'добавлена 5 недель назад'],
-    [43200, 'добавлена 4 недели назад'],
-    [86400, 'добавлена 2 месяца назад'],
-    [216000, 'добавлена 5 месяцев назад'],
-    [525600, 'добавлена 1 год назад'],
-    [1051200, 'добавлена 2 года назад'],
-    [2628000, 'добавлена 5 лет назад'],
+    [1440, 'добавлена 1 день назад'],
+    [2880, 'добавлена 2 дня назад'],
+    [7200, 'добавлена 5 дней назад'],
+    [10080, 'добавлена 7 дней назад'],
+    [15840, 'добавлена 11 дней назад'],
+    [30240, 'добавлена 21 день назад'],
+    [43200, 'добавлена 30 дней назад'],
+    [525600, 'добавлена 365 дней назад'],
+    [1051200, 'добавлена 730 дней назад'],
+    [2628000, 'добавлена 1825 дней назад'],
   ]
   for (const [minutes, title] of cases) assert.equal(ageTitle(minutes), title, String(minutes))
+})
+
+test('возраст в браузере совпадает с сервером', (t) => {
+  const board = makeBoard()
+  t.after(board.close)
+  const html = renderBacklogPage(buildBacklog(board.db, REFERENCE))
+  const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+    .map((match) => match[1])
+    .find((text) => text.includes('function ageLabel('))
+  assert.ok(script, 'в странице есть скрипт с возрастом')
+  const start = script.indexOf('function plural(')
+  const end = script.indexOf('function recalcAges(')
+  assert.ok(start >= 0 && end > start, 'функции возраста — одним блоком')
+  const browser = new Function(`${script.slice(start, end)}; return { ageLabel, ageTitle }`)() as {
+    ageLabel: (minutes: number) => string
+    ageTitle: (minutes: number) => string
+  }
+  const probes = [
+    0, 1, 59, 60, 1439, 1440, 2879, 2880, 10080, 20160, 43199, 43200, 525600, 1051200,
+    2628000,
+  ]
+  for (const minutes of probes) {
+    assert.equal(browser.ageLabel(minutes), ageLabel(minutes), `ageLabel ${minutes}`)
+    assert.equal(browser.ageTitle(minutes), ageTitle(minutes), `ageTitle ${minutes}`)
+  }
 })
 
 test('freshnessByAge: 0/1/равные возраста и 5 полос', () => {
