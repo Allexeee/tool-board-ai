@@ -349,17 +349,7 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
     if (minutes < 480) return '4 ч'
     if (minutes < 720) return '8 ч'
     if (minutes < 1440) return '12 ч'
-    if (minutes < 2880) return '1 дн.'
-    if (minutes < 4320) return '2 дн.'
-    if (minutes < 10080) return '3 дн.'
-    if (minutes < 20160) return '1 нед.'
-    if (minutes < 43200) return '2 нед.'
-    if (minutes < 86400) return '1 мес.'
-    if (minutes < 129600) return '2 мес.'
-    if (minutes < 259200) return '3 мес.'
-    if (minutes < 525600) return '6 мес.'
-    if (minutes < 1051200) return '1 год'
-    return '2 года+'
+    return Math.floor(minutes / 1440) + ' дн.'
   }
   function ageTitle(minutes) {
     if (minutes < 1) return 'добавлена только что'
@@ -367,12 +357,7 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
     var hours = Math.floor(minutes / 60)
     if (hours < 24) return 'добавлена ' + ago(hours, ['час', 'часа', 'часов'])
     var days = Math.floor(hours / 24)
-    if (days < 7) return 'добавлена ' + ago(days, ['день', 'дня', 'дней'])
-    var weeks = Math.floor(days / 7)
-    if (weeks < 5) return 'добавлена ' + ago(weeks, ['неделю', 'недели', 'недель'])
-    var months = Math.floor(days / 30)
-    if (months < 12) return 'добавлена ' + ago(months, ['месяц', 'месяца', 'месяцев'])
-    return 'добавлена ' + ago(Math.floor(days / 365), ['год', 'года', 'лет'])
+    return 'добавлена ' + ago(days, ['день', 'дня', 'дней'])
   }
   function recalcAges() {
     var now = Date.now()
