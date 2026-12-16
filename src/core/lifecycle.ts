@@ -489,8 +489,8 @@ export function ownerDone(
 /**
  * Ожидание вместо blocked. `question` требует открытый вопрос и держит карточку
  * до ответа на все; `reason` — внешнее событие с текстом. Обе причины могут
- * быть одновременно. Карточка сохраняет место, задачу снимает с забега,
- * запрос оставляет в забеге.
+ * быть одновременно, в том числе у уже ждущей карточки. Карточка сохраняет
+ * место, задачу снимает с забега, запрос оставляет в забеге.
  */
 export function blockCard(
   db: DatabaseSync,
@@ -507,9 +507,10 @@ export function blockCard(
     }
 
     const blockable =
-      card.phase === 'request'
+      card.status === 'waiting' ||
+      (card.phase === 'request'
         ? BLOCKABLE_REQUEST.includes(card.status)
-        : BLOCKABLE_TASK.includes(card.status)
+        : BLOCKABLE_TASK.includes(card.status))
     if (!blockable) {
       throw new UserError(3, `карточку ${card.id} в статусе ${card.status} нельзя поставить ждать`)
     }
@@ -521,6 +522,34 @@ export function blockCard(
     }
 
     const at = nowIso()
+    const eventNote = [question ? 'ответ' : null, reason === '' ? null : `внешнее: ${reason}`]
+      .filter(Boolean)
+      .join(' · ')
+
+    // Уже ждущей карточке добавляем недостающую причину, не трогая место и
+    // действующие причины.
+    if (card.status === 'waiting') {
+      const sets = ['updated_at = ?']
+      const params: string[] = [at]
+      if (question) sets.push('wait_answer = 1')
+      if (reason !== '') {
+        sets.push('wait_external = 1', 'waiting_note = ?')
+        params.push(reason)
+      }
+      params.push(card.id)
+      db.prepare(`update cards set ${sets.join(', ')} where id = ?`).run(...params)
+      const updated = getCard(db, card.id)!
+      appendEvent(db, {
+        type: 'card.waiting',
+        actor,
+        subject: card.id,
+        before: card,
+        after: updated,
+        note: eventNote,
+      })
+      return updated
+    }
+
     const runId = card.phase === 'request' ? card.runId : null
     db.prepare(
       `update cards set status = 'waiting', holder = null,
@@ -547,9 +576,7 @@ export function blockCard(
       subject: card.id,
       before: card,
       after: updated,
-      note: [question ? 'ответ' : null, reason === '' ? null : `внешнее: ${reason}`]
-        .filter(Boolean)
-        .join(' · '),
+      note: eventNote,
     })
     return updated
   })
