@@ -106,8 +106,8 @@ board now
 - `.opencode/agents/board-reviewer.md` — локальный read-only ревьюер на
   default-варианте модели (в git не попадает);
 - блок `board` в `AGENTS.md`;
-- каталог `.drafts/` для личных черновиков агентов — вне git;
-- записи `.board/`, `.worktrees/`, `.drafts/` в `.gitignore`.
+- черновики агентов — `drafts/<тема>/` от корня рабочего пространства (у исполнителя — его рабочее дерево, у владельца — корень проекта), вне git;
+- записи `.board/`, `.worktrees/`, `drafts/` и `.drafts/` в `.gitignore`.
 
 Скелет нужно закоммитить: `finish` мержит в `dev` и требует чистое основное
 дерево. `.board/` в git не попадает, `main` меняется только `release`.
