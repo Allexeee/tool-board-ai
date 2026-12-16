@@ -876,6 +876,7 @@ test('разговор у brainstorming, исполнение Native: навык
   assert.match(skill, /block --reason/)
   assert.match(agents, /ask` сам статус не меняет/)
   assert.match(agents, /block --question/)
+  assert.match(agents, /вторую можно добавить к уже ждущей карточке/)
   assert.match(agents, /без субагентов-исполнителей/)
 })
 

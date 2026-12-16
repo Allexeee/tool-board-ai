@@ -196,7 +196,7 @@ board run note RUN-1 --text "итоги прохода" --as developer
 
 `take` создаёт ветку `card/UI-1` и worktree `.worktrees/developer`; `finish` проверяет `scope` и мержит ветку в `dev` (`--no-ff`), затем ставит `review` или `done`. Worktree самодостаточен: доска подтягивает submodule `tools/board`; если не удалось, ошибка называет путь и ручное действие, а `doctor` предупреждает. Дрейф указателя submodule чинится при взятии; конфликт `U` — понятная ошибка. Грязный только по `tools/board` основной worktree не блокирует `finish`; остальные файлы блокируют. Если `runReview.mode != none`, `finish` отправляет в review все карточки забега, включая `review_required=false`. Если plan требует нового файла, `card scope add` расширяет scope у карточки в работе; если нового поведения или acceptance — `block`/`ask`, затем `card amend` и повторное утверждение.
 
-`ask` сам статус не меняет. Чтобы карточка ждала, `block UI-1 --as developer --question` (нужен открытый вопрос) или `block UI-1 --as developer --reason "внешнее событие"`; причины сочетаются. `unblock UI-1 --as developer` снимает только внешнее ожидание, ответ на последний вопрос — ожидание ответа. `ask UI-1 "вопрос" --as developer --block` — синоним `ask` + `block --question`. Ответ — `answer UI-1 "ответ"`.
+`ask` сам статус не меняет. Чтобы карточка ждала, `block UI-1 --as developer --question` (нужен открытый вопрос) или `block UI-1 --as developer --reason "внешнее событие"`; причины сочетаются, вторую можно добавить к уже ждущей карточке. `unblock UI-1 --as developer` снимает только внешнее ожидание, ответ на последний вопрос — ожидание ответа. `ask UI-1 "вопрос" --as developer --block` — синоним `ask` + `block --question`. Ответ — `answer UI-1 "ответ"`.
 
 ## Ревью
 
