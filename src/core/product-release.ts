@@ -57,6 +57,72 @@ function treeFiles(root: string, ref: string, path: string): string[] {
     .filter(Boolean)
 }
 
+function normalizePath(path: string): string {
+  return path.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '')
+}
+
+function withinProduct(path: string, productPath: string): boolean {
+  const clean = normalizePath(path)
+  const root = normalizePath(productPath)
+  if (root === '' || root === '.') return true
+  return clean === root || clean.startsWith(`${root}/`)
+}
+
+function productSubmodule(root: string, ref: string, path: string): string | null {
+  const lines = runGit(root, ['ls-tree', '-r', ref, '--', path])
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+  for (const line of lines) {
+    if (!line.startsWith('160000 ')) continue
+    const parts = line.split(/\s+/)
+    return parts[parts.length - 1] ?? path
+  }
+  return null
+}
+
+function mergeMainIntoDev(root: string, main: string, tag: string, productPath: string): void {
+  try {
+    runGit(root, ['merge', '--no-ff', main, '-m', `merge ${tag}`])
+    return
+  } catch (error) {
+    let conflicts: string[] = []
+    try {
+      conflicts = runGit(root, ['diff', '--name-only', '--diff-filter=U'])
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)
+    } catch {
+      conflicts = []
+    }
+    if (conflicts.length === 0) {
+      const detail = error instanceof Error ? error.message : String(error)
+      throw new UserError(2, `не удалось влить main в dev: ${detail}`)
+    }
+    const outside = conflicts.filter((file) => !withinProduct(file, productPath))
+    if (outside.length > 0) {
+      try {
+        runGit(root, ['merge', '--abort'])
+      } catch {
+        /* merge уже прерван */
+      }
+      throw new UserError(
+        2,
+        `конфликт вне папки продукта ${productPath}: ${outside.join(', ')} — изменения dev сохранены, нужно ручное решение`,
+      )
+    }
+    for (const file of conflicts) {
+      try {
+        runGit(root, ['checkout', '--theirs', '--', file])
+      } catch {
+        runGit(root, ['rm', '-f', '--ignore-unmatch', '--', file])
+      }
+    }
+    runGit(root, ['add', '--', ...conflicts])
+    runGit(root, ['commit', '-m', `merge ${tag}`])
+  }
+}
+
 /**
  * Релиз одного продукта: короткая release/<id> от main, в неё переносится
  * только папка продукта из dev, версия/CHANGELOG поднимаются на ветке,
@@ -167,8 +233,19 @@ export function releaseProduct(
   if (devFiles.length === 0) {
     throw new UserError(3, `path ${product.path} не найден в ${dev}`)
   }
+  const submodule =
+    productSubmodule(root, dev, product.path) ?? productSubmodule(root, main, product.path)
+  if (submodule) {
+    throw new UserError(
+      3,
+      `продукт ${product.id}: подмодуль ${submodule} внутри ${product.path} не поддерживается`,
+    )
+  }
 
+  const mainBefore = runGit(root, ['rev-parse', main])
   let commit = ''
+  let mainMerged = false
+  let tagCreated = false
   try {
     runGit(root, ['checkout', '-b', releaseBranch, main])
     runGit(root, ['checkout', dev, '--', product.path])
@@ -204,31 +281,11 @@ export function releaseProduct(
     runGit(root, ['checkout', main])
     runGit(root, ['merge', '--no-ff', releaseBranch, '-m', `release ${tag}`])
     commit = runGit(root, ['rev-parse', 'HEAD'])
+    mainMerged = true
     if (!tagRelease(root, version, commit, product.tagPrefix)) {
       throw new UserError(2, `тег ${tag} уже существует`)
     }
-    runGit(root, ['branch', '-D', releaseBranch])
-
-    try {
-      runGit(root, ['checkout', dev])
-      // Продукт пришёл на release-ветку из dev, поэтому main→dev даёт
-      // add/add на файлах продукта. Для продукта выигрывает выпущенная main.
-      runGit(root, ['merge', '--no-ff', '-X', 'theirs', main, '-m', `merge ${tag}`])
-    } catch (error) {
-      try {
-        runGit(root, ['merge', '--abort'])
-      } catch {
-        /* не merge */
-      }
-      try {
-        runGit(root, ['checkout', original])
-      } catch {
-        /* ветку вернуть не удалось */
-      }
-      const detail = error instanceof Error ? error.message : String(error)
-      throw new UserError(2, `main выпущен ${tag}, но ${dev} не обновлён: ${detail}`)
-    }
-    runGit(root, ['checkout', original])
+    tagCreated = true
 
     appendEvent(db, {
       type: 'product.released',
@@ -249,13 +306,47 @@ export function releaseProduct(
       })
     }
 
-    return { product, version, tag, commit }
-  } catch (error) {
-    if (commit === '') {
+    runGit(root, ['branch', '-D', releaseBranch])
+
+    try {
+      runGit(root, ['checkout', dev])
+      mergeMainIntoDev(root, main, tag, product.path)
+      runGit(root, ['checkout', original])
+    } catch (error) {
       try {
         runGit(root, ['merge', '--abort'])
       } catch {
-        /* не merge */
+        /* не merge или уже прерван */
+      }
+      try {
+        runGit(root, ['checkout', original])
+      } catch {
+        /* ветку вернуть не удалось */
+      }
+      const detail = error instanceof Error ? error.message : String(error)
+      throw new UserError(2, `main выпущен ${tag}, но ${dev} не обновлён: ${detail}`)
+    }
+
+    return { product, version, tag, commit }
+  } catch (error) {
+    if (!tagCreated) {
+      if (mainMerged) {
+        try {
+          runGit(root, ['checkout', main])
+        } catch {
+          /* уже на main */
+        }
+        try {
+          runGit(root, ['reset', '--hard', mainBefore])
+        } catch {
+          /* main уже откатан */
+        }
+      } else {
+        try {
+          runGit(root, ['merge', '--abort'])
+        } catch {
+          /* не merge */
+        }
       }
       try {
         runGit(root, ['checkout', original])
