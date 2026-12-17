@@ -192,5 +192,46 @@ test('HTML-бэклог: счётчики сверху, сводка по ста
   assert.match(html, /board-counters-open/)
   assert.match(html, /saveCountersOpen/)
   assert.match(html, /restoreCountersOpen/)
+  assert.match(html, /class="counter-group status-ready" data-counter-group="ready"/)
+  assert.match(html, /class="counter-group status-done" data-counter-group="done"/)
+  assert.match(
+    html,
+    /counter-group-label">В очереди<\/span><span class="counter-group-count">1<\/span>/,
+  )
+  const readyGroup = html.slice(
+    html.indexOf('data-counter-group="ready"'),
+    html.indexOf('data-counter-group="done"'),
+  )
+  assert.match(readyGroup, /class="counter-card status-ready"/)
+  assert.match(readyGroup, /Сделать сайт/)
+  assert.doesNotMatch(readyGroup, /Выпустить сайт/)
+  const doneGroup = html.slice(html.indexOf('data-counter-group="done"'))
+  assert.match(doneGroup, /class="counter-card status-done"/)
+  assert.match(doneGroup, /Выпустить сайт/)
+  assert.match(html, /class="counter-card status-review"/)
+  assert.match(html, /\.counter-card\.status-ready[^}]*--row: #34d399/)
+  assert.match(html, /\.counter-group\.status-ready[^}]*--row: #34d399/)
   assert.ok(html.indexOf('counters-section') < html.indexOf('Задачи для dev'))
+})
+
+test('счётчик: неизвестный статус не ломает HTML и остаётся нейтральным', (t) => {
+  const board = makeBoard()
+  t.after(board.close)
+  const card = seedCard(board.db, {
+    phase: 'task',
+    status: 'ready',
+    skill: 'dev',
+    title: 'Странная карточка',
+  })
+  board.db.prepare("update cards set status = 'weird' where id = ?").run(card.id)
+  createCounter(board.db, { name: 'Тест', actor: 'developer' })
+  includeCounterCard(board.db, { name: 'Тест', cardId: card.id, actor: 'developer' })
+
+  const data = buildBacklog(board.db)
+  const counter = data.counters.find((item) => item.name === 'Тест')!
+  assert.equal(counter.counts[0].label, 'weird')
+  const html = renderBacklogPage(data)
+  assert.match(html, /class="counter-card status-weird"/)
+  assert.match(html, /data-counter-group="weird"/)
+  assert.doesNotMatch(html, /\.counter-card\.status-weird/)
 })
