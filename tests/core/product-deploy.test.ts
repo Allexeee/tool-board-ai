@@ -284,6 +284,10 @@ test('deployProduct: таймаут убивает команду, пишет re
     () => deployProduct(db, root, 'owner', 'site', undefined, -1),
     /--timeout/,
   )
+  assert.throws(
+    () => deployProduct(db, root, 'owner', 'site', undefined, 2_147_484),
+    /--timeout/,
+  )
 })
 
 test('deployProduct: незапустившаяся команда даёт started=false, code=null и причину', (t) => {

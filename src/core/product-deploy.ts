@@ -146,6 +146,9 @@ export function deployProduct(
   if (!Number.isFinite(timeoutSec) || !Number.isInteger(timeoutSec) || timeoutSec < 0) {
     throw new UserError(3, '--timeout: нужно целое число секунд >= 0')
   }
+  if (timeoutSec > 2_147_483) {
+    throw new UserError(3, '--timeout: не больше 2147483 секунд')
+  }
   if (!isRepo(root)) throw new UserError(3, `деплой требует git-репозиторий: ${root}`)
 
   const product = readProducts(root).find((item) => item.id === productId)
@@ -241,8 +244,14 @@ export function deployProduct(
       outcome?.error ??
       (outerError && !timedOut
         ? { code: outerError.code ?? 'spawn', message: outerError.message }
-        : null)
+        : !outcome
+          ? {
+              code: 'no-result',
+              message: detail || wrapper.stderr?.trim() || 'обёртка деплоя не вернула результат',
+            }
+          : null)
     const status = outcome?.status ?? null
+    const signal = outcome?.signal ?? null
 
     if (timedOut) {
       appendEvent(db, {
@@ -292,6 +301,52 @@ export function deployProduct(
       throw new UserError(2, `деплой ${product.id} из ${tag} не запустился: ${message}`)
     }
 
+    if (status === null && signal !== null) {
+      appendEvent(db, {
+        type: 'product.deploy.failed',
+        actor,
+        subject: product.id,
+        after: {
+          tag,
+          version,
+          commit,
+          code: null,
+          started: true,
+          reason: 'signal',
+          signal,
+          command,
+        },
+        note: detail || undefined,
+        basis: authority,
+      })
+      throw new UserError(
+        2,
+        `деплой ${product.id} из ${tag} прерван сигналом ${signal}` +
+          (detail ? `: ${detail}` : ''),
+      )
+    }
+
+    if (status === null) {
+      const message = detail || 'процесс не вернул код завершения'
+      appendEvent(db, {
+        type: 'product.deploy.failed',
+        actor,
+        subject: product.id,
+        after: {
+          tag,
+          version,
+          commit,
+          code: null,
+          started: false,
+          reason: 'no-result',
+          command,
+        },
+        note: message,
+        basis: authority,
+      })
+      throw new UserError(2, `деплой ${product.id} из ${tag} не дал результата: ${message}`)
+    }
+
     if (status !== 0) {
       appendEvent(db, {
         type: 'product.deploy.failed',
@@ -311,7 +366,7 @@ export function deployProduct(
       })
       throw new UserError(
         2,
-        `деплой ${product.id} из ${tag} завершился с кодом ${status ?? 'нет'}` +
+        `деплой ${product.id} из ${tag} завершился с кодом ${status}` +
           (detail ? `: ${detail}` : ''),
       )
     }
