@@ -39,47 +39,47 @@ function open(dir: string) {
   return openDb(join(dir, '.board', 'board.db'))
 }
 
-test('now --json: по умолчанию вкладка 0 с задачами владельца', (t) => {
+test('now --json: без номера — вкладка 1 с указанным агентом', (t) => {
   const dir = project(t)
   const db = open(dir)
-  seedCard(db, { phase: 'task', status: 'approval', skill: 'dev', importance: 3, urgency: 2 })
-  seedCard(db, { skill: 'owner', status: 'ready', title: 'Моя задача' })
+  seedExecutor(db, { id: 'developer', skills: ['dev'] })
+  seedCard(db, { phase: 'task', status: 'in_progress', holder: 'developer', skill: 'dev' })
   db.close()
 
-  const data = json(dir, ['now'])
-  assert.equal(data.view, 0)
+  const data = json(dir, ['now', '--as', 'developer'])
+  assert.equal(data.view, 1)
+  assert.equal(data.executor, 'developer')
   assert.equal(typeof data.header.doneToday, 'number')
   assert.equal(typeof data.header.doneLast12h, 'number')
   assert.equal(typeof data.header.devAhead, 'number')
-  assert.equal(data.approvals.length, 1)
-  assert.equal(data.ownerCards.length, 1)
+  assert.equal('approvals' in data, false)
+  assert.equal('ownerCards' in data, false)
 })
 
-test('now печатает вкладку 0 по умолчанию', (t) => {
+test('now печатает вкладку 1 и требует --as для 1–2, а now 0 ведёт в HTML-бэклог', (t) => {
   const dir = project(t)
   const db = open(dir)
-  seedCard(db, { skill: 'owner', status: 'ready', title: 'Моя задача' })
+  seedExecutor(db, { id: 'developer', skills: ['dev'] })
   db.close()
 
-  const out = run(dir, ['now'])
+  const noAs = run(dir, ['now'])
+  assert.equal(noAs.code, 3)
+  assert.match(noAs.err, /--as/)
+
+  const zero = run(dir, ['now', '0'])
+  assert.equal(zero.code, 3)
+  assert.match(zero.err, /HTML-бэклог/)
+
+  const out = run(dir, ['now', '--as', 'developer'])
   assert.equal(out.code, 0, out.err)
-  assert.match(out.out, /\[0\] ЗАДАЧИ ДЛЯ МЕНЯ/)
-  assert.match(out.out, /ЗАДАЧИ \(1\)/)
-  assert.doesNotMatch(out.out, /owner/)
+  assert.match(out.out, /\[1\] МОИ ЗАДАЧИ/)
 })
 
-test('now 0 --json: утвердить, задачи владельца и вопросы', (t) => {
+test('now 0 --json: ошибка с подсказкой про HTML-бэклог', (t) => {
   const dir = project(t)
-  const db = open(dir)
-  seedCard(db, { phase: 'task', status: 'approval', skill: 'dev', importance: 3, urgency: 2 })
-  seedCard(db, { skill: 'owner', status: 'ready' })
-  db.close()
-
-  const data = json(dir, ['now', '0'])
-  assert.equal(data.view, 0)
-  assert.equal(data.approvals.length, 1)
-  assert.equal(data.ownerCards.length, 1)
-  assert.ok(Array.isArray(data.questions))
+  const result = run(dir, ['now', '0', '--json'])
+  assert.equal(result.code, 3)
+  assert.match(result.err, /HTML-бэклог/)
 })
 
 test('now 1 --json: только задачи указанного агента, без забегов', (t) => {
@@ -200,11 +200,11 @@ test('now не печатает ANSI в пайпе и в --json', (t) => {
   seedCard(db, { phase: 'task', status: 'in_progress', holder: 'developer' })
   db.close()
 
-  const pipe = run(dir, ['now', '2'])
+  const pipe = run(dir, ['now', '2', '--as', 'developer'])
   assert.equal(pipe.code, 0, pipe.err)
   assert.doesNotMatch(pipe.out, ANSI)
 
-  const asJson = run(dir, ['now', '2', '--json'])
+  const asJson = run(dir, ['now', '2', '--as', 'developer', '--json'])
   assert.equal(asJson.code, 0, asJson.err)
   assert.doesNotMatch(asJson.out, ANSI)
 })

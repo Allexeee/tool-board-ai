@@ -1,4 +1,4 @@
-import type { BacklogCounter, BacklogData, BacklogRow } from './backlog.ts'
+import type { BacklogCounter, BacklogData, BacklogOwnerPanel, BacklogRow } from './backlog.ts'
 import { STATUS_LABEL } from './status-labels.ts'
 
 /** Цвета строк и легенды: один источник, чтобы расшифровка не расходилась с таблицей. */
@@ -184,6 +184,17 @@ td.age {
 }
 .legend .fresh { margin-right: 0; }
 .legend .freshness-scale { flex-direction: row; flex-wrap: wrap; gap: 10px; }
+.owner-panel { margin-top: 22px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.owner-panel h2 { margin-bottom: 10px; }
+.owner-body { display: flex; flex-direction: column; gap: 12px; }
+.owner-block h3 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 700; }
+.owner-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; font-size: 14px; }
+.owner-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.owner-list .owner-id { font-family: "IBM Plex Mono", "SF Mono", Consolas, monospace; color: var(--muted); font-size: 12px; }
+.owner-list .owner-question-text { overflow-wrap: anywhere; }
+.owner-list .owner-question-meta { color: var(--muted); font-size: 12px; }
+.owner-counts { display: flex; flex-wrap: wrap; gap: 8px; }
+.owner-count { color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 1px 8px; font-size: 12px; }
 .counters-section { margin-top: 22px; }
 .counters { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
 .counter { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
@@ -276,6 +287,71 @@ function ageCell(item: BacklogRow): string {
     `<td class="age">${dot}<span class="age-label" data-created="${esc(item.createdAt)}" ` +
     `data-fresh="${esc(item.freshnessTitle)}" title="${esc(title)}">${esc(item.ageLabel)}</span></td>`
   )
+}
+
+function ownerPanelBlock(panel: BacklogOwnerPanel): string | null {
+  const hasAny =
+    panel.questions.length > 0 ||
+    panel.approvals.length > 0 ||
+    panel.acceptances.length > 0 ||
+    panel.ownerCards.length > 0 ||
+    panel.counts.review > 0 ||
+    panel.counts.acceptance > 0 ||
+    panel.counts.deferred > 0
+  if (!hasAny) return null
+
+  const blocks: string[] = []
+  const cardLine = (card: BacklogOwnerPanel['approvals'][number]): string =>
+    `<li><span class="owner-id">${esc(card.id)}</span><span>${esc(card.title)}</span>` +
+    `<span class="status-badge status-${esc(card.statusKey)}">${esc(card.status)}</span>` +
+    (card.importance !== null || card.urgency !== null
+      ? `<span class="owner-question-meta">важность ${card.importance ?? 0}, срочность ${card.urgency ?? 0}</span>`
+      : '') +
+    '</li>'
+
+  if (panel.questions.length > 0) {
+    blocks.push(
+      `<div class="owner-block owner-questions"><h3>Вопросы (${panel.questions.length})</h3><ul class="owner-list">` +
+        panel.questions
+          .map(
+            (question) =>
+              `<li><span class="owner-id">${esc(question.cardId)}</span>` +
+              (question.cardTitle ? `<span>${esc(question.cardTitle)}</span>` : '') +
+              `<span class="owner-question-text">${esc(question.text)}</span>` +
+              `<span class="owner-question-meta">спрашивает ${esc(question.author)} · ` +
+              `<span class="age-label" data-created="${esc(question.createdAt)}" ` +
+              `title="${esc(question.ageTitle)}">${esc(question.ageLabel)}</span></span></li>`,
+          )
+          .join('') +
+        '</ul></div>',
+    )
+  }
+  if (panel.approvals.length > 0) {
+    blocks.push(
+      `<div class="owner-block owner-approvals"><h3>Подтверждения (${panel.approvals.length})</h3>` +
+        `<ul class="owner-list">${panel.approvals.map(cardLine).join('')}</ul></div>`,
+    )
+  }
+  if (panel.acceptances.length > 0) {
+    blocks.push(
+      `<div class="owner-block owner-acceptances"><h3>Приёмка (${panel.acceptances.length})</h3>` +
+        `<ul class="owner-list">${panel.acceptances.map(cardLine).join('')}</ul></div>`,
+    )
+  }
+  if (panel.ownerCards.length > 0) {
+    blocks.push(
+      `<div class="owner-block owner-cards"><h3>Задачи владельца (${panel.ownerCards.length})</h3>` +
+        `<ul class="owner-list">${panel.ownerCards.map(cardLine).join('')}</ul></div>`,
+    )
+  }
+  blocks.push(
+    `<div class="owner-counts">` +
+      `<span class="owner-count">На ревью: ${panel.counts.review}</span>` +
+      `<span class="owner-count">Ждут приёмки: ${panel.counts.acceptance}</span>` +
+      `<span class="owner-count">Отложено: ${panel.counts.deferred}</span>` +
+      `</div>`,
+  )
+  return `<section class="owner-panel"><h2>Владельцу</h2><div class="owner-body">${blocks.join('')}</div></section>`
 }
 
 function counterBlock(item: BacklogCounter): string {
@@ -561,6 +637,8 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
 })()
 </script>`
   const parts: string[] = []
+  const ownerPanel = ownerPanelBlock(data.ownerPanel)
+  if (ownerPanel) parts.push(ownerPanel)
   if (data.counters.length > 0) {
     parts.push(
       `<section class="counters-section"><h2>Счётчики</h2>` +

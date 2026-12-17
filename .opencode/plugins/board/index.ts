@@ -580,7 +580,7 @@ export default Plugin.define({
       if (boardConnected) {
         event.system.push({
           type: 'text',
-          text: 'В проекте подключена доска карточек. Правила — в AGENTS.md. Не говори, что не знаком с доской: сначала посмотри её состояние через board_now 0. В чат — простой язык без команд и внутренних параметров.',
+          text: 'В проекте подключена доска карточек. Правила — в AGENTS.md. Не говори, что не знаком с доской: сначала посмотри её состояние через board_now 1 с --as <исполнитель>. Владельцу — HTML-бэклог. В чат — простой язык без команд и внутренних параметров.',
         })
       }
       event.system.push({
@@ -606,11 +606,23 @@ export default Plugin.define({
 
       editor.add({
         name: 'now',
-        description: 'Доска: открытые карточки, забеги, что ждёт владельца',
+        description: 'Доска: задачи агента (вкладки 1–3), очередь и забеги; владельцу — HTML-бэклог',
         input: schema({ tab: { type: 'string' }, as: { type: 'string' }, mine: { type: 'boolean' } }),
         execute: (input, context) => {
-          const args = []
-          if (input.tab) args.push(input.tab)
+          const tab = input.tab ?? '1'
+          if (tab === '0') {
+            return {
+              content: 'now 0 больше не для владельца: владельцу — HTML-бэклог',
+              isError: true,
+            }
+          }
+          if ((tab === '1' || tab === '2') && !input.as) {
+            return {
+              content: 'для now 1 и 2 нужен --as <исполнитель>',
+              isError: true,
+            }
+          }
+          const args = [tab]
           if (input.mine) args.push('--mine')
           flag(args, 'as', input.as)
           return withJson(call(ctx, ['now', ...args], context), compactNow)
