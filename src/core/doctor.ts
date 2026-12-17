@@ -273,7 +273,7 @@ function checkWorktrees(root: string, warnings: string[]): void {
           warnings.push(
             `worktree ${path}: конфликт submodule tools/board; разрешите его вручную (git status)`,
           )
-        } else if (code[1] === 'm' || code[1] === '?' || code[0] === '?') {
+        } else if (code[0] === 'M' || code[1] === 'm' || code[1] === 'M' || code[1] === '?' || code[0] === '?') {
           warnings.push(
             `worktree ${path}: submodule tools/board грязный; ` +
               'закоммитьте или откатите изменения в нём',
