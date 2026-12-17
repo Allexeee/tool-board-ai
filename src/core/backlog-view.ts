@@ -24,7 +24,7 @@ const ROW_STYLE = ROW_COLORS.map(
 
 const COUNTER_STYLE = ROW_COLORS.map(
   (item) =>
-    `.counter-card.status-${item.status}, .counter-group.status-${item.status}, .counter-pill.status-${item.status} { --row: ${item.color}; }`,
+    `.counter-card.status-${item.status}, .counter-group.status-${item.status}, .counter-pill.status-${item.status}, .status-badge.status-${item.status} { --row: ${item.color}; }`,
 ).join('\n')
 
 /** Пять оттенков свежести: от самого давнего к самому свежему. */
@@ -83,6 +83,7 @@ td { padding: 12px 16px; border-bottom: 1px solid var(--line); vertical-align: t
 tr:last-child td { border-bottom: none; }
 td.id { font-family: "IBM Plex Mono", "SF Mono", Consolas, monospace; font-size: 20px; color: var(--text); white-space: nowrap; }
 td.status { white-space: nowrap; }
+.status-badge { display: inline-block; color: var(--row, var(--muted)); border: 1px solid color-mix(in srgb, var(--row, var(--line)) 45%, var(--line)); background: color-mix(in srgb, var(--row, var(--line)) 10%, transparent); border-radius: 4px; padding: 1px 8px; font-size: 13px; line-height: 1.45; white-space: nowrap; }
 tr.status-approval td.status,
 tr.status-acceptance td.status {
   font-size: 17px;
@@ -132,8 +133,6 @@ td.reason .clamp2 { max-width: 28ch; }
 .deferred details > summary:hover { color: var(--accent); }
 .deferred details:not([open]) > table { display: none; }
 ${ROW_STYLE}
-tr[class*="status-"] td { background: color-mix(in srgb, var(--row) 7%, var(--panel)); }
-tr[class*="status-"] td:first-child { box-shadow: inset 3px 0 0 var(--row); }
 .legend { margin-top: 28px; }
 .legend ul {
   list-style: none;
@@ -195,7 +194,7 @@ td.age {
 .counter summary:hover .counter-name { color: var(--accent); }
 .counter-name { font-weight: 600; }
 .counter-counts { display: flex; flex-wrap: wrap; gap: 6px; }
-.counter-pill { color: var(--row, var(--muted)); background: color-mix(in srgb, var(--row, var(--line)) 12%, var(--panel)); border: 1px solid color-mix(in srgb, var(--row, var(--line)) 45%, var(--line)); border-radius: 999px; padding: 1px 8px; font-size: 12px; white-space: nowrap; }
+.counter-pill { padding: 1px 8px; font-size: 12px; }
 .counter-empty { color: var(--muted); font-size: 12px; }
 .counter-groups { margin-top: 10px; display: flex; flex-direction: column; gap: 10px; }
 .counter-group-head { display: flex; align-items: baseline; gap: 6px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); margin-bottom: 5px; }
@@ -205,7 +204,7 @@ td.age {
 .counter-card { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: baseline; font-size: 13px; padding: 4px 0; }
 .counter-card-id { font-family: "IBM Plex Mono", "SF Mono", Consolas, monospace; font-size: 12px; color: var(--muted); }
 .counter-card-title { overflow-wrap: anywhere; }
-.counter-card-status { color: var(--row, var(--muted)); border: 1px solid color-mix(in srgb, var(--row, var(--line)) 45%, var(--line)); background: color-mix(in srgb, var(--row, var(--line)) 10%, transparent); border-radius: 999px; padding: 1px 8px; font-size: 12px; white-space: nowrap; }
+.counter-card-status { font-size: 12px; }
 .counter-none { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
 ${COUNTER_STYLE}
 `
@@ -286,7 +285,7 @@ function counterBlock(item: BacklogCounter): string {
       : item.counts
           .map(
             (entry) =>
-              `<span class="counter-pill status-${esc(entry.status)}">${esc(entry.label)}: ${entry.count}</span>`,
+              `<span class="counter-pill status-badge status-${esc(entry.status)}">${esc(entry.label)}: ${entry.count}</span>`,
           )
           .join('')
   const cards =
@@ -305,7 +304,7 @@ function counterBlock(item: BacklogCounter): string {
                     `<li class="counter-card status-${esc(card.statusKey)}">` +
                     `<span class="counter-card-id">${esc(card.id)}</span>` +
                     `<span class="counter-card-title">${esc(card.title)}</span>` +
-                    `<span class="counter-card-status">${esc(card.statusLabel)}</span></li>`,
+                    `<span class="counter-card-status status-badge status-${esc(card.statusKey)}">${esc(card.statusLabel)}</span></li>`,
                 )
                 .join('')}</ul></div>`
             )
@@ -330,7 +329,7 @@ function rowsFor(rows: BacklogRow[]): string[][] {
     `<td class="num">${item.queueNumber ?? '—'}</td>`,
     `<td class="id">${ownerMark(item)}${esc(idLabel(item))}</td>`,
     `<td>${esc(item.title)}</td>`,
-    `<td class="status">${esc(item.status)}</td>`,
+    `<td class="status"><span class="status-badge status-${esc(item.statusKey)}">${esc(item.status)}</span></td>`,
     ageCell(item),
     `<td class="note">${esc(item.note)}</td>`,
   ])
@@ -591,12 +590,13 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
     const rows = data.deferred.map((item) => [
       `<td class="id">${esc(idLabel(item))}</td>`,
       `<td>${esc(item.title)}</td>`,
+      `<td class="status"><span class="status-badge status-deferred">${esc(STATUS_LABEL.deferred)}</span></td>`,
       ageCell(item),
       `<td class="note reason"><div class="clamp2">${esc(item.reason ?? item.note)}</div></td>`,
     ])
     parts.push(
       `<section class="deferred"><details id="deferred"><summary>Отложенные (${data.deferred.length})</summary>${table(
-        ['ID', 'Заголовок', 'Добавлена', 'Причина'],
+        ['ID', 'Заголовок', 'Статус', 'Добавлена', 'Причина'],
         rows,
         data.deferred.map(() => 'status-deferred'),
       )}</details></section>`,
@@ -607,12 +607,13 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
     const rows = data.frozen.map((item) => [
       `<td class="id">${esc(idLabel(item))}</td>`,
       `<td>${esc(item.title)}</td>`,
+      `<td class="status"><span class="status-badge status-frozen">${esc(STATUS_LABEL.frozen)}</span></td>`,
       ageCell(item),
       `<td class="note reason"><div class="clamp2">${esc(item.reason ?? item.note)}</div></td>`,
     ])
     parts.push(
       `<section><h2>Замороженные (${data.frozen.length})</h2>${table(
-        ['ID', 'Заголовок', 'Добавлена', 'Причина'],
+        ['ID', 'Заголовок', 'Статус', 'Добавлена', 'Причина'],
         rows,
         data.frozen.map(() => 'status-frozen'),
       )}</section>`,
@@ -623,12 +624,13 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
     const rows = data.done.map((item) => [
       `<td class="id">${esc(item.id)}</td>`,
       `<td>${esc(item.title)}</td>`,
+      `<td class="status"><span class="status-badge status-done">${esc(STATUS_LABEL.done)}</span></td>`,
       doneAgeCell(item),
       `<td class="note">${fmt(item.doneAt)}</td>`,
     ])
     parts.push(
       `<section><h2>Готово за последние 12 часов</h2>${table(
-        ['ID', 'Заголовок', 'Добавлена', 'Завершено'],
+        ['ID', 'Заголовок', 'Статус', 'Добавлена', 'Завершено'],
         rows,
         data.done.map(() => 'status-done'),
       )}</section>`,
@@ -638,12 +640,13 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
   if (data.ideas.length > 0) {
     const rows = data.ideas.map((item) => [
       `<td class="id">${esc(item.id)}</td>`,
+      `<td class="status"><span class="status-badge status-idea">${esc(legendLabel('idea'))}</span></td>`,
       `<td class="idea-text"><div class="clamp2">${esc(item.title)}</div></td>`,
       `<td class="note">${fmt(item.updatedAt)}</td>`,
     ])
     parts.push(
       `<section><h2>Идеи</h2>${table(
-        ['ID', 'Идея', 'Изменено'],
+        ['ID', 'Статус', 'Идея', 'Изменено'],
         rows,
         data.ideas.map(() => 'status-idea'),
       )}</section>`,
