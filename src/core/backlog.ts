@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isIdeaCard, listCards } from './cards.ts'
 import { isSatisfied, listDeps, waitingReasons } from './deps.ts'
+import { listCounters } from './counters.ts'
 import { STATUS_LABEL } from './status-labels.ts'
 import { normalizeBacklogPath, readSettings, type BoardSettings } from './settings.ts'
 import { renderBacklogPage } from './backlog-view.ts'
@@ -119,9 +120,32 @@ export interface BacklogSkill {
   rows: BacklogRow[]
 }
 
+export interface BacklogCounterStatusCount {
+  status: CardStatus
+  label: string
+  count: number
+}
+
+export interface BacklogCounterCard {
+  id: string
+  title: string
+  status: string
+  statusKey: CardStatus
+  statusLabel: string
+  skill: string
+}
+
+export interface BacklogCounter {
+  id: number
+  name: string
+  counts: BacklogCounterStatusCount[]
+  cards: BacklogCounterCard[]
+}
+
 export interface BacklogData {
   generatedAt: string
   skills: BacklogSkill[]
+  counters: BacklogCounter[]
   deferred: BacklogRow[]
   frozen: BacklogRow[]
   done: BacklogDone[]
@@ -433,9 +457,41 @@ export function buildBacklog(db: DatabaseSync, reference: Date = new Date()): Ba
     return { skill, label: SKILL_LABEL[skill] ?? skill, rows }
   })
 
+  const counters = listCounters(db).map((counter) => {
+    const counts = new Map<CardStatus, number>()
+    for (const card of counter.cards) {
+      counts.set(card.status, (counts.get(card.status) ?? 0) + 1)
+    }
+    const known = Object.keys(STATUS_LABEL) as CardStatus[]
+    const order: CardStatus[] = [
+      ...known,
+      ...[...counts.keys()].filter((status) => !known.includes(status)),
+    ]
+    return {
+      id: counter.id,
+      name: counter.name,
+      counts: order
+        .filter((status) => (counts.get(status) ?? 0) > 0)
+        .map((status) => ({
+          status,
+          label: STATUS_LABEL[status] ?? String(status),
+          count: counts.get(status)!,
+        })),
+      cards: counter.cards.map((card) => ({
+        id: card.id,
+        title: card.title,
+        status: card.status,
+        statusKey: card.status,
+        statusLabel: STATUS_LABEL[card.status] ?? String(card.status),
+        skill: card.skill ?? '',
+      })),
+    }
+  })
+
   return {
     generatedAt: reference.toISOString(),
     skills: sections,
+    counters,
     deferred: sortCards(
       db,
       listCards(db, { status: 'deferred' }).filter((card) => !isIdeaCard(card)),

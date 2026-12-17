@@ -1,4 +1,4 @@
-import type { BacklogData, BacklogRow } from './backlog.ts'
+import type { BacklogCounter, BacklogData, BacklogRow } from './backlog.ts'
 import { STATUS_LABEL } from './status-labels.ts'
 
 /** Цвета строк и легенды: один источник, чтобы расшифровка не расходилась с таблицей. */
@@ -180,6 +180,24 @@ td.age {
 }
 .legend .fresh { margin-right: 0; }
 .legend .freshness-scale { flex-direction: row; flex-wrap: wrap; gap: 10px; }
+.counters-section { margin-top: 22px; }
+.counters { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.counter { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+.counter summary { cursor: pointer; list-style: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.counter summary::-webkit-details-marker { display: none; }
+.counter summary::before { content: "▸"; color: var(--muted); width: 1em; }
+.counter[open] summary::before { content: "▾"; }
+.counter summary:hover .counter-name { color: var(--accent); }
+.counter-name { font-weight: 600; }
+.counter-counts { display: flex; flex-wrap: wrap; gap: 6px; }
+.counter-pill { color: var(--muted); background: #1f1f22; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; font-size: 12px; white-space: nowrap; }
+.counter-empty { color: var(--muted); font-size: 12px; }
+.counter-cards { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.counter-cards li { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: baseline; font-size: 13px; }
+.counter-card-id { font-family: "IBM Plex Mono", "SF Mono", Consolas, monospace; font-size: 12px; color: var(--muted); }
+.counter-card-title { overflow-wrap: anywhere; }
+.counter-card-status { color: var(--muted); white-space: nowrap; }
+.counter-none { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
 `
 
 function esc(value: string): string {
@@ -251,6 +269,34 @@ function ageCell(item: BacklogRow): string {
   )
 }
 
+function counterBlock(item: BacklogCounter): string {
+  const counts =
+    item.counts.length === 0
+      ? '<span class="counter-empty">пусто</span>'
+      : item.counts
+          .map(
+            (entry) =>
+              `<span class="counter-pill">${esc(entry.label)}: ${entry.count}</span>`,
+          )
+          .join('')
+  const cards =
+    item.cards.length === 0
+      ? '<p class="counter-none">Карточек нет</p>'
+      : `<ul class="counter-cards">${item.cards
+          .map(
+            (card) =>
+              `<li><span class="counter-card-id">${esc(card.id)}</span>` +
+              `<span class="counter-card-title">${esc(card.title)}</span>` +
+              `<span class="counter-card-status">${esc(card.statusLabel)}</span></li>`,
+          )
+          .join('')}</ul>`
+  return (
+    `<details class="counter" data-counter="${esc(item.name)}">` +
+    `<summary><span class="counter-name">${esc(item.name)}</span>` +
+    `<span class="counter-counts">${counts}</span></summary>${cards}</details>`
+  )
+}
+
 function doneAgeCell(item: { createdAt: string; ageLabel: string; ageTitle: string }): string {
   return (
     `<td class="age"><span class="age-label" data-created="${esc(item.createdAt)}" ` +
@@ -313,6 +359,7 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
 (function () {
   var scrollKey = 'board-backlog-scroll'
   var deferredKey = 'board-deferred-open'
+  var countersKey = 'board-counters-open'
   var revisionMeta = document.querySelector('meta[name="board-revision"]')
   var revision = revisionMeta ? revisionMeta.content : ''
   var busy = false
@@ -395,6 +442,32 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
       try { sessionStorage.setItem(deferredKey, details.open ? '1' : '0') } catch (e) {}
     })
   }
+  function saveCountersOpen() {
+    try {
+      var open = []
+      var nodes = document.querySelectorAll('details.counter[data-counter]')
+      for (var i = 0; i < nodes.length; i++) {
+        if (nodes[i].open) open.push(nodes[i].getAttribute('data-counter'))
+      }
+      sessionStorage.setItem(countersKey, JSON.stringify(open))
+    } catch (e) {}
+  }
+  function bindCounters() {
+    var nodes = document.querySelectorAll('details.counter[data-counter]')
+    for (var i = 0; i < nodes.length; i++) nodes[i].addEventListener('toggle', saveCountersOpen)
+  }
+  function restoreCountersOpen() {
+    try {
+      var raw = sessionStorage.getItem(countersKey)
+      var open = raw ? JSON.parse(raw) : []
+      if (!Array.isArray(open)) return
+      var nodes = document.querySelectorAll('details.counter[data-counter]')
+      for (var i = 0; i < nodes.length; i++) {
+        var name = nodes[i].getAttribute('data-counter')
+        if (open.indexOf(name) !== -1) nodes[i].open = true
+      }
+    } catch (e) {}
+  }
   function apply(html, force) {
     var doc = new DOMParser().parseFromString(html, 'text/html')
     var nextMeta = doc.querySelector('meta[name="board-revision"]')
@@ -406,6 +479,7 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
     if (!nextWrap || !currentWrap) return false
 
     saveScroll()
+    saveCountersOpen()
     var wasOpen = false
     var currentDetails = document.getElementById('deferred')
     if (currentDetails) wasOpen = currentDetails.open
@@ -422,6 +496,8 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
     revision = nextRevision
     if (revisionMeta) revisionMeta.content = nextRevision
     bindDeferred()
+    bindCounters()
+    restoreCountersOpen()
     var nextDetails = document.getElementById('deferred')
     if (nextDetails && wasOpen) nextDetails.open = true
     recalcAges()
@@ -454,6 +530,8 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
   window.addEventListener('pagehide', saveScroll)
   restoreScroll()
   bindDeferred()
+  bindCounters()
+  restoreCountersOpen()
   recalcAges()
   ${auto ? `autoTimer = setInterval(function () {
     if (document.visibilityState !== 'visible') return
@@ -463,6 +541,12 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
 })()
 </script>`
   const parts: string[] = []
+  if (data.counters.length > 0) {
+    parts.push(
+      `<section class="counters-section"><h2>Счётчики</h2>` +
+        `<div class="counters">${data.counters.map(counterBlock).join('')}</div></section>`,
+    )
+  }
   for (const section of data.skills) {
     const groups = section.rows.map((item, index) =>
       index === 0 || section.rows[index - 1].groupLabel !== item.groupLabel

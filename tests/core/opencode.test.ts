@@ -1069,3 +1069,26 @@ test('плагин сокращает now и list, show остаётся пол�
   assert.match(source, /if \(input\.action === 'show'\) return result/)
   assert.match(source, /compactNow/)
 })
+
+test('плагин: counter собирает аргументы подкоманд', () => {
+  const root = tmp()
+  writeOpenCodeFiles(root)
+  const source = pluginSource(root)
+  assert.match(source, /name: 'counter'/)
+  assert.match(source, /counterArgs/)
+  const counterArgs = buildArgs(source, 'counterArgs')
+  assert.deepEqual(counterArgs({ action: 'add', name: 'Запуск', as: 'developer' }), [
+    'counter', 'add', 'Запуск', '--as', 'developer',
+  ])
+  assert.deepEqual(counterArgs({ action: 'list' }), ['counter', 'list'])
+  assert.deepEqual(counterArgs({ action: 'rename', name: 'A', to: 'B' }), [
+    'counter', 'rename', 'A', 'B',
+  ])
+  assert.deepEqual(counterArgs({ action: 'remove', name: 'A' }), ['counter', 'remove', 'A'])
+  assert.deepEqual(counterArgs({ action: 'include', name: 'A', id: 'UI-1', as: 'developer' }), [
+    'counter', 'include', 'A', 'UI-1', '--as', 'developer',
+  ])
+  assert.deepEqual(counterArgs({ action: 'exclude', name: 'A', id: 'UI-1' }), [
+    'counter', 'exclude', 'A', 'UI-1',
+  ])
+})

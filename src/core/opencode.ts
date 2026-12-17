@@ -43,6 +43,7 @@ export const AGENTS_BLOCK = [
   '- «Открой/покажи бэклог» — `board backlog --open`; если доступен браузер, открой `docs/board/BACKLOG.html` через `browser.tabs.open({ path })` (панель Review). В чат HTML не вставляй.',
   '- Идеи — `board idea add|list|edit|drop` (или `board_idea`): карточки IDEA, вне очереди, мержа и ревью; в бэклоге отдельная таблица.',
   '- Теги — реестр `board tag add|list|rename|remove` (или `board_tag`); на `card shape` теги берутся из дизайна задачи, `card tag add|remove` — точечно. В плагине `board_card` умеет `tag`, фильтры `list` и `show --events`; `board_setup` принимает `model_variant`/`session_model` вместе с `profile`.',
+  '- Счётчики карточек — именованные ручные наборы: `board counter add|list|rename|remove|include|exclude` (или `board_counter`); в HTML-бэклоге блоки счётчиков показывают количество по статусам и раскрываются в список карточек.',
   '- Приёмка владельцем: флаг `owner_acceptance` и статус `acceptance`; правила — `board acceptance rule add|list|remove` и `check`; владелец закрывает `card accept` или отклоняет `--reject --reason`; релиз ждёт и ревью, и приёмку.',
   '- Агент может переоткрыть карточку в `review` или `acceptance` с причиной; `done` — только ошибочно закрытую: в пределах 12 часов с признаком defect, иначе владелец или его поручение.',
   '- Актор — реальный исполнитель: агент пишет от себя, владелец — от себя. Действия владельца (approve, reject, accept/reject, done owner-карточки, reopen done без признака ошибки, cancel чужой, waive, finish без ревью, release, исполнители) требуют его команды: `--on-instruction «формулировка»`; без неё отказ. В плагине это поле `instruction`, и плагин никогда не действует как owner.',
@@ -748,6 +749,22 @@ function tagArgs(input) {
   return args
 }
 
+function counterArgs(input) {
+  const args = ['counter', input.action]
+  const a = input.action
+  if (a === 'add' || a === 'remove') {
+    if (input.name) args.push(String(input.name))
+  } else if (a === 'rename') {
+    if (input.name) args.push(String(input.name))
+    if (input.to) args.push(String(input.to))
+  } else if (a === 'include' || a === 'exclude') {
+    if (input.name) args.push(String(input.name))
+    if (input.id) args.push(String(input.id))
+  }
+  flag(args, 'as', input.as)
+  return args
+}
+
 function reviewArgs(input) {
   const args = ['review', input.action]
   const a = input.action
@@ -1405,6 +1422,19 @@ export default Plugin.define({
           as: { type: 'string' },
         }, ['action']),
         execute: (input, context) => call(ctx, tagArgs(input), context),
+      })
+
+      editor.add({
+        name: 'counter',
+        description: 'Счётчики карточек: add|list|rename|remove|include|exclude',
+        input: schema({
+          action: { type: 'string' },
+          name: { type: 'string' },
+          to: { type: 'string' },
+          id: { type: 'string' },
+          as: { type: 'string' },
+        }, ['action']),
+        execute: (input, context) => call(ctx, counterArgs(input), context),
       })
 
       editor.add({

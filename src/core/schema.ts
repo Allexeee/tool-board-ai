@@ -1,7 +1,7 @@
 ﻿import type { DatabaseSync } from 'node:sqlite'
 import { nowIso } from './clock.ts'
 
-export const SCHEMA_VERSION = 21
+export const SCHEMA_VERSION = 22
 
 /** Схема v2: spec/acceptance, версии spec и режимы ревью. */
 const DDL = `
@@ -206,6 +206,19 @@ create table review_packages (
   commits text not null default '[]',
   findings text not null default '[]'
 );
+
+create table counters (
+  id integer primary key autoincrement,
+  name text not null unique,
+  created_at text not null
+);
+
+create table counter_cards (
+  counter_id integer not null references counters(id) on delete cascade,
+  card_id text not null references cards(id) on delete cascade,
+  added_at text not null,
+  primary key (counter_id, card_id)
+);
 `
 
 /** Добавляет поля v2 к существующей базе v1 без пересоздания таблиц. */
@@ -376,6 +389,21 @@ const MIGRATE_V20_TO_V21_WAIT = `
 alter table cards add column wait_answer integer not null default 0;
 alter table cards add column wait_external integer not null default 0;
 alter table cards add column waiting_note text;
+`
+
+/** v21 → v22: именованные счётчики карточек и их состав. */
+const MIGRATE_V21_TO_V22_COUNTERS = `
+create table if not exists counters (
+  id integer primary key autoincrement,
+  name text not null unique,
+  created_at text not null
+);
+create table if not exists counter_cards (
+  counter_id integer not null references counters(id) on delete cascade,
+  card_id text not null references cards(id) on delete cascade,
+  added_at text not null,
+  primary key (counter_id, card_id)
+);
 `
 
 function hasTable(db: DatabaseSync, name: string): boolean {
@@ -606,7 +634,8 @@ export function migrate(db: DatabaseSync): number {
       from !== 17 &&
       from !== 18 &&
       from !== 19 &&
-      from !== 20
+      from !== 20 &&
+      from !== 21
     ) {
       throw new Error(`нет миграции схемы ${from} → ${SCHEMA_VERSION}`)
     }
@@ -750,6 +779,9 @@ export function migrate(db: DatabaseSync): number {
         if (!columns.includes('wait_answer')) db.exec(MIGRATE_V20_TO_V21_WAIT)
         migrateBlockedToWaiting(db)
       }
+    }
+    if (from >= 1 && from < 22) {
+      db.exec(MIGRATE_V21_TO_V22_COUNTERS)
     }
 
     if (from === 1 || from === 2) {
