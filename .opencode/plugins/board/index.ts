@@ -38,7 +38,9 @@ function resolveCli(ctx) {
   return { file: null, args: [], error: 'board не установлен: выполните board init' }
 }
 
-async function call(ctx, args, context) {
+const DEPLOY_TIMEOUT_MS = 30 * 60 * 1000
+
+async function call(ctx, args, context, options = {}) {
   const { file, args: prefix, error } = resolveCli(ctx)
   if (!file) return { content: error, isError: true }
   let env = process.env
@@ -54,7 +56,7 @@ async function call(ctx, args, context) {
   try {
     const { stdout } = await run(file, [...prefix, ...args, '--json'], {
       cwd: ctx.location.directory,
-      timeout: 120_000,
+      timeout: options.timeout ?? 120_000,
       maxBuffer: 8 * 1024 * 1024,
       env,
       windowsHide: true,
@@ -386,7 +388,9 @@ function releaseArgs(input) {
 }
 
 function deployArgs(input) {
-  return ['deploy', input.id, '--as', input.as, '--on-instruction', input.instruction]
+  const args = ['deploy', input.id, '--as', input.as, '--on-instruction', input.instruction]
+  if (input.timeout !== undefined) args.push('--timeout', String(input.timeout))
+  return args
 }
 
 function productArgs(input) {
@@ -927,6 +931,7 @@ export default Plugin.define({
           id: { type: 'string', description: 'Id продукта из products.json' },
           as: { type: 'string', description: 'Исполнитель, который выкатывает' },
           instruction: { type: 'string', description: 'Формулировка поручения владельца' },
+          timeout: { type: 'number', description: 'Таймаут команды в секундах (0 — без таймаута; по умолчанию 900; плагин ограничивает вызов 30 минутами)' },
         }, ['id', 'as', 'instruction']),
         execute: (input, context) => {
           if (input.as === 'owner') {
@@ -935,7 +940,7 @@ export default Plugin.define({
               isError: true,
             }
           }
-          return call(ctx, deployArgs(input), context)
+          return call(ctx, deployArgs(input), context, { timeout: DEPLOY_TIMEOUT_MS })
         },
       })
 

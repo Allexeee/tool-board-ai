@@ -437,6 +437,15 @@ test('плагин собирает аргументы run note, очереди 
     ['deploy', 'site', '--as', 'developer', '--on-instruction', 'выкатывай'],
   )
   assert.deepEqual(
+    buildArgs(source, 'deployArgs')({
+      id: 'site',
+      as: 'developer',
+      instruction: 'выкатывай',
+      timeout: 600,
+    }),
+    ['deploy', 'site', '--as', 'developer', '--on-instruction', 'выкатывай', '--timeout', '600'],
+  )
+  assert.deepEqual(
     buildArgs(source, 'releaseArgs')({
       as: 'developer',
       instruction: 'выпускай',
@@ -586,6 +595,10 @@ test('плагин объявляет tool-ы touch, doctor, backup, release, de
   assert.match(deployBlock, /input\.as === 'owner'/)
   assert.match(deployBlock, /deployArgs/)
   assert.match(deployBlock, /\['id', 'as', 'instruction'\]/)
+  assert.match(plugin, /DEPLOY_TIMEOUT_MS = 30 \* 60 \* 1000/)
+  assert.match(deployBlock, /timeout: DEPLOY_TIMEOUT_MS/)
+  assert.match(deployBlock, /timeout: \{ type: 'number'/)
+  assert.match(plugin, /timeout: options\.timeout \?\? 120_000/)
   assert.match(plugin, /release',\s*'--as'/)
 })
 
