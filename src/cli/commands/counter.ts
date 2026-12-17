@@ -10,7 +10,7 @@ import {
 } from '../../core/counters.ts'
 import { findProject } from '../../core/project.ts'
 import { STATUS_LABEL } from '../../core/status-labels.ts'
-import { stringFlag, type ParsedArgs } from '../args.ts'
+import type { ParsedArgs } from '../args.ts'
 import { actorFlag } from '../authority.ts'
 import { UserError } from '../errors.ts'
 import { ok } from '../output.ts'
