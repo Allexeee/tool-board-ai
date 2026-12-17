@@ -47,7 +47,7 @@ const HELP = `board — доска карточек для людей и аге�
   tag add|list|rename|remove  реестр тегов карточек
   counter add|list|rename|remove|include|exclude  счётчики карточек
   release [--product <id> [--bump patch|minor|major]] [--package <executor|skill>] [--no-review --reason "..."] / now / doctor / backup / export / sync
-  deploy <product>          выкатить последний тег продукта по поручению владельца
+  deploy <product> [--timeout <sec>]  выкатить последний тег продукта по поручению владельца
   product add|list|remove   продукты: папки, версия, тег
   bump patch|minor|major  поднять версию проекта и CHANGELOG
   backlog [--out <path.html>] [--open]  HTML-бэклог; --open — в браузере
@@ -126,7 +126,7 @@ const COMMAND_HELP: Record<string, string> = {
   'card tag': 'board card tag add|remove|list <ID> [тег] [--as <id>]',
   'release': 'board release --as <id> --on-instruction "..." [--product <id> [--bump patch|minor|major]] [--package <name[,name]> | --all] [--no-review --reason "..."]',
   'product': 'board product add <id> --path <dir> [--version-file <file>] [--tag-prefix <prefix>] [--deploy "<cmd>"] | list | remove <id>',
-  'deploy': 'board deploy <product> --as <id> --on-instruction "..." — выкатить последний тег продукта; --as owner действует сам',
+  'deploy': 'board deploy <product> --as <id> --on-instruction "..." [--timeout <sec>] — выкатить последний тег продукта; 0 — без таймаута, по умолчанию 900; --as owner действует сам',
   'bump': 'board bump patch|minor|major',
   setup:
     'board setup [--show] [--defaults] [--profile auto|low|default|high|max|custom] [--model-variant low|default|high|max] [--session-model provider/model] [--spec-review auto|none|self|subagent] [--max-spec N] [--large-spec N] [--branch-main NAME] [--branch-dev NAME] [--sync <git-url>] [--backlog-path <path>] [--package-path <path>] [--backlog-refresh <sec>] [--backlog-auto|--no-backlog-auto] [--run-review ...] [--reviewer-model provider/model]',

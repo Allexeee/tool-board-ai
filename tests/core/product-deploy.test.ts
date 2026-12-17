@@ -251,3 +251,86 @@ test('deployProduct: нет команды, нет тега, тег вне main 
   assert.equal(existsSync(deployCheckoutPath(root, 'ghost')), false)
   assert.doesNotMatch(worktreeList(root), /board-deploy/)
 })
+
+test('deployProduct: таймаут убивает команду, пишет reason=timeout и чистит checkout', (t) => {
+  const { root, db } = deployRepo(t)
+  const out = outputFile(t)
+  addProduct(root, { id: 'site', path: 'site', deploy: 'node -e "setTimeout(()=>{}, 5000)"' })
+  runGit(root, ['tag', 'site-v1.0.0', 'main'])
+
+  assert.throws(
+    () => deployProduct(db, root, 'owner', 'site', undefined, 1),
+    /таймаут/,
+  )
+
+  const failed = eventRows(db, 'product.deploy.failed')
+  assert.equal(failed.length, 1)
+  const payload = JSON.parse(failed[0].after) as {
+    reason: string
+    code: number | null
+    started: boolean
+  }
+  assert.equal(payload.reason, 'timeout')
+  assert.equal(payload.code, null)
+  assert.equal(payload.started, true)
+  assert.equal(existsSync(deployCheckoutPath(root, 'site')), false)
+  assert.doesNotMatch(worktreeList(root), /board-deploy/)
+
+  setDeploy(root, 'site', MARKER_COMMAND)
+  const noTimeout = deployProduct(db, root, 'owner', 'site', undefined, 0)
+  assert.equal(noTimeout.tag, 'site-v1.0.0')
+  assert.equal(readFileSync(out, 'utf8'), 'second')
+  assert.throws(
+    () => deployProduct(db, root, 'owner', 'site', undefined, -1),
+    /--timeout/,
+  )
+})
+
+test('deployProduct: незапустившаяся команда даёт started=false, code=null и причину', (t) => {
+  const { root, db } = deployRepo(t)
+  writeFileSync(join(root, 'fileprod'), 'file\n')
+  runGit(root, ['add', 'fileprod'])
+  runGit(root, ['commit', '-m', 'fileprod'])
+  addProduct(root, { id: 'fileprod', path: 'fileprod', deploy: MARKER_COMMAND })
+  runGit(root, ['tag', 'fileprod-v1.0.0', 'main'])
+
+  assert.throws(
+    () => deployProduct(db, root, 'owner', 'fileprod'),
+    /не запустился/,
+  )
+
+  const failed = eventRows(db, 'product.deploy.failed')
+  assert.equal(failed.length, 1)
+  const payload = JSON.parse(failed[0].after) as {
+    reason: string
+    code: number | null
+    started: boolean
+  }
+  assert.equal(payload.started, false)
+  assert.equal(payload.code, null)
+  assert.ok(payload.reason)
+  assert.equal(failed[0].note !== null, true)
+  assert.equal(existsSync(deployCheckoutPath(root, 'fileprod')), false)
+  assert.doesNotMatch(worktreeList(root), /board-deploy/)
+})
+
+test('deployProduct: занятый checkout не маскирует успех и снимается следующим запуском', async (t) => {
+  const { root, db } = deployRepo(t)
+  const out = outputFile(t)
+  const hold =
+    "node -e \"const {spawn}=require('node:child_process');const c=spawn(process.execPath,['-e','setTimeout(()=>{}, 1500)'],{detached:true,stdio:'ignore'});c.unref()\""
+  addProduct(root, { id: 'site', path: 'site', deploy: hold })
+  runGit(root, ['tag', 'site-v1.0.0', 'main'])
+
+  const result = deployProduct(db, root, 'owner', 'site')
+  assert.equal(result.tag, 'site-v1.0.0')
+  assert.equal(eventRows(db, 'product.deployed').length, 1)
+
+  await new Promise((resolve) => setTimeout(resolve, 1800))
+  setDeploy(root, 'site', MARKER_COMMAND)
+  const again = deployProduct(db, root, 'owner', 'site')
+  assert.equal(again.tag, 'site-v1.0.0')
+  assert.equal(readFileSync(out, 'utf8'), 'second')
+  assert.equal(existsSync(deployCheckoutPath(root, 'site')), false)
+  assert.doesNotMatch(worktreeList(root), /board-deploy/)
+})
