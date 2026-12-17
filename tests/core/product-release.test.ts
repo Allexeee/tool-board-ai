@@ -211,6 +211,8 @@ test('releaseProduct: version-only без изменений папки', (t) =>
     version: string
   }
   assert.equal(devPkg.version, '1.0.1')
+  assert.equal(runGit(root, ['show', 'main:site/index.html']), 'index')
+  assert.equal(runGit(root, ['show', 'dev:site/index.html']), 'index')
 })
 
 test('продукт-тег не влияет на общий release', (t) => {
@@ -239,6 +241,7 @@ test('releaseProduct: post-main конфликт main→dev не откатыв�
   runGit(root, ['add', '.'])
   runGit(root, ['commit', '-m', 'shared on main'])
   runGit(root, ['checkout', 'dev'])
+  const devBefore = runGit(root, ['rev-parse', 'dev'])
 
   assert.throws(
     () => releaseProduct(db, root, 'owner', 'site', { bump: 'patch' }),
@@ -246,6 +249,11 @@ test('releaseProduct: post-main конфликт main→dev не откатыв�
   )
 
   assert.equal(runGit(root, ['tag', '--list', 'site-v*']).trim(), 'site-v1.0.1')
+  assert.equal(
+    runGit(root, ['rev-parse', 'site-v1.0.1^{commit}']),
+    runGit(root, ['rev-parse', 'main^{commit}']),
+  )
+  assert.equal(runGit(root, ['rev-parse', 'dev']), devBefore)
   assert.equal(runGit(root, ['show', 'main:shared.txt']), 'main')
   assert.throws(() => runGit(root, ['show', 'dev:shared.txt']))
   assert.equal(runGit(root, ['branch', '--list', 'release/site']), '')

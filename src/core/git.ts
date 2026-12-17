@@ -408,6 +408,7 @@ function updateWorktreeSubmodules(root: string, worktree: string): void {
     'update',
     '--init',
     '--recursive',
+    '--force',
   ])
   // Обновление могло быть no-op: в ветке worktree нет гитлинка, хотя .gitmodules
   // в корне есть. Тогда файлов доски в worktree так и нет.
