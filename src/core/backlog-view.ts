@@ -24,7 +24,7 @@ const ROW_STYLE = ROW_COLORS.map(
 
 const COUNTER_STYLE = ROW_COLORS.map(
   (item) =>
-    `.counter-card.status-${item.status}, .counter-group.status-${item.status} { --row: ${item.color}; }`,
+    `.counter-card.status-${item.status}, .counter-group.status-${item.status}, .counter-pill.status-${item.status} { --row: ${item.color}; }`,
 ).join('\n')
 
 /** Пять оттенков свежести: от самого давнего к самому свежему. */
@@ -195,17 +195,17 @@ td.age {
 .counter summary:hover .counter-name { color: var(--accent); }
 .counter-name { font-weight: 600; }
 .counter-counts { display: flex; flex-wrap: wrap; gap: 6px; }
-.counter-pill { color: var(--muted); background: #1f1f22; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; font-size: 12px; white-space: nowrap; }
+.counter-pill { color: var(--row, var(--muted)); background: color-mix(in srgb, var(--row, var(--line)) 12%, var(--panel)); border: 1px solid color-mix(in srgb, var(--row, var(--line)) 45%, var(--line)); border-radius: 999px; padding: 1px 8px; font-size: 12px; white-space: nowrap; }
 .counter-empty { color: var(--muted); font-size: 12px; }
 .counter-groups { margin-top: 10px; display: flex; flex-direction: column; gap: 10px; }
 .counter-group-head { display: flex; align-items: baseline; gap: 6px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); margin-bottom: 5px; }
 .counter-group-head::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--row, var(--muted)); box-shadow: 0 0 0 1px var(--line); display: inline-block; }
 .counter-group-count { color: var(--muted); font-weight: 600; }
 .counter-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
-.counter-card { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: baseline; font-size: 13px; padding: 5px 9px; border-radius: 6px; border-left: 3px solid var(--row, var(--line)); background: color-mix(in srgb, var(--row, var(--line)) 12%, var(--panel)); }
+.counter-card { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: baseline; font-size: 13px; padding: 4px 0; }
 .counter-card-id { font-family: "IBM Plex Mono", "SF Mono", Consolas, monospace; font-size: 12px; color: var(--muted); }
 .counter-card-title { overflow-wrap: anywhere; }
-.counter-card-status { color: var(--muted); white-space: nowrap; }
+.counter-card-status { color: var(--row, var(--muted)); border: 1px solid color-mix(in srgb, var(--row, var(--line)) 45%, var(--line)); background: color-mix(in srgb, var(--row, var(--line)) 10%, transparent); border-radius: 999px; padding: 1px 8px; font-size: 12px; white-space: nowrap; }
 .counter-none { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
 ${COUNTER_STYLE}
 `
@@ -286,7 +286,7 @@ function counterBlock(item: BacklogCounter): string {
       : item.counts
           .map(
             (entry) =>
-              `<span class="counter-pill">${esc(entry.label)}: ${entry.count}</span>`,
+              `<span class="counter-pill status-${esc(entry.status)}">${esc(entry.label)}: ${entry.count}</span>`,
           )
           .join('')
   const cards =
