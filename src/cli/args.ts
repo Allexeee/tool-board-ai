@@ -12,6 +12,7 @@ export const COMMANDS_WITH_SUB = new Set([
   'review',
   'idea',
   'tag',
+  'counter',
   'acceptance',
   'sync',
   'product',

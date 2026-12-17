@@ -25,6 +25,7 @@ const READ_ONLY_SUBS = new Set([
   'card step list',
   'card tag list',
   'command list',
+  'counter list',
   'executor list',
   'group list',
   'review list',

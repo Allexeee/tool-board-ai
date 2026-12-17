@@ -45,6 +45,7 @@ const HELP = `board — доска карточек для людей и аге�
   acceptance rule add|list|remove / check   правила приёмки владельцем
   idea add|list|edit|drop   идеи: карточки вне очереди, мержа и ревью
   tag add|list|rename|remove  реестр тегов карточек
+  counter add|list|rename|remove|include|exclude  счётчики карточек
   release [--product <id> [--bump patch|minor|major]] [--package <executor|skill>] [--no-review --reason "..."] / now / doctor / backup / export / sync
   deploy <product>          выкатить последний тег продукта по поручению владельца
   product add|list|remove   продукты: папки, версия, тег
@@ -109,6 +110,12 @@ const COMMAND_HELP: Record<string, string> = {
   'tag list': 'board tag list [--json]',
   'tag rename': 'board tag rename <old> <new> [--as <id>]',
   'tag remove': 'board tag remove <name> [--as <id>]',
+  'counter add': 'board counter add <name> [--as <id>]',
+  'counter list': 'board counter list [--json]',
+  'counter rename': 'board counter rename <old> <new> [--as <id>]',
+  'counter remove': 'board counter remove <name> [--as <id>]',
+  'counter include': 'board counter include <name> <ID> [--as <id>]',
+  'counter exclude': 'board counter exclude <name> <ID> [--as <id>]',
   'card accept': 'board card accept <ID> --as <id> --on-instruction "..." [--note "..."] | --reject --reason "..."',
   'executor add': 'board executor add <id> --kind agent|human --skills <s> --as <id> --on-instruction "..."',
   'executor edit': 'board executor edit <id> --as <id> --on-instruction "..." [--skills ...] [--run-size 1..3]',

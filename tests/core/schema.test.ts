@@ -10,7 +10,7 @@ function columns(db: DatabaseSync, table: string): string[] {
 test('новый файл получает схему v3 с полями spec/review и tags', () => {
   const db = new DatabaseSync(':memory:')
   assert.equal(migrate(db), SCHEMA_VERSION)
-  assert.equal(SCHEMA_VERSION, 21)
+  assert.equal(SCHEMA_VERSION, 22)
   assert.ok(columns(db, 'cards').includes('acceptance'))
   assert.ok(columns(db, 'cards').includes('legacy_ids'))
   assert.ok(columns(db, 'cards').includes('main_commit'))
@@ -32,6 +32,18 @@ test('новый файл получает схему v3 с полями spec/re
   assert.ok(columns(db, 'cards').includes('wait_answer'))
   assert.ok(columns(db, 'cards').includes('wait_external'))
   assert.ok(columns(db, 'cards').includes('waiting_note'))
+  assert.ok(columns(db, 'counters').includes('name'))
+  assert.ok(columns(db, 'counter_cards').includes('card_id'))
+})
+
+test('база v21 получает таблицы счётчиков', () => {
+  const db = new DatabaseSync(':memory:')
+  db.exec(`create table meta (key text primary key, value text not null);
+    create table cards (id text primary key);
+    insert into meta values ('schemaVersion', '21');`)
+  assert.equal(migrate(db), SCHEMA_VERSION)
+  assert.ok(columns(db, 'counters').includes('name'))
+  assert.ok(columns(db, 'counter_cards').includes('card_id'))
 })
 
 test('база v10 получает поля приёмки владельцем', () => {

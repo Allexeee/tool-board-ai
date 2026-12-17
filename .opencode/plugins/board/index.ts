@@ -475,6 +475,22 @@ function tagArgs(input) {
   return args
 }
 
+function counterArgs(input) {
+  const args = ['counter', input.action]
+  const a = input.action
+  if (a === 'add' || a === 'remove') {
+    if (input.name) args.push(String(input.name))
+  } else if (a === 'rename') {
+    if (input.name) args.push(String(input.name))
+    if (input.to) args.push(String(input.to))
+  } else if (a === 'include' || a === 'exclude') {
+    if (input.name) args.push(String(input.name))
+    if (input.id) args.push(String(input.id))
+  }
+  flag(args, 'as', input.as)
+  return args
+}
+
 function reviewArgs(input) {
   const args = ['review', input.action]
   const a = input.action
@@ -1132,6 +1148,19 @@ export default Plugin.define({
           as: { type: 'string' },
         }, ['action']),
         execute: (input, context) => call(ctx, tagArgs(input), context),
+      })
+
+      editor.add({
+        name: 'counter',
+        description: 'Счётчики карточек: add|list|rename|remove|include|exclude',
+        input: schema({
+          action: { type: 'string' },
+          name: { type: 'string' },
+          to: { type: 'string' },
+          id: { type: 'string' },
+          as: { type: 'string' },
+        }, ['action']),
+        execute: (input, context) => call(ctx, counterArgs(input), context),
       })
 
       editor.add({
