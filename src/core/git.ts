@@ -399,7 +399,7 @@ function hasBoardSubmodule(root: string): boolean {
 }
 
 /** Инициализирует или синхронизирует submodule в worktree. Без submodule — no-op. */
-function updateWorktreeSubmodules(root: string, worktree: string): void {
+function updateWorktreeSubmodules(root: string, worktree: string, force = false): void {
   if (!hasBoardSubmodule(root)) return
   runGit(worktree, [
     '-c',
@@ -408,7 +408,7 @@ function updateWorktreeSubmodules(root: string, worktree: string): void {
     'update',
     '--init',
     '--recursive',
-    '--force',
+    ...(force ? ['--force'] : []),
   ])
   // Обновление могло быть no-op: в ветке worktree нет гитлинка, хотя .gitmodules
   // в корне есть. Тогда файлов доски в worktree так и нет.
@@ -499,8 +499,9 @@ export function ensureWorktree(root: string, executorId: string): string {
         status.needsUpdate ||
         !existsSync(join(worktree, 'tools', 'board', 'bin', 'board.ts'))
       ) {
+        const missing = !existsSync(join(worktree, 'tools', 'board', 'bin', 'board.ts'))
         try {
-          updateWorktreeSubmodules(root, worktree)
+          updateWorktreeSubmodules(root, worktree, missing)
         } catch (error) {
           throw submoduleFailure(worktree, error)
         }

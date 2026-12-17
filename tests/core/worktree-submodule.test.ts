@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -510,6 +510,47 @@ test('ensureWorktree: занятый каталог и частичный submod
   assert.equal(again, worktree)
   assert.ok(existsSync(join(worktree, 'tools', 'board', 'bin', 'board.ts')))
   assert.match(runGit(repo.root, ['worktree', 'list', '--porcelain']), /\.worktrees[\\/]developer/)
+})
+
+test('ensureWorktree: занятый worktree не удаляется — примечание, регистрация и повторное взятие', (t) => {
+  const repo = makeRepo()
+  t.after(repo.close)
+  const head = runGit(repo.root, ['rev-parse', 'HEAD'])
+  writeFileSync(
+    join(repo.root, '.gitmodules'),
+    `[submodule "tools/board"]\n\tpath = tools/board\n\turl = ${join(tmpdir(), 'missing-board-source.git').replaceAll('\\', '/')}\n`,
+  )
+  runGit(repo.root, ['update-index', '--add', '--cacheinfo', `160000,${head},tools/board`])
+  runGit(repo.root, ['add', '.gitmodules'])
+  runGit(repo.root, ['commit', '-m', 'broken submodule'])
+  runGit(repo.root, ['branch', '-f', 'dev', 'main'])
+  const hooks = join(repo.root, '.git', 'hooks')
+  mkdirSync(hooks, { recursive: true })
+  const hook = join(hooks, 'post-checkout')
+  writeFileSync(
+    hook,
+    '#!/bin/sh\nif [ "$(basename "$(pwd)")" = "developer" ]; then\n  git worktree lock "$(pwd)" 2>/dev/null || true\nfi\nexit 0\n',
+  )
+  chmodSync(hook, 0o755)
+  const worktree = join(repo.root, '.worktrees', 'developer')
+
+  assert.throws(
+    () => ensureWorktree(repo.root, 'developer'),
+    (error: Error) =>
+      /submodule/i.test(error.message) &&
+      /Удалить worktree не удалось/.test(error.message),
+  )
+  assert.ok(existsSync(worktree))
+  assert.match(runGit(repo.root, ['worktree', 'list', '--porcelain']), /\.worktrees[\\/]developer/)
+
+  rmSync(hook)
+  runGit(repo.root, ['worktree', 'unlock', worktree])
+  runGit(repo.root, ['worktree', 'remove', '--force', worktree])
+  assert.equal(existsSync(worktree), false)
+  // Повторное взятие снова падает на submodule, но уже чисто убирает worktree.
+  assert.throws(() => ensureWorktree(repo.root, 'developer'), /submodule/i)
+  assert.equal(existsSync(worktree), false)
+  assert.doesNotMatch(runGit(repo.root, ['worktree', 'list', '--porcelain']), /\.worktrees[\\/]developer/)
 })
 
 
