@@ -46,6 +46,7 @@ const HELP = `board — доска карточек для людей и аге�
   idea add|list|edit|drop   идеи: карточки вне очереди, мержа и ревью
   tag add|list|rename|remove  реестр тегов карточек
   counter add|list|rename|remove|include|exclude  счётчики карточек
+  now [1|2|3] [--as <id>]  задачи агента и очередь; владельцу — HTML-бэклог
   release [--product <id> [--bump patch|minor|major]] [--package <executor|skill>] [--no-review --reason "..."] / now / doctor / backup / export / sync
   deploy <product> [--timeout <sec>]  выкатить последний тег продукта по поручению владельца
   product add|list|remove   продукты: папки, версия, тег
@@ -116,6 +117,7 @@ const COMMAND_HELP: Record<string, string> = {
   'counter remove': 'board counter remove <name> [--as <id>]',
   'counter include': 'board counter include <name> <ID> [--as <id>]',
   'counter exclude': 'board counter exclude <name> <ID> [--as <id>]',
+  'now': 'board now [1|2|3] [--as <id>] — задачи агента; 1–2 требуют --as, 3 без актора; владельцу — HTML-бэклог',
   'card accept': 'board card accept <ID> --as <id> --on-instruction "..." [--note "..."] | --reject --reason "..."',
   'executor add': 'board executor add <id> --kind agent|human --skills <s> --as <id> --on-instruction "..."',
   'executor edit': 'board executor edit <id> --as <id> --on-instruction "..." [--skills ...] [--run-size 1..3]',

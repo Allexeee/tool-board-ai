@@ -1083,6 +1083,64 @@ test('плагин сокращает now и list, show остаётся пол�
   assert.match(source, /compactNow/)
 })
 
+test('плагин board_now: по умолчанию 1, вид 0 отклоняет, 1–2 требуют as', () => {
+  const root = tmp()
+  writeOpenCodeFiles(root)
+  const source = pluginSource(root)
+  const start = source.indexOf("name: 'now',")
+  assert.ok(start >= 0)
+  const chunk = source.slice(start, source.indexOf('\n      })', start))
+  assert.match(chunk, /description: '.*HTML-бэклог/)
+  const marker = 'execute: (input, context) => {'
+  const execStart = chunk.indexOf(marker)
+  assert.ok(execStart >= 0)
+  const rest = chunk.slice(execStart + marker.length)
+  const end = rest.lastIndexOf('\n        },')
+  assert.ok(end > 0)
+  const calls: string[][] = []
+  const flag = (args: string[], name: string, value: unknown) => {
+    if (typeof value === 'string' && value.length > 0) args.push(`--${name}`, value)
+  }
+  const call = (_ctx: unknown, args: string[]) => {
+    calls.push(args)
+    return { ok: true }
+  }
+  const withJson = (result: unknown) => result
+  const compactNow = (value: unknown) => value
+  const execute = new Function(
+    'flag',
+    'call',
+    'withJson',
+    'compactNow',
+    'ctx',
+    `return (input, context) => {${rest.slice(0, end)}\n}`,
+  )(flag, call, withJson, compactNow, {}) as (
+    input: Record<string, unknown>,
+    context: unknown,
+  ) => { content?: string; isError?: boolean }
+
+  const noAs = execute({}, {})
+  assert.equal(noAs.isError, true)
+  assert.match(noAs.content ?? '', /--as/)
+
+  const zero = execute({ tab: '0', as: 'developer' }, {})
+  assert.equal(zero.isError, true)
+  assert.match(zero.content ?? '', /HTML-бэклог/)
+
+  const two = execute({ tab: '2' }, {})
+  assert.equal(two.isError, true)
+  assert.match(two.content ?? '', /--as/)
+
+  execute({ tab: '1', as: 'developer' }, {})
+  execute({ tab: '3' }, {})
+  execute({ tab: '3', mine: true, as: 'developer' }, {})
+  assert.deepEqual(calls, [
+    ['now', '1', '--as', 'developer'],
+    ['now', '3'],
+    ['now', '3', '--mine', '--as', 'developer'],
+  ])
+})
+
 test('плагин: counter собирает аргументы подкоманд', () => {
   const root = tmp()
   writeOpenCodeFiles(root)

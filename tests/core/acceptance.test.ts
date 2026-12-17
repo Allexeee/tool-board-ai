@@ -4,7 +4,8 @@ import { evaluateAcceptance, recalculateAcceptance } from '../../src/core/accept
 import { editCard, getCard } from '../../src/core/cards.ts'
 import { acceptCard, finishCard, rejectAcceptance } from '../../src/core/lifecycle.ts'
 import { submitVerdict } from '../../src/core/review.ts'
-import { nowData } from '../../src/core/now.ts'
+import { buildBacklog } from '../../src/core/backlog.ts'
+import { renderBacklogPage } from '../../src/core/backlog-view.ts'
 import { endRun, nextCard } from '../../src/core/runs.ts'
 import { updateSettings } from '../../src/core/settings.ts'
 import type { BoardSettings } from '../../src/core/settings.ts'
@@ -161,13 +162,14 @@ test('run end закрывает забег с acceptance, run next его не 
   assert.equal(nextCard(board.db, { executorId: 'developer' }), null)
 })
 
-test('now и бэклог видят приёмку', (t) => {
+test('бэклог видит приёмку в панели «Владельцу»', (t) => {
   const board = makeBoard()
   t.after(board.close)
   const card = seedCard(board.db, { phase: 'task', status: 'acceptance', title: 'Принять' })
-  const view = nowData(board.db, { view: 0, executorId: 'owner' })
-  assert.equal(view.acceptanceCount, 1)
-  assert.ok(view.ownerCards?.some((item) => item.id === card.id))
+  const data = buildBacklog(board.db)
+  assert.equal(data.ownerPanel.counts.acceptance, 1)
+  assert.ok(data.ownerPanel.acceptances.some((item) => item.id === card.id))
+  assert.match(renderBacklogPage(data), /Приёмка \(1\)/)
 })
 
 test('review submit done: флаг ведёт в acceptance', (t) => {

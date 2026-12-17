@@ -40,7 +40,7 @@ export const AGENTS_BLOCK = [
   '- На старте забега — «Начинаю RUN-N» и по строке на карточку: `- {ID} — {заголовок}. Кратко, что будет сделано`. После finish — «Сделал {ID}: …»; первая карточка забега — без «Сделал» до завершения.',
   '- Взял карточку — «Беру в работу {ID}. Сделаю: …» кратко, человеческим языком. Если запрос пришёл во время работы — «Понял. Вношу … в карточку {Y}. Сейчас продолжаю {X}. {Y} будет в этом забеге / не будет».',
   '- Итог забега — «Завершил {RUN}.», «Что сделано», «Решения, которые я принял сам» и одно предложение с «Утверждаешь?». Без утверждения владельца ничего не запускай; ревью после run end автоматическое — отдельно не предлагай.',
-  '- «Открой/покажи бэклог» — `board backlog --open`; если доступен браузер, открой `docs/board/BACKLOG.html` через `browser.tabs.open({ path })` (панель Review). В чат HTML не вставляй.',
+  '- «Открой/покажи бэклог» — `board backlog --open`; если доступен браузер, открой `docs/board/BACKLOG.html` через `browser.tabs.open({ path })` (панель «Владельцу»). В чат HTML не вставляй.',
   '- Идеи — `board idea add|list|edit|drop` (или `board_idea`): карточки IDEA, вне очереди, мержа и ревью; в бэклоге отдельная таблица.',
   '- Теги — реестр `board tag add|list|rename|remove` (или `board_tag`); на `card shape` теги берутся из дизайна задачи, `card tag add|remove` — точечно. В плагине `board_card` умеет `tag`, фильтры `list` и `show --events`; `board_setup` принимает `model_variant`/`session_model` вместе с `profile`.',
   '- Счётчики карточек — именованные ручные наборы: `board counter add|list|rename|remove|include|exclude` (или `board_counter`); в HTML-бэклоге блоки счётчиков показывают количество по статусам и раскрываются в список карточек.',
@@ -260,16 +260,16 @@ description: Доска: забег — «Ран», состав, порядок
 
 export const SKILL_NOW_SOURCE = `---
 name: board-now
-description: Доска: посмотреть состояние — now 0/1/2/3, очередь, забеги
+description: Доска: посмотреть состояние — now 1/2/3, очередь, забеги
 ---
 
 # board-now
 
-\`board now\` (инструмент \`board_now\`): \`now 0\` — владельцу (по умолчанию), \`now 1\` — текущий агент, \`now 2\` — другие агенты, \`now 3\` — запросы и очередь. Варианты забега задаются тегами карточки: \`new\`, \`improve\`, \`review\`.
+\`board now\` (инструмент \`board_now\`): \`now 1\` — текущий агент (по умолчанию), \`now 2\` — другие агенты, \`now 3\` — запросы и очередь. Для видов 1–2 нужен \`--as <исполнитель>\`, вид 3 работает без актора. \`now 0\` больше не показывается: владельцу — HTML-бэклог. Варианты забега задаются тегами карточки: \`new\`, \`improve\`, \`review\`.
 
 Показывает статусы, держателей и вероятные забеги; ничего не меняет.
 
-Показать бэклог: \`board backlog --open\` (системный браузер); при наличии браузера — открыть \`docs/board/BACKLOG.html\` через \`browser.tabs.open({ path })\` в панели Review.
+Показать бэклог: \`board backlog --open\` (системный браузер); при наличии браузера — открыть \`docs/board/BACKLOG.html\` через \`browser.tabs.open({ path })\` в панели «Владельцу».
 `
 
 export const PLUGIN_SOURCE = `// Инструменты: board_now, board_setup, board_card, board_run, board_take,
@@ -854,7 +854,7 @@ export default Plugin.define({
       if (boardConnected) {
         event.system.push({
           type: 'text',
-          text: 'В проекте подключена доска карточек. Правила — в AGENTS.md. Не говори, что не знаком с доской: сначала посмотри её состояние через board_now 0. В чат — простой язык без команд и внутренних параметров.',
+          text: 'В проекте подключена доска карточек. Правила — в AGENTS.md. Не говори, что не знаком с доской: сначала посмотри её состояние через board_now 1 с --as <исполнитель>. Владельцу — HTML-бэклог. В чат — простой язык без команд и внутренних параметров.',
         })
       }
       event.system.push({
@@ -880,11 +880,23 @@ export default Plugin.define({
 
       editor.add({
         name: 'now',
-        description: 'Доска: открытые карточки, забеги, что ждёт владельца',
+        description: 'Доска: задачи агента (вкладки 1–3), очередь и забеги; владельцу — HTML-бэклог',
         input: schema({ tab: { type: 'string' }, as: { type: 'string' }, mine: { type: 'boolean' } }),
         execute: (input, context) => {
-          const args = []
-          if (input.tab) args.push(input.tab)
+          const tab = input.tab ?? '1'
+          if (tab === '0') {
+            return {
+              content: 'now 0 больше не для владельца: владельцу — HTML-бэклог',
+              isError: true,
+            }
+          }
+          if ((tab === '1' || tab === '2') && !input.as) {
+            return {
+              content: 'для now 1 и 2 нужен --as <исполнитель>',
+              isError: true,
+            }
+          }
+          const args = [tab]
           if (input.mine) args.push('--mine')
           flag(args, 'as', input.as)
           return withJson(call(ctx, ['now', ...args], context), compactNow)
