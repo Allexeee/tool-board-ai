@@ -22,6 +22,11 @@ const ROW_STYLE = ROW_COLORS.map(
   (item) => `tr.status-${item.status} { --row: ${item.color}; }`,
 ).join('\n')
 
+const COUNTER_STYLE = ROW_COLORS.map(
+  (item) =>
+    `.counter-card.status-${item.status}, .counter-group.status-${item.status} { --row: ${item.color}; }`,
+).join('\n')
+
 /** Пять оттенков свежести: от самого давнего к самому свежему. */
 const FRESH_COLORS = ['#64748b', '#7c8a99', '#94a3b8', '#7fd1b9', '#5eead4']
 const FRESH_LABELS = ['самые давние', 'давние', 'средние', 'свежие', 'самые свежие']
@@ -192,12 +197,17 @@ td.age {
 .counter-counts { display: flex; flex-wrap: wrap; gap: 6px; }
 .counter-pill { color: var(--muted); background: #1f1f22; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; font-size: 12px; white-space: nowrap; }
 .counter-empty { color: var(--muted); font-size: 12px; }
-.counter-cards { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.counter-cards li { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: baseline; font-size: 13px; }
+.counter-groups { margin-top: 10px; display: flex; flex-direction: column; gap: 10px; }
+.counter-group-head { display: flex; align-items: baseline; gap: 6px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); margin-bottom: 5px; }
+.counter-group-head::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--row, var(--muted)); box-shadow: 0 0 0 1px var(--line); display: inline-block; }
+.counter-group-count { color: var(--muted); font-weight: 600; }
+.counter-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.counter-card { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: baseline; font-size: 13px; padding: 5px 9px; border-radius: 6px; border-left: 3px solid var(--row, var(--line)); background: color-mix(in srgb, var(--row, var(--line)) 12%, var(--panel)); }
 .counter-card-id { font-family: "IBM Plex Mono", "SF Mono", Consolas, monospace; font-size: 12px; color: var(--muted); }
 .counter-card-title { overflow-wrap: anywhere; }
 .counter-card-status { color: var(--muted); white-space: nowrap; }
 .counter-none { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
+${COUNTER_STYLE}
 `
 
 function esc(value: string): string {
@@ -282,14 +292,25 @@ function counterBlock(item: BacklogCounter): string {
   const cards =
     item.cards.length === 0
       ? '<p class="counter-none">Карточек нет</p>'
-      : `<ul class="counter-cards">${item.cards
-          .map(
-            (card) =>
-              `<li><span class="counter-card-id">${esc(card.id)}</span>` +
-              `<span class="counter-card-title">${esc(card.title)}</span>` +
-              `<span class="counter-card-status">${esc(card.statusLabel)}</span></li>`,
-          )
-          .join('')}</ul>`
+      : `<div class="counter-groups">${item.counts
+          .map((entry) => {
+            const groupCards = item.cards.filter((card) => card.statusKey === entry.status)
+            return (
+              `<div class="counter-group status-${esc(entry.status)}" data-counter-group="${esc(entry.status)}">` +
+              `<div class="counter-group-head"><span class="counter-group-label">${esc(entry.label)}</span>` +
+              `<span class="counter-group-count">${entry.count}</span></div>` +
+              `<ul class="counter-cards">${groupCards
+                .map(
+                  (card) =>
+                    `<li class="counter-card status-${esc(card.statusKey)}">` +
+                    `<span class="counter-card-id">${esc(card.id)}</span>` +
+                    `<span class="counter-card-title">${esc(card.title)}</span>` +
+                    `<span class="counter-card-status">${esc(card.statusLabel)}</span></li>`,
+                )
+                .join('')}</ul></div>`
+            )
+          })
+          .join('')}</div>`
   return (
     `<details class="counter" data-counter="${esc(item.name)}">` +
     `<summary><span class="counter-name">${esc(item.name)}</span>` +
