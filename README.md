@@ -82,7 +82,7 @@ board setup --defaults       # бэклог, ревью, исполнитель 
 board group add SITE --name Сайт
 board backlog --open         # показать бэклог в браузере
 board doctor
-board now
+board now 3     # общая очередь; для задач агента — board now 1 --as <исполнитель>
 ```
 
 `init` в любом режиме печатает предложение мастера: бэклог, ревью, исполнитель
@@ -330,7 +330,6 @@ board deploy site --as owner --on-instruction "выкатывай сайт"
 ## Доска
 
 ```bash
-board now      # вкладка 1: задачи текущего --as
 board now 1 --as developer   # задачи агента: на руках, очередь, вероятные забеги
 board now 2 --as developer   # задачи других агентов
 board now 3    # общая очередь
