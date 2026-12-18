@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { listCards, createCard } from '../../src/core/cards.ts'
@@ -267,4 +267,104 @@ test('sync pull: remote со схемой новее — ошибка обнов
     () => syncPull(other.root, join(other.root, '.board', 'board.db'), remote),
     /новее|обновите/,
   )
+})
+
+test('статус синхронизации замечает грязный hash и read-only команда отправляет изменения', (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'board-sync-dirty-'))
+  t.after(() => rmSync(base, { recursive: true, force: true }))
+  const remote = bareRepo(base)
+  const repo = makeRepo()
+  t.after(() => repo.close())
+  initProject(repo.root)
+  configureSync(repo, remote)
+  const dbPath = join(repo.root, '.board', 'board.db')
+  addCard(repo, 'первая')
+  autoSyncAfter(repo.root, dbPath, remote, { mutated: true })
+  assert.equal(syncStatus(repo.root).pending, false)
+
+  // Локальная запись без синхронизации (как после упавшей/read-only команды).
+  addCard(repo, 'грязная')
+  const dirty = syncStatus(repo.root)
+  assert.equal(dirty.pending, true)
+  assert.match(dirty.summary, /pending|неотправленные/)
+
+  const pushed = autoSyncAfter(repo.root, dbPath, remote, { mutated: false })
+  assert.equal(pushed.pushed, true)
+  assert.equal(syncStatus(repo.root).pending, false)
+})
+
+test('ручной sync push разрешает конфликт выбором локальной базы', (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'board-sync-manual-resolve-'))
+  t.after(() => rmSync(base, { recursive: true, force: true }))
+  const remote = bareRepo(base)
+  const a = makeRepo()
+  const b = makeRepo()
+  t.after(() => a.close())
+  t.after(() => b.close())
+  initProject(a.root)
+  configureSync(a, remote)
+  addCard(a, 'общая')
+  autoSyncAfter(a.root, join(a.root, '.board', 'board.db'), remote, { mutated: true })
+
+  initProject(b.root)
+  configureSync(b, remote)
+  const bDbPath = join(b.root, '.board', 'board.db')
+  autoSyncBefore(b.root, bDbPath, remote)
+  addCard(b, 'локальная B')
+  addCard(a, 'новая A')
+  autoSyncAfter(a.root, join(a.root, '.board', 'board.db'), remote, { mutated: true })
+  const conflict = autoSyncBefore(b.root, bDbPath, remote)
+  assert.equal(conflict.conflict, true)
+
+  syncPush(b.root, bDbPath, remote)
+  assert.notEqual(readSyncState(b.root)?.conflict, true)
+  assert.equal(readSyncState(b.root)?.pending, false)
+
+  const c = makeRepo()
+  t.after(() => c.close())
+  initProject(c.root)
+  configureSync(c, remote)
+  autoSyncBefore(c.root, join(c.root, '.board', 'board.db'), remote)
+  const db = openDb(join(c.root, '.board', 'board.db'))
+  try {
+    const titles = listCards(db).map((card) => card.title)
+    assert.ok(titles.includes('локальная B'))
+    assert.equal(titles.includes('новая A'), false)
+  } finally {
+    db.close()
+  }
+})
+
+test('битая база remote: авто pull не перезаписывает локальную', (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'board-sync-broken-'))
+  t.after(() => rmSync(base, { recursive: true, force: true }))
+  const remote = bareRepo(base)
+  const seed = makeRepo()
+  t.after(() => seed.close())
+  initProject(seed.root)
+  const seedDbPath = join(seed.root, '.board', 'board.db')
+  const invalid = new DatabaseSync(seedDbPath)
+  invalid.close()
+  writeFileSync(seedDbPath, 'это не база sqlite')
+  syncPush(seed.root, seedDbPath, remote)
+
+  const repo = makeRepo()
+  t.after(() => repo.close())
+  initProject(repo.root)
+  configureSync(repo, remote)
+  addCard(repo, 'локальная')
+  const dbPath = join(repo.root, '.board', 'board.db')
+  const result = autoSyncBefore(repo.root, dbPath, remote)
+  assert.match(result.warning ?? '', /не удалось прочитать|pull не выполнен/)
+  assert.equal(result.pulled ?? false, false)
+  const db = openDb(dbPath)
+  try {
+    assert.deepEqual(
+      listCards(db).map((card) => card.title),
+      ['локальная'],
+    )
+  } finally {
+    db.close()
+  }
+  assert.throws(() => syncPull(repo.root, dbPath, remote), /прочитать|pull не выполнен/)
 })
