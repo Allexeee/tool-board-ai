@@ -1,13 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { initProject } from '../../src/core/project.ts'
 import { readSettings, writeSettings } from '../../src/core/settings.ts'
 import { readSyncState } from '../../src/core/sync.ts'
 import { makeRepo } from '../helpers/repo.ts'
+
+process.env.BOARD_ALLOW_GLOBAL = '1'
 
 const bin = resolve('bin/board.ts')
 
@@ -102,6 +104,40 @@ test('CLI: авто push после меняющей команды и pull на
   })
   assert.equal(doctor.status, 0, doctor.stderr)
   assert.match(doctor.stdout, /синхронизация/)
+})
+
+test('CLI: автосинк не срабатывает у review shell и вложенных вызовов', (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'board-sync-cli-wrapper-'))
+  t.after(() => rmSync(base, { recursive: true, force: true }))
+  const remote = join(base, 'data.git')
+  execFileSync('git', ['init', '--bare', remote], { stdio: 'ignore', windowsHide: true })
+  const repo = makeRepo()
+  t.after(repo.close)
+  initProject(repo.root)
+  const settings = readSettings(repo.root)
+  settings.sync = { remote }
+  writeSettings(repo.root, settings)
+
+  const shell = spawnSync(process.execPath, [bin, 'review', 'shell', 'git', 'rev-parse', 'HEAD'], {
+    cwd: repo.root,
+    encoding: 'utf8',
+    env: { ...process.env, BOARD_ALLOW_GLOBAL: '1' },
+    windowsHide: true,
+  })
+  assert.equal(shell.status, 0, shell.stderr)
+  assert.equal(shell.stderr.includes('синхронизация'), false)
+  assert.equal(existsSync(join(repo.root, '.board', 'sync')), false)
+
+  const nested = spawnSync(process.execPath, [bin, 'card', 'list'], {
+    cwd: repo.root,
+    encoding: 'utf8',
+    env: { ...process.env, BOARD_ALLOW_GLOBAL: '1', BOARD_DELEGATED: '1' },
+    windowsHide: true,
+  })
+  assert.equal(nested.status, 0, nested.stderr)
+  assert.equal(nested.stderr.includes('синхронизация'), false)
+  assert.equal(existsSync(join(repo.root, '.board', 'sync')), false)
+  assert.equal(readSyncState(repo.root), null)
 })
 
 test('CLI: ошибка сети при push не ломает команду и видна в doctor/now', (t) => {
