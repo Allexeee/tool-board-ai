@@ -4,6 +4,7 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -69,6 +70,50 @@ function syncTimeoutMs(): number {
   const raw = Number(process.env.BOARD_SYNC_TIMEOUT_MS ?? 5000)
   if (!Number.isFinite(raw)) return 5000
   return Math.max(50, Math.min(60_000, Math.round(raw)))
+}
+
+/** Ожидание sync.lock длиннее сетевого таймаута, чтобы не падать на медленном fetch. */
+function syncLockTimeoutMs(): number {
+  return syncTimeoutMs() + 5000
+}
+
+class SyncRejected extends UserError {
+  constructor(message: string) {
+    super(2, message)
+    this.name = 'SyncRejected'
+  }
+}
+
+/** Активная команда держит маркер `.board/dbuse` — базу нельзя заменять pull'ом. */
+function hasActiveDbUse(root: string): boolean {
+  const dir = join(root, '.board', 'dbuse')
+  let names: string[]
+  try {
+    names = readdirSync(dir)
+  } catch {
+    return false
+  }
+  for (const name of names) {
+    const file = join(dir, name)
+    const pid = Number(name.split('-')[0])
+    if (!Number.isInteger(pid) || pid <= 0) {
+      rmSync(file, { force: true })
+      continue
+    }
+    if (pid === process.pid) return true
+    try {
+      process.kill(pid, 0)
+      return true
+    } catch (error) {
+      if ((error as { code?: string }).code === 'ESRCH') {
+        rmSync(file, { force: true })
+        continue
+      }
+      // EPERM: процесс есть, но недоступен для сигнала — всё равно активен.
+      return true
+    }
+  }
+  return false
 }
 
 function errorText(error: unknown): string {
@@ -311,7 +356,7 @@ function ensureRepo(root: string, remote: string): string {
 function backupPrePull(dbPath: string): string | null {
   if (!existsSync(dbPath)) return null
   const backup = `${dbPath}.pre-pull-${Date.now()}`
-  copyFileSync(dbPath, backup)
+  writeSnapshot(dbPath, backup)
   return backup
 }
 
@@ -347,7 +392,7 @@ function lockPath(root: string): string {
 
 function withSyncLock<T>(root: string, fn: () => T): T {
   mkdirSync(join(root, '.board'), { recursive: true })
-  return withFileLock(lockPath(root), fn)
+  return withFileLock(lockPath(root), fn, syncLockTimeoutMs())
 }
 
 /** Консистентный снимок базы для отправки: vacuum into, а не копия живого файла. */
@@ -380,11 +425,13 @@ function pushSnapshot(
 ): { path: string; changed: boolean; commit: string } {
   const url = requireRemote(remote)
   const snapshot = tempFilePath('board-sync-snapshot')
+  const previousState = readSyncState(root)
   try {
     const dir = ensureRepo(root, url)
     if (options.manual) {
-      // Явный ручной push — решение владельца оставить локальную базу:
-      // подтягиваем ветку remote и коммитим поверх неё, чтобы push был fast-forward.
+      // Ручной push идёт поверх актуального remote только если remote не менялся
+      // с последнего sync.state или владелец явно разрешает конфликт (conflict=true).
+      // Иначе чужой более новый снимок не перезаписывается молча.
       try {
         gitRun(dir, ['fetch', 'origin'])
       } catch (error) {
@@ -392,7 +439,32 @@ function pushSnapshot(
         if (refs !== '') throw error
       }
       const remoteHead = revParse(dir, 'FETCH_HEAD')
-      if (remoteHead) gitRun(dir, ['reset', '--hard', remoteHead])
+      if (remoteHead) {
+        const remoteSchema = remoteSchemaVersion(dir, remoteHead)
+        if (remoteSchema === null) {
+          throw new SyncRejected('sync push: не удалось прочитать базу remote; push не выполнен')
+        }
+        if (remoteSchema > SCHEMA_VERSION) {
+          throw new SyncRejected(
+            `схема базы remote (${remoteSchema}) новее инструмента (${SCHEMA_VERSION}): обновите инструмент`,
+          )
+        }
+        const localSchema = schemaVersionAt(dbPath)
+        if (localSchema !== null && localSchema < remoteSchema) {
+          throw new SyncRejected(
+            `схема базы локально (${localSchema}) старее remote (${remoteSchema}): выполните sync pull`,
+          )
+        }
+        const canOverwrite = previousState?.conflict === true
+        const remoteUnchanged =
+          previousState !== null && previousState.remoteCommit === remoteHead
+        if (!canOverwrite && !remoteUnchanged) {
+          throw new SyncRejected(
+            'remote ушёл вперёд: ручной push не перезаписывает чужие изменения; сначала sync pull или решите конфликт',
+          )
+        }
+        gitRun(dir, ['reset', '--hard', remoteHead])
+      }
     }
     checkpointDb(dbPath)
     writeSnapshot(dbPath, snapshot)
@@ -422,6 +494,7 @@ function pushSnapshot(
     })
     return { path: join(dir, SYNC_DB), changed, commit }
   } catch (error) {
+    if (error instanceof SyncRejected) throw error
     const previous = readSyncState(root)
     writeSyncState(root, {
       hash: previous?.hash ?? null,
@@ -482,6 +555,9 @@ function syncPullLocked(
     )
   }
 
+  if (hasActiveDbUse(root)) {
+    throw new UserError(3, 'база используется другим процессом: pull не выполнен')
+  }
   const backup = backupPrePull(dbPath)
   copyRemoteToLocal(dir, dbPath, commit)
   writeSyncState(root, {
@@ -567,6 +643,12 @@ function autoSyncBeforeLocked(
     const remoteChanged = commit !== (state?.remoteCommit ?? null)
 
     if (remoteChanged && clean) {
+      if (hasActiveDbUse(root)) {
+        return {
+          warning:
+            'синхронизация: база используется другим процессом, pull отложен до следующей команды',
+        }
+      }
       const backup = backupPrePull(dbPath)
       copyRemoteToLocal(dir, dbPath, commit)
       writeSyncState(root, {
@@ -647,6 +729,11 @@ function autoSyncAfterLocked(
     if (!state && isFreshEmptyDb(dbPath)) return {}
   }
 
+  if (hasActiveDbUse(root)) {
+    return {
+      warning: 'синхронизация: база используется другим процессом, отправка отложена до следующей команды',
+    }
+  }
   try {
     pushSnapshot(root, dbPath, remote)
     return { pushed: true }
