@@ -159,9 +159,18 @@ async function main(argv: string[]): Promise<number> {
   await autoSyncBeforeCommand(args)
   const module = await loadCommand(args.command)
   if (!module) throw new UserError(3, `неизвестная команда ${args.command}`)
-  const code = (await module.default(args)) ?? 0
-  await flushAfterCommand(args)
+  let code = 0
+  let failure: unknown = null
+  try {
+    code = (await module.default(args)) ?? 0
+  } catch (error) {
+    failure = error
+  }
+  if (failure === null) await flushAfterCommand(args)
+  // Даже упавшая команда могла успеть записать базу: best-effort push по факту
+  // изменившегося hash, но исходная ошибка команды сохраняется.
   await autoSyncAfterCommand(args)
+  if (failure !== null) throw failure
   return code
 }
 
