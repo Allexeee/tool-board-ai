@@ -24,12 +24,14 @@ export default async function command(_args: ParsedArgs) {
 function renderDoctor(result: DoctorResult): string {
   if (result.errors.length === 0 && result.warnings.length === 0) {
     const head = ['всё в порядке']
+    if (result.sync?.configured) head.push(`*   синхронизация: ${result.sync.summary}`)
     for (const advice of result.recommendations) head.push(`*   ${advice}`)
     return head.join('\n')
   }
   const lines: string[] = []
   for (const error of result.errors) lines.push(`!   ${error}`)
   for (const warning of result.warnings) lines.push(`~   ${warning}`)
+  if (result.sync?.configured) lines.push(`*   синхронизация: ${result.sync.summary}`)
   for (const advice of result.recommendations) lines.push(`*   ${advice}`)
   lines.push('')
   lines.push(

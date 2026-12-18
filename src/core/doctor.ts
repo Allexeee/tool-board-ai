@@ -12,6 +12,7 @@ import { hasReviewVerdict, hasReviewWaiver, packageCovers } from './review.ts'
 import { findingsScope, modelContext } from './review-policy.ts'
 import { SCHEMA_VERSION, schemaVersionOf } from './schema.ts'
 import { normalizePackagePath, readSettings, settingsPath } from './settings.ts'
+import { syncStatus, type SyncStatus } from './sync.ts'
 import { parseSemver } from './version.ts'
 import { tagExists } from './tags.ts'
 import { CONFLICTING_SKILLS_ADVICE, conflictingSkillsDisabled, SUPERPOWERS_ADVICE, superpowersConfigured } from './superpowers.ts'
@@ -20,6 +21,8 @@ export interface DoctorResult {
   errors: string[]
   warnings: string[]
   recommendations: string[]
+  /** Состояние синхронизации; есть только когда настроен sync.remote. */
+  sync?: SyncStatus
 }
 
 /**
@@ -45,6 +48,7 @@ export function doctorData(
   }
 
   const settings = readSettings(root)
+  const sync = settings.sync.remote ? syncStatus(root) : null
   const repo = settings.git && isRepo(root)
   if (!settings.git) {
     // Доска без git: ветки и мержи не нужны, это осознанный режим.
@@ -60,7 +64,7 @@ export function doctorData(
   const version = schemaVersionOf(db)
   if (version !== SCHEMA_VERSION) {
     errors.push(`схема ${version} не совпадает с ожидаемой ${SCHEMA_VERSION}`)
-    return { errors, warnings, recommendations }
+    return { errors, warnings, recommendations, ...(sync ? { sync } : {}) }
   }
 
   if (!getExecutor(db, 'owner')) {
@@ -83,7 +87,21 @@ export function doctorData(
   checkAcceptance(db, root, settings, warnings)
   checkQueues(db, warnings)
 
-  return { errors, warnings, recommendations }
+  if (sync) {
+    if (sync.conflict) {
+      warnings.push(
+        `синхронизация: конфликт с remote — локальные изменения не перезаписаны; решите вручную${sync.state?.lastError ? ` (${sync.state.lastError})` : ''}`,
+      )
+    } else if (sync.pending) {
+      warnings.push(
+        `синхронизация: есть неотправленные изменения (pending)${sync.state?.lastError ? `: ${sync.state.lastError}` : ''}`,
+      )
+    } else if (sync.state?.lastError) {
+      warnings.push(`синхронизация: последняя ошибка — ${sync.state.lastError}`)
+    }
+  }
+
+  return { errors, warnings, recommendations, ...(sync ? { sync } : {}) }
 }
 
 /** package.path: явно заданный путь должен существовать и содержать semver. */

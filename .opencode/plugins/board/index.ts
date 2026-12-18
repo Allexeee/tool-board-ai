@@ -901,7 +901,7 @@ export default Plugin.define({
 
       editor.add({
         name: 'sync',
-        description: 'Синхронизация базы: push|pull',
+        description: 'Синхронизация базы через приватный git: push|pull (автосинк: pull на старте, push после команд; pending и конфликты видны в doctor/now)',
         input: schema({ action: { type: 'string' } }, ['action']),
         execute: (input, context) => {
           if (!['push', 'pull'].includes(input.action)) {
