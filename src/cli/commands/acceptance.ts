@@ -1,7 +1,7 @@
+import type { DatabaseSync } from 'node:sqlite'
 import { getCard } from '../../core/cards.ts'
-import { openDb } from '../../core/db.ts'
-import { findProject } from '../../core/project.ts'
-import { readSettings, updateSettings, type AcceptanceRule } from '../../core/settings.ts'
+import { runSession, type SessionContext } from '../../core/session.ts'
+import { updateSettings, type AcceptanceRule } from '../../core/settings.ts'
 import { assertKnownTags } from '../../core/tags.ts'
 import { explainAcceptance } from '../../core/acceptance.ts'
 import { groupExists, normalizeGroupPrefix } from '../../core/groups.ts'
@@ -13,7 +13,7 @@ const USAGE =
   'board acceptance rule add <name> [--include-group G] [--include-tag T] [--include-skill S] [--include-path P] ' +
   '[--exclude-group G] [--exclude-tag T] [--exclude-skill S] [--exclude-path P] | rule list | rule remove <name> | check <ID>'
 
-function conditions(db: ReturnType<typeof openDb>, args: ParsedArgs, prefix: string) {
+function conditions(db: DatabaseSync, args: ParsedArgs, prefix: string) {
   const groups = stringsFlag(args, `${prefix}-group`).map((group) => normalizeGroupPrefix(group))
   for (const group of groups) {
     if (!groupExists(db, group)) throw new UserError(3, `группы ${group} нет: board group add ${group}`)
@@ -44,16 +44,22 @@ function renderRule(rule: AcceptanceRule): string {
   return `${rule.name}${include ? ` [${include}]` : ''}${exclude ? ` [${exclude}]` : ''}`
 }
 
+export const session = true
+
 export default async function command(args: ParsedArgs) {
-  const project = findProject(process.cwd())
-  if (!project) throw new UserError(3, 'проект не найден: выполните board init')
-  const db = openDb(project.dbPath)
-  const settings = readSettings(project.root)
+  return runSession(args, (ctx) => execute(args, ctx))
+}
+
+async function execute(args: ParsedArgs, ctx: SessionContext) {
+  const project = ctx.project
+  const db = ctx.db
+  const settings = ctx.settings
 
   const save = (rules: AcceptanceRule[]): void => {
     updateSettings(project.root, {
       acceptance: { ...settings.acceptance, rules },
     })
+    ctx.markMutated()
   }
 
   const rule = (args: ParsedArgs): number => {
@@ -110,11 +116,9 @@ export default async function command(args: ParsedArgs) {
     return 0
   }
 
-  try {
+  {
     if (args.sub === 'rule') return rule(args)
     if (args.sub === 'check') return check(args)
     throw new UserError(3, USAGE)
-  } finally {
-    db.close()
   }
 }

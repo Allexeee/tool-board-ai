@@ -40,7 +40,7 @@ export const AGENTS_BLOCK = [
   '- На старте забега — «Начинаю RUN-N» и по строке на карточку: `- {ID} — {заголовок}. Кратко, что будет сделано`. После finish — «Сделал {ID}: …»; первая карточка забега — без «Сделал» до завершения.',
   '- Взял карточку — «Беру в работу {ID}. Сделаю: …» кратко, человеческим языком. Если запрос пришёл во время работы — «Понял. Вношу … в карточку {Y}. Сейчас продолжаю {X}. {Y} будет в этом забеге / не будет».',
   '- Итог забега — «Завершил {RUN}.», «Что сделано», «Решения, которые я принял сам» и одно предложение с «Утверждаешь?». Без утверждения владельца ничего не запускай; ревью после run end автоматическое — отдельно не предлагай.',
-  '- «Открой/покажи бэклог» — `board backlog --open`; если доступен браузер, открой `docs/board/BACKLOG.html` через `browser.tabs.open({ path })` (панель «Владельцу»). В чат HTML не вставляй.',
+  '- «Открой/покажи бэклог» — собери `board backlog` и открой путь из ответа через `browser.tabs.open({ path })` (панель «Владельцу»); из рабочего дерева актора это зеркало в его пространстве, оно обновляется само. Если браузер недоступен — `board backlog --open`. В чат HTML не вставляй.',
   '- Идеи — `board idea add|list|edit|drop` (или `board_idea`): карточки IDEA, вне очереди, мержа и ревью; в бэклоге отдельная таблица.',
   '- Теги — реестр `board tag add|list|rename|remove` (или `board_tag`); на `card shape` теги берутся из дизайна задачи, `card tag add|remove` — точечно. В плагине `board_card` умеет `tag`, фильтры `list` и `show --events`; `board_setup` принимает `model_variant`/`session_model` вместе с `profile`.',
   '- Счётчики карточек — именованные ручные наборы: `board counter add|list|rename|remove|include|exclude` (или `board_counter`); в HTML-бэклоге блоки счётчиков показывают количество по статусам и раскрываются в список карточек.',
@@ -71,6 +71,7 @@ export const AGENTS_BLOCK = [
   '- Версия проекта: путь к `package.json` задаётся `package.path`; bump/release/doctor используют его. `[Unreleased]` в CHANGELOG переносится под новую версию.',
   '- Продукты: реестр `products.json`, команды `board product add|list|remove`; релиз продукта — `board release --product <id> [--bump patch|minor|major]`: короткая `release/<id>` от main, только папка продукта из dev, свой тег `<id>-vX.Y.Z`; общий `release` без продукта не меняется. Деплой продукта — `board deploy <id>` из последнего тега, по поручению владельца.',
   '- Синхронизация базы — приватный git (`board sync push|pull`, настройка `--sync`): авто pull при старте команды, если локальная база чиста по `.board/sync.state`, и синхронный best-effort push после меняющей команды. Ошибка сети даёт `pending` и не ломает команду; при локальных изменениях и изменившемся remote — `.pre-pull` бэкап и предупреждение без перезаписи и авто-merge, решение за владельцем. Состояние видно в `doctor` и `now`; база в репозиторий проекта не коммитится.',
+  '- Команды CLI — адаптеры сессии доски (`src/core/session.ts`): lifecycle, БД, sync, блокировки и бэклог за seam; handler отмечает mutation через `markMutated()`, mutation также сверяется по ревизии/hash. Не добавляй ручные openDb/findProject/close и отдельный реестр read-only команд. Пути `.board`, raw SQLite, checkpoint/vacuum-снимки, `dbuse` и `sync.lock` скрыты в `src/core/storage.ts` — команды и `sync.ts` их не знают.',
   '- После `board upgrade` или `board init --refresh` перескажи блок «Что нового» человеческим языком: 3–5 пунктов без флагов и CLI-жаргона; изменений нет — так и скажи. Затем одно действие: предложи `board_adopt` (он же `board adopt --check`), если проект ещё не приводили в порядок.',
   '- `board_adopt` ничего не создаёт: покажи план, получи согласие и примени его обычными командами; повторный запуск показывает остаток.',
   AGENTS_END,
@@ -270,7 +271,7 @@ description: Доска: посмотреть состояние — now 1/2/3, 
 
 Показывает статусы, держателей и вероятные забеги; ничего не меняет.
 
-Показать бэклог: \`board backlog --open\` (системный браузер); при наличии браузера — открыть \`docs/board/BACKLOG.html\` через \`browser.tabs.open({ path })\` в панели «Владельцу».
+Показать бэклог: \`board backlog\` — путь из ответа открой через \`browser.tabs.open({ path })\` в панели «Владельцу» (из рабочего дерева актора это зеркало в его пространстве, обновляется само). Если браузер недоступен — \`board backlog --open\`.
 `
 
 export const PLUGIN_SOURCE = `// Инструменты: board_now, board_setup, board_card, board_run, board_take,
@@ -289,10 +290,10 @@ const nodeBin = /node(\\.exe)?$/i.test(process.execPath) ? process.execPath : 'n
 
 function projectRoot(ctx) {
   const canonical = ctx.location && ctx.location.project && ctx.location.project.canonical
-  if (canonical) return canonical
+  if (canonical && basename(dirname(canonical)) !== '.worktrees') return canonical
   let dir = ctx.location.directory
   for (;;) {
-    if (existsSync(join(dir, '.board'))) return dir
+    if (existsSync(join(dir, '.board')) && basename(dirname(dir)) !== '.worktrees') return dir
     if (existsSync(join(dir, '.git'))) {
       return basename(dirname(dir)) === '.worktrees' ? dirname(dirname(dir)) : dir
     }

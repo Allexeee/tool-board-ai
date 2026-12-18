@@ -1,7 +1,6 @@
-﻿import { openDb } from '../../core/db.ts'
-import { findProject } from '../../core/project.ts'
-import { release } from '../../core/release.ts'
+﻿import { release } from '../../core/release.ts'
 import { releaseProduct } from '../../core/product-release.ts'
+import { runSession, type SessionContext } from '../../core/session.ts'
 import type { BumpKind } from '../../core/version.ts'
 import type { Card } from '../../core/types.ts'
 import { boolFlag, packageSelectors, stringFlag, type ParsedArgs } from '../args.ts'
@@ -9,12 +8,17 @@ import { authorityFlags } from '../authority.ts'
 import { UserError } from '../errors.ts'
 import { ok } from '../output.ts'
 
-export default async function command(args: ParsedArgs) {
-  const project = findProject(process.cwd())
-  if (!project) throw new UserError(3, 'проект не найден: выполните board init')
-  const db = openDb(project.dbPath)
+export const session = true
 
-  try {
+export default async function command(args: ParsedArgs) {
+  return runSession(args, (ctx) => execute(args, ctx))
+}
+
+async function execute(args: ParsedArgs, ctx: SessionContext) {
+  const project = ctx.project
+  const db = ctx.db
+
+  {
     const { actor, basis } = authorityFlags(
       args,
       'board release --as <исполнитель> --on-instruction «…»',
@@ -47,8 +51,6 @@ export default async function command(args: ParsedArgs) {
     }, basis)
     ok(result, formatRelease(result))
     return 0
-  } finally {
-    db.close()
   }
 }
 

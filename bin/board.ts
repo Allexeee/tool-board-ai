@@ -4,7 +4,6 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs, boolFlag } from '../src/cli/args.ts'
-import { isReadOnlyCommand } from '../src/cli/flush-policy.ts'
 import { setJsonMode } from '../src/cli/output.ts'
 import { UserError } from '../src/cli/errors.ts'
 import { findLocalBoardCli, findProjectRootForCli } from '../src/core/git.ts'
@@ -156,96 +155,12 @@ async function main(argv: string[]): Promise<number> {
     return 0
   }
 
-  await autoSyncBeforeCommand(args)
   const module = await loadCommand(args.command)
   if (!module) throw new UserError(3, `неизвестная команда ${args.command}`)
-  let code = 0
-  let failure: unknown = null
-  try {
-    code = (await module.default(args)) ?? 0
-  } catch (error) {
-    failure = error
+  if ((module as { session?: boolean }).session !== true) {
+    throw new UserError(3, `команда ${args.command} не подключена к сессии доски`)
   }
-  if (failure === null) await flushAfterCommand(args)
-  // Даже упавшая команда могла успеть записать базу: best-effort push по факту
-  // изменившегося hash, но исходная ошибка команды сохраняется.
-  await autoSyncAfterCommand(args)
-  if (failure !== null) throw failure
-  return code
-}
-
-/** init/upgrade/setup/sync сами управляют реестром и базой: автосинк их не трогает. */
-const AUTO_SYNC_SKIP = new Set(['init', 'upgrade', 'setup', 'sync', 'help', 'version'])
-
-/** Автосинк выключен только для обёрток ревьюера/аудитора (review shell и её потомки). */
-function autoSyncEnabled(args: ReturnType<typeof parseArgs>): boolean {
-  if (!args.command || AUTO_SYNC_SKIP.has(args.command)) return false
-  if (process.env.BOARD_REVIEW_SHELL === '1') return false
-  if (args.command === 'review' && args.sub === 'shell') return false
-  return true
-}
-
-async function autoSyncBeforeCommand(args: ReturnType<typeof parseArgs>): Promise<void> {
-  if (!autoSyncEnabled(args)) return
-  try {
-    const [{ findProject }, { readSettings }, { autoSyncBefore }] = await Promise.all([
-      import('../src/core/project.ts'),
-      import('../src/core/settings.ts'),
-      import('../src/core/sync.ts'),
-    ])
-    const project = findProject(process.cwd())
-    if (!project) return
-    const remote = readSettings(project.root).sync.remote
-    if (!remote) return
-    const result = autoSyncBefore(project.root, project.dbPath, remote)
-    if (result.warning) process.stderr.write(`${result.warning}\n`)
-  } catch {
-    // автоподтягивание не должно ломать команду
-  }
-}
-
-async function autoSyncAfterCommand(args: ReturnType<typeof parseArgs>): Promise<void> {
-  if (!autoSyncEnabled(args)) return
-  try {
-    const [{ findProject }, { readSettings }, { autoSyncAfter }] = await Promise.all([
-      import('../src/core/project.ts'),
-      import('../src/core/settings.ts'),
-      import('../src/core/sync.ts'),
-    ])
-    const project = findProject(process.cwd())
-    if (!project) return
-    const remote = readSettings(project.root).sync.remote
-    if (!remote) return
-    const result = autoSyncAfter(project.root, project.dbPath, remote, {
-      mutated: !isReadOnlyCommand(args),
-    })
-    if (result.warning) process.stderr.write(`${result.warning}\n`)
-  } catch {
-    // автоотправка best-effort: команда уже успешна
-  }
-}
-
-/** После команды, меняющей доску, пересобрать бэклог при автообновлении. */
-async function flushAfterCommand(args: ReturnType<typeof parseArgs>): Promise<void> {
-  if (isReadOnlyCommand(args)) return
-  try {
-    const [{ findProject }, { openDb }, { refreshBacklogIfAuto }] = await Promise.all([
-      import('../src/core/project.ts'),
-      import('../src/core/db.ts'),
-      import('../src/core/backlog.ts'),
-    ])
-    const project = findProject(process.cwd())
-    if (!project) return
-    // Старый CLI не должен переписывать бэклог по базе новее своей схемы.
-    const db = openDb(project.dbPath, { allowOutdated: true })
-    try {
-      refreshBacklogIfAuto(db, project.root)
-    } finally {
-      db.close()
-    }
-  } catch {
-    // Пересборка бэклога не должна валить саму команду.
-  }
+  return (await module.default(args)) ?? 0
 }
 
 const COMMANDS_DIR = fileURLToPath(new URL('../src/cli/commands/', import.meta.url))

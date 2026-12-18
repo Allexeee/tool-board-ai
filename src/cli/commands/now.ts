@@ -1,17 +1,21 @@
-﻿import { findProject } from '../../core/project.ts'
-import { openDb } from '../../core/db.ts'
-import { nowData, renderNow, type NowFilters, type NowViewKind } from '../../core/now.ts'
+﻿import { nowData, renderNow, type NowFilters, type NowViewKind } from '../../core/now.ts'
 import type { CardPhase, CardStatus } from '../../core/types.ts'
+import { runSession, type SessionContext } from '../../core/session.ts'
 import { boolFlag, numberFlag, stringFlag, stringsFlag, type ParsedArgs } from '../args.ts'
 import { UserError } from '../errors.ts'
 import { colorEnabled, ok } from '../output.ts'
 
-export default async function command(args: ParsedArgs) {
-  const project = findProject(process.cwd())
-  if (!project) throw new UserError(3, 'проект не найден: выполните board init')
-  const db = openDb(project.dbPath)
+export const session = true
 
-  try {
+export default async function command(args: ParsedArgs) {
+  return runSession(args, (ctx) => execute(args, ctx))
+}
+
+async function execute(args: ParsedArgs, ctx: SessionContext) {
+  const project = ctx.project
+  const db = ctx.db
+
+  {
     const view = parseView(args.positionals[0])
     const asFlag = stringFlag(args, 'as')?.trim()
     if ((view === 1 || view === 2) && !asFlag) {
@@ -23,8 +27,6 @@ export default async function command(args: ParsedArgs) {
     const data = nowData(db, { view, executorId, filters, root: project.root })
     ok(data, renderNow(data, { color: colorEnabled() }))
     return 0
-  } finally {
-    db.close()
   }
 }
 

@@ -78,7 +78,8 @@ export function findLocalBoardCli(root: string): string | null {
 export function findProjectRootForCli(startDir: string): string | null {
   let dir = resolve(startDir)
   for (;;) {
-    if (existsSync(join(dir, '.board'))) return dir
+    // `.board` в worktree — не корень проекта: доска живёт в основном каталоге.
+    if (existsSync(join(dir, '.board')) && basename(dirname(dir)) !== '.worktrees') return dir
     if (existsSync(join(dir, '.git'))) {
       return basename(dirname(dir)) === '.worktrees' ? dirname(dirname(dir)) : dir
     }

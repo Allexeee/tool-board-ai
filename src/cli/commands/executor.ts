@@ -1,22 +1,26 @@
-﻿import { openDb } from '../../core/db.ts'
-import {
+﻿import {
   addExecutor,
   listExecutors,
   removeExecutor,
   updateExecutor,
   type ExecutorPatch,
 } from '../../core/executors.ts'
-import { findProject } from '../../core/project.ts'
 import type { Executor, ExecutorKind } from '../../core/types.ts'
+import { runSession, type SessionContext } from '../../core/session.ts'
 import { numberFlag, stringFlag, stringsFlag, type ParsedArgs } from '../args.ts'
 import { authorityFlags } from '../authority.ts'
 import { UserError } from '../errors.ts'
 import { ok } from '../output.ts'
 
+export const session = true
+
 export default async function command(args: ParsedArgs) {
-  const project = findProject(process.cwd())
-  if (!project) throw new UserError(3, 'проект не найден: выполните board init')
-  const db = openDb(project.dbPath)
+  return runSession(args, (ctx) => execute(args, ctx))
+}
+
+async function execute(args: ParsedArgs, ctx: SessionContext) {
+  const project = ctx.project
+  const db = ctx.db
 
   const add = (args: ParsedArgs): number => {
     const id = args.positionals[0]
@@ -79,14 +83,12 @@ export default async function command(args: ParsedArgs) {
     return 0
   }
 
-  try {
+  {
     if (args.sub === 'add') return add(args)
     if (args.sub === 'list') return list()
     if (args.sub === 'edit') return edit(args)
     if (args.sub === 'remove') return remove(args)
     throw new UserError(3, 'использование: board executor add|list|edit|remove')
-  } finally {
-    db.close()
   }
 }
 

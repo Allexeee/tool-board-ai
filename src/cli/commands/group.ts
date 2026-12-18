@@ -1,6 +1,5 @@
-import { openDb } from '../../core/db.ts'
 import { addGroup, listGroups, renameGroup } from '../../core/groups.ts'
-import { findProject } from '../../core/project.ts'
+import { runSession, type SessionContext } from '../../core/session.ts'
 import { boolFlag, stringFlag, type ParsedArgs } from '../args.ts'
 import { actorFlag } from '../authority.ts'
 import { UserError } from '../errors.ts'
@@ -10,15 +9,20 @@ const USAGE =
   'board group list | board group add <PREFIX> [--name <название>] [--as <id>] | ' +
   'board group rename <OLD> <NEW> [--merge] [--name <название>] [--dry-run] [--as <id>]'
 
+export const session = true
+
 export default async function command(args: ParsedArgs) {
-  const project = findProject(process.cwd())
-  if (!project) throw new UserError(3, 'проект не найден: выполните board init')
+  return runSession(args, (ctx) => execute(args, ctx))
+}
+
+async function execute(args: ParsedArgs, ctx: SessionContext) {
+  const project = ctx.project
   if (args.sub !== null && args.sub !== 'list' && args.sub !== 'add' && args.sub !== 'rename') {
     throw new UserError(3, USAGE)
   }
 
-  const db = openDb(project.dbPath)
-  try {
+  const db = ctx.db
+  {
     if (args.sub === 'add') {
       const prefix = args.positionals[0]
       if (!prefix) throw new UserError(3, USAGE)
@@ -60,7 +64,5 @@ export default async function command(args: ParsedArgs) {
             .join('\n')
     ok(groups, human)
     return 0
-  } finally {
-    db.close()
   }
 }

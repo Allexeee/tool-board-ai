@@ -14,7 +14,7 @@ import { readSettings, updateSettings } from '../../src/core/settings.ts'
 import { moveCard } from '../../src/core/queue.ts'
 import { renderBacklogPage } from '../../src/core/backlog-view.ts'
 import { makeBoard, seedCard, seedExecutor } from '../helpers/board.ts'
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 function card(
@@ -211,6 +211,144 @@ test('writeBacklogHtml: Inter.ttf копируется рядом с HTML', (t) 
   const path = writeBacklogHtml(board.db, board.root, readSettings(board.root))
   assert.ok(existsSync(join(dirname(path), BACKLOG_FONT_NAME)))
   assert.match(readFileSync(path, 'utf8'), /url\("Inter\.ttf"\)/)
+})
+
+test('writeBacklogHtml из worktree создаёт зеркало и возвращает его путь', (t) => {
+  const board = makeBoard()
+  t.after(board.close)
+  card(board, 'ready', { title: 'Зеркало' })
+  const worktree = join(board.root, '.worktrees', 'developer')
+  mkdirSync(worktree, { recursive: true })
+  const rootPath = join(board.root, 'docs', 'board', 'BACKLOG.html')
+  const mirrorPath = join(worktree, 'docs', 'board', 'BACKLOG.html')
+
+  const written = writeBacklogHtml(board.db, board.root, readSettings(board.root), worktree)
+
+  assert.equal(written, mirrorPath)
+  assert.ok(existsSync(rootPath))
+  assert.ok(existsSync(mirrorPath))
+  assert.ok(existsSync(join(dirname(mirrorPath), BACKLOG_FONT_NAME)))
+  assert.ok(readFileSync(rootPath).equals(readFileSync(mirrorPath)))
+  assert.match(readFileSync(mirrorPath, 'utf8'), /Зеркало/)
+})
+
+test('flushBacklog обновляет существующие зеркала и не создаёт новые', (t) => {
+  const board = makeBoard()
+  t.after(board.close)
+  card(board, 'ready', { title: 'Первая' })
+  const worktree = join(board.root, '.worktrees', 'developer')
+  const other = join(board.root, '.worktrees', 'other')
+  mkdirSync(worktree, { recursive: true })
+  mkdirSync(other, { recursive: true })
+  const mirror = writeBacklogHtml(board.db, board.root, readSettings(board.root), worktree)
+  writeFileSync(mirror, 'старое зеркало')
+
+  card(board, 'ready', { title: 'Вторая' })
+  const flushed = flushBacklog(board.db, board.root)
+
+  assert.ok(flushed.path)
+  assert.ok(readFileSync(flushed.path!).equals(readFileSync(mirror)))
+  assert.match(readFileSync(mirror, 'utf8'), /Вторая/)
+  assert.equal(existsSync(join(other, 'docs', 'board', 'BACKLOG.html')), false)
+})
+
+test('flushBacklog: зеркало — копия текущего корня, даже если корень не перезаписан', (t) => {
+  const board = makeBoard()
+  t.after(board.close)
+  card(board, 'ready', { title: 'Та же' })
+  const first = flushBacklog(board.db, board.root)
+  assert.ok(first.path)
+  const worktree = join(board.root, '.worktrees', 'developer')
+  const mirror = join(worktree, 'docs', 'board', 'BACKLOG.html')
+  mkdirSync(dirname(mirror), { recursive: true })
+  writeFileSync(mirror, 'другое зеркало')
+  const before = statSync(first.path!)
+
+  board.db
+    .prepare("insert into events (at, type, actor, subject) values (?, 'test.revision', 'system', 'x')")
+    .run(new Date().toISOString())
+  const again = flushBacklog(board.db, board.root)
+
+  assert.equal(again.path, first.path)
+  assert.equal(statSync(first.path!).mtimeMs, before.mtimeMs)
+  assert.ok(readFileSync(first.path!).equals(readFileSync(mirror)))
+})
+
+test('flushBacklog: ошибка одного зеркала не ломает остальные', (t) => {
+  const board = makeBoard()
+  t.after(board.close)
+  card(board, 'ready', { title: 'Первая' })
+  const good = join(board.root, '.worktrees', 'good')
+  const broken = join(board.root, '.worktrees', 'broken')
+  mkdirSync(good, { recursive: true })
+  mkdirSync(join(broken, 'docs', 'board', 'BACKLOG.html'), { recursive: true })
+  const goodMirror = writeBacklogHtml(board.db, board.root, readSettings(board.root), good)
+  writeFileSync(goodMirror, 'старое')
+
+  card(board, 'ready', { title: 'После сбоя' })
+  const flushed = flushBacklog(board.db, board.root)
+
+  assert.ok(flushed.path)
+  assert.ok(readFileSync(flushed.path!).equals(readFileSync(goodMirror)))
+  assert.match(readFileSync(goodMirror, 'utf8'), /После сбоя/)
+})
+
+test('writeBacklogHtml из корня обновляет зеркала даже при выключенном автообновлении', (t) => {
+  const board = makeBoard()
+  t.after(board.close)
+  card(board, 'ready', { title: 'Первая' })
+  const worktree = join(board.root, '.worktrees', 'developer')
+  mkdirSync(worktree, { recursive: true })
+  const mirror = writeBacklogHtml(board.db, board.root, readSettings(board.root), worktree)
+
+  updateSettings(board.root, { backlog: { auto: false } })
+  card(board, 'ready', { title: 'Ручная' })
+  const rootPath = writeBacklogHtml(board.db, board.root, readSettings(board.root))
+
+  assert.equal(rootPath, join(board.root, 'docs', 'board', 'BACKLOG.html'))
+  assert.ok(readFileSync(rootPath).equals(readFileSync(mirror)))
+  assert.match(readFileSync(mirror, 'utf8'), /Ручная/)
+
+  writeFileSync(mirror, 'не трогать')
+  card(board, 'ready', { title: 'Авто выкл' })
+  assert.equal(flushBacklog(board.db, board.root).path, null)
+  assert.equal(readFileSync(mirror, 'utf8'), 'не трогать')
+})
+
+test('writeBacklogHtml: небезопасный путь не создаёт зеркало вне worktree', (t) => {
+  const board = makeBoard()
+  t.after(board.close)
+  card(board, 'ready', { title: 'Путь' })
+  const worktree = join(board.root, '.worktrees', 'developer')
+  mkdirSync(worktree, { recursive: true })
+  const name = `${board.root.split(/[\\/]/).pop()}-escape.html`
+  const settings = readSettings(board.root)
+  settings.backlog = { ...settings.backlog, path: `../${name}` }
+  const canonical = join(board.root, '..', name)
+  t.after(() => rmSync(canonical, { force: true }))
+
+  const written = writeBacklogHtml(board.db, board.root, settings, worktree)
+
+  assert.equal(written, canonical)
+  assert.ok(existsSync(canonical))
+  assert.equal(existsSync(join(board.root, '.worktrees', name)), false)
+})
+
+test('writeBacklogHtml: ошибка записи зеркала не ломает корневой бэклог', (t) => {
+  const board = makeBoard()
+  t.after(board.close)
+  card(board, 'ready', { title: 'Сбой зеркала' })
+  const worktree = join(board.root, '.worktrees', 'developer')
+  const mirror = join(worktree, 'docs', 'board', 'BACKLOG.html')
+  mkdirSync(mirror, { recursive: true })
+  const rootPath = join(board.root, 'docs', 'board', 'BACKLOG.html')
+
+  const written = writeBacklogHtml(board.db, board.root, readSettings(board.root), worktree)
+
+  assert.equal(written, rootPath)
+  assert.ok(existsSync(rootPath))
+  assert.match(readFileSync(rootPath, 'utf8'), /Сбой зеркала/)
+  assert.ok(existsSync(join(dirname(rootPath), BACKLOG_FONT_NAME)))
 })
 
 test('flushBacklog: флаг по ревизии, без изменений файлы не трогает', (t) => {

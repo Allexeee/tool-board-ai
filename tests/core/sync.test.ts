@@ -17,6 +17,7 @@ import {
   syncPush,
   syncStatus,
 } from '../../src/core/sync.ts'
+import { acquireDbUse } from '../../src/core/storage.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { makeRepo } from '../helpers/repo.ts'
 
@@ -394,13 +395,13 @@ test('pull откладывается, пока база открыта друг
   initProject(b.root)
   configureSync(b, remote)
   const bDbPath = join(b.root, '.board', 'board.db')
-  const open = openDb(bDbPath)
+  const release = acquireDbUse(b.root)
   try {
     const deferred = autoSyncBefore(b.root, bDbPath, remote)
     assert.equal(deferred.pulled ?? false, false)
     assert.match(deferred.warning ?? '', /используется|отложен/)
   } finally {
-    open.close()
+    release()
   }
   const pulled = autoSyncBefore(b.root, bDbPath, remote)
   assert.equal(pulled.pulled, true)

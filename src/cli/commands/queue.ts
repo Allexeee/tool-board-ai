@@ -1,6 +1,5 @@
 import { getCard } from '../../core/cards.ts'
-import { openDb } from '../../core/db.ts'
-import { findProject } from '../../core/project.ts'
+import { runSession, type SessionContext } from '../../core/session.ts'
 import {
   cardQueueClass,
   listQueue,
@@ -18,10 +17,15 @@ const USAGE = 'использование: board queue move UI-4 --before UI-2|-
 const SKIP_USAGE =
   'использование: board queue skip UI-4 --reason «почему пропущена» [--before UI-2|--bottom] --as <исполнитель>'
 
+export const session = true
+
 export default async function command(args: ParsedArgs) {
-  const project = findProject(process.cwd())
-  if (!project) throw new UserError(3, 'проект не найден: выполните board init')
-  const db = openDb(project.dbPath)
+  return runSession(args, (ctx) => execute(args, ctx))
+}
+
+async function execute(args: ParsedArgs, ctx: SessionContext) {
+  const project = ctx.project
+  const db = ctx.db
 
   const move = (args: ParsedArgs): number => {
     const id = args.positionals[0]
@@ -77,13 +81,11 @@ export default async function command(args: ParsedArgs) {
     return 0
   }
 
-  try {
+  {
     if (args.sub === 'move') return move(args)
     if (args.sub === 'reorder') return reorder()
     if (args.sub === 'skip') return skip(args)
     throw new UserError(3, USAGE)
-  } finally {
-    db.close()
   }
 }
 

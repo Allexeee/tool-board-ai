@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { findProject, initProject } from '../../src/core/project.ts'
+import { findProject, findWorkspace, initProject, isWorktreeRoot } from '../../src/core/project.ts'
 import { makeBoard } from '../helpers/board.ts'
 
 const tempDir = () => mkdtempSync(join(tmpdir(), 'board-project-'))
@@ -97,11 +97,27 @@ test('findProject понимает BOARD_HOME и каталог worktree', (t) =
 
   assert.equal(findProject(fixture.root, { BOARD_HOME: other })?.root, other)
 
-  mkdirSync(join(fixture.root, '.worktrees', 'developer', 'src'), { recursive: true })
-  assert.equal(
-    findProject(join(fixture.root, '.worktrees', 'developer', 'src'), {})?.root,
-    fixture.root,
-  )
+  const worktree = join(fixture.root, '.worktrees', 'developer')
+  mkdirSync(join(worktree, 'src'), { recursive: true })
+  mkdirSync(join(worktree, '.board'), { recursive: true })
+  writeFileSync(join(worktree, '.board', 'board.db'), '')
+  writeFileSync(join(worktree, '.board', 'settings.json'), '{}')
+  assert.equal(findProject(join(worktree, 'src'), {})?.root, fixture.root)
+})
+
+test('findWorkspace находит worktree актора и не трогает корень', (t) => {
+  const fixture = makeBoard()
+  t.after(fixture.close)
+  const worktree = join(fixture.root, '.worktrees', 'developer')
+  const nested = join(worktree, 'src', 'deep')
+  mkdirSync(nested, { recursive: true })
+
+  assert.equal(isWorktreeRoot(worktree), true)
+  assert.equal(isWorktreeRoot(fixture.root), false)
+  assert.equal(findWorkspace(fixture.root, fixture.root), null)
+  assert.equal(findWorkspace(fixture.root, worktree), worktree)
+  assert.equal(findWorkspace(fixture.root, nested), worktree)
+  assert.equal(findWorkspace(fixture.root, `${fixture.root}-other`), null)
 })
 
 test('findProject без доски возвращает null', (t) => {

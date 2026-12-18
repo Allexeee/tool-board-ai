@@ -1,4 +1,3 @@
-import { openDb } from '../../core/db.ts'
 import {
   createCounter,
   excludeCounterCard,
@@ -8,7 +7,7 @@ import {
   renameCounter,
   type Counter,
 } from '../../core/counters.ts'
-import { findProject } from '../../core/project.ts'
+import { runSession, type SessionContext } from '../../core/session.ts'
 import { STATUS_LABEL } from '../../core/status-labels.ts'
 import type { ParsedArgs } from '../args.ts'
 import { actorFlag } from '../authority.ts'
@@ -18,10 +17,15 @@ import { ok } from '../output.ts'
 const USAGE =
   'board counter add <name> | list | rename <old> <new> | remove <name> | include <name> <ID> | exclude <name> <ID>'
 
+export const session = true
+
 export default async function command(args: ParsedArgs) {
-  const project = findProject(process.cwd())
-  if (!project) throw new UserError(3, 'проект не найден: выполните board init')
-  const db = openDb(project.dbPath)
+  return runSession(args, (ctx) => execute(args, ctx))
+}
+
+async function execute(args: ParsedArgs, ctx: SessionContext) {
+  const project = ctx.project
+  const db = ctx.db
   const actor = (): string => actorFlag(args, `${USAGE} --as <исполнитель>`)
 
   const add = (): number => {
@@ -70,7 +74,7 @@ export default async function command(args: ParsedArgs) {
     return 0
   }
 
-  try {
+  {
     if (args.sub === 'add') return add()
     if (args.sub === 'list') return list()
     if (args.sub === 'rename') return rename()
@@ -78,8 +82,6 @@ export default async function command(args: ParsedArgs) {
     if (args.sub === 'include') return include()
     if (args.sub === 'exclude') return exclude()
     throw new UserError(3, USAGE)
-  } finally {
-    db.close()
   }
 }
 

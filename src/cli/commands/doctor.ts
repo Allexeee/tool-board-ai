@@ -1,23 +1,25 @@
-import { openDb } from '../../core/db.ts'
 import { doctorData, type DoctorResult } from '../../core/doctor.ts'
-import { findProject } from '../../core/project.ts'
+import { runSession, type SessionContext } from '../../core/session.ts'
 import type { ParsedArgs } from '../args.ts'
 import { UserError } from '../errors.ts'
 import { ok } from '../output.ts'
 
-export default async function command(_args: ParsedArgs) {
-  const project = findProject(process.cwd())
-  if (!project) throw new UserError(3, 'проект не найден: выполните board init')
-  const db = openDb(project.dbPath, { allowOutdated: true, allowNewer: true })
+export const session = true
 
-  try {
+export default async function command(_args: ParsedArgs) {
+  return runSession(_args, (ctx) => execute(_args, ctx), { dbOptions: { allowOutdated: true, allowNewer: true } })
+}
+
+async function execute(_args: ParsedArgs, ctx: SessionContext) {
+  const project = ctx.project
+  const db = ctx.db
+
+  {
     const result = doctorData(db, project.root)
     ok(result, renderDoctor(result))
     if (result.errors.length > 0) return 3
     if (result.warnings.length > 0) return 1
     return 0
-  } finally {
-    db.close()
   }
 }
 

@@ -1,5 +1,4 @@
-﻿import { refreshBacklogIfAuto } from '../../core/backlog.ts'
-import {
+﻿import {
   addToRun,
   dropFromRun,
   endRun,
@@ -15,15 +14,13 @@ import {
   suggestVariantRuns,
 } from '../../core/runs.ts'
 import { getCard } from '../../core/cards.ts'
-import { openDb } from '../../core/db.ts'
-import { findProject } from '../../core/project.ts'
 import {
   effectiveReviewerModel,
   modelContext,
   profileRunMode,
   resolveRunReviewMode,
 } from '../../core/review-policy.ts'
-import { readSettings } from '../../core/settings.ts'
+import { runSession, type SessionContext } from '../../core/session.ts'
 import { RUN_VARIANTS } from '../../core/tags.ts'
 import type { Run, RunReviewMode } from '../../core/types.ts'
 import {
@@ -43,11 +40,14 @@ const USAGE =
   'run end --as developer [--review|--no-review]; run release RUN-1 --reason "..."; ' +
   'run note RUN-1 --text "итоги прохода" --as reviewer; run list'
 
+export const session = true
+
 export default async function command(args: ParsedArgs) {
-  const project = findProject(process.cwd())
-  if (!project) throw new UserError(3, 'проект не найден: выполните board init')
-  const db = openDb(project.dbPath)
-  const settings = readSettings(project.root)
+  return runSession(args, (ctx) => execute(args, ctx))
+}
+
+async function execute(args: ParsedArgs, ctx: SessionContext) {
+  const { db, project, settings, root } = ctx
   const context = modelContext(process.env)
 
   // Любая команда забега снимает просроченные lease (§8.5).
@@ -208,11 +208,7 @@ export default async function command(args: ParsedArgs) {
         : 'ревью после забега выключено',
     ].join('\n')
     ok({ ...ended, reviewCards, reviewReason }, human)
-    try {
-      refreshBacklogIfAuto(db, project.root)
-    } catch (error) {
-      process.stderr.write(`бэклог не обновлён: ${(error as Error).message}\n`)
-    }
+    ctx.markMutated()
     return 0
   }
 
@@ -256,19 +252,15 @@ export default async function command(args: ParsedArgs) {
     return 0
   }
 
-  try {
-    if (args.sub === 'start') return start(args)
-    if (args.sub === 'add') return add(args)
-    if (args.sub === 'drop') return drop(args)
-    if (args.sub === 'next') return next(args)
-    if (args.sub === 'end') return end(args)
-    if (args.sub === 'release') return release(args)
-    if (args.sub === 'note') return note(args)
-    if (args.sub === 'list') return list()
-    throw new UserError(3, USAGE)
-  } finally {
-    db.close()
-  }
+  if (args.sub === 'start') return start(args)
+  if (args.sub === 'add') return add(args)
+  if (args.sub === 'drop') return drop(args)
+  if (args.sub === 'next') return next(args)
+  if (args.sub === 'end') return end(args)
+  if (args.sub === 'release') return release(args)
+  if (args.sub === 'note') return note(args)
+  if (args.sub === 'list') return list()
+  throw new UserError(3, USAGE)
 }
 
 function formatRun(run: Run & { cards: Array<{ cardId: string }> }): string {

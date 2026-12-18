@@ -1,4 +1,5 @@
-import { findProject, runLocalInit } from '../../core/project.ts'
+import { runLocalInit } from '../../core/project.ts'
+import { runWorkspaceCommand, type SessionBase } from '../../core/session.ts'
 import {
   boardSubmoduleSource,
   checkoutBoardRef,
@@ -16,9 +17,14 @@ import { boolFlag, type ParsedArgs } from '../args.ts'
 import { UserError } from '../errors.ts'
 import { ok } from '../output.ts'
 
+export const session = true
+
 export default async function command(args: ParsedArgs) {
-  const project = findProject(process.cwd())
-  if (!project) throw new UserError(3, 'проект не найден: выполните board init')
+  return runWorkspaceCommand(args, (ctx) => execute(args, ctx))
+}
+
+async function execute(args: ParsedArgs, ctx: SessionBase) {
+  const project = ctx.project
 
   const explicit = args.positionals[0]
   const latest = boolFlag(args, 'latest')

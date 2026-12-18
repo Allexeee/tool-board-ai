@@ -1,9 +1,8 @@
 import { spawnSync } from 'node:child_process'
+import { runSession, type SessionContext } from '../../core/session.ts'
 import { pathToFileURL } from 'node:url'
 import { writeBacklogHtml } from '../../core/backlog.ts'
-import { openDb } from '../../core/db.ts'
-import { findProject } from '../../core/project.ts'
-import { readSettings, validateBacklogPath } from '../../core/settings.ts'
+import { validateBacklogPath } from '../../core/settings.ts'
 import { boolFlag, stringFlag, type ParsedArgs } from '../args.ts'
 import { UserError } from '../errors.ts'
 import { ok } from '../output.ts'
@@ -21,21 +20,26 @@ function openInBrowser(url: string): { error?: string } {
   return {}
 }
 
-export default async function command(args: ParsedArgs) {
-  const project = findProject(process.cwd())
-  if (!project) throw new UserError(3, 'проект не найден: выполните board init')
+export const session = true
 
-  const settings = readSettings(project.root)
+export default async function command(args: ParsedArgs) {
+  return runSession(args, (ctx) => execute(args, ctx), { dbOptions: { allowOutdated: true, allowNewer: true } })
+}
+
+async function execute(args: ParsedArgs, ctx: SessionContext) {
+  const project = ctx.project
+
+  const settings = ctx.settings
   if (boolFlag(args, 'md')) {
     throw new UserError(3, 'бэклог теперь только HTML: флаг --md больше не нужен')
   }
   const out = stringFlag(args, 'out')
   if (out) settings.backlog = { ...settings.backlog, path: validateBacklogPath(out) }
 
-  const db = openDb(project.dbPath, { allowOutdated: true, allowNewer: true })
-  try {
+  const db = ctx.db
+  {
     const open = boolFlag(args, 'open')
-    const path = writeBacklogHtml(db, project.root, settings)
+    const path = writeBacklogHtml(db, project.root, settings, ctx.workspace)
     if (!open) {
       ok({ path }, `бэклог собран: ${path}`)
       return 0
@@ -53,7 +57,5 @@ export default async function command(args: ParsedArgs) {
 
     ok({ path, url, opened: true }, `бэклог открыт: ${url}`)
     return 0
-  } finally {
-    db.close()
   }
 }

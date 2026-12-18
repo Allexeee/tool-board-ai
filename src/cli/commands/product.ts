@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs'
+import { runSession, type SessionContext } from '../../core/session.ts'
 import { join } from 'node:path'
 import {
   addProduct,
@@ -7,7 +8,6 @@ import {
   productsMissingHint,
   removeProduct,
 } from '../../core/products.ts'
-import { findProject } from '../../core/project.ts'
 import { stringFlag, type ParsedArgs } from '../args.ts'
 import { UserError } from '../errors.ts'
 import { ok } from '../output.ts'
@@ -15,9 +15,14 @@ import { ok } from '../output.ts'
 const USAGE =
   'board product add <id> --path <dir> [--version-file <file>] [--tag-prefix <prefix>] [--deploy "<cmd>"] | board product list | board product remove <id>'
 
+export const session = true
+
 export default async function command(args: ParsedArgs) {
-  const project = findProject(process.cwd())
-  if (!project) throw new UserError(3, 'проект не найден: выполните board init')
+  return runSession(args, (ctx) => execute(args, ctx))
+}
+
+async function execute(args: ParsedArgs, ctx: SessionContext) {
+  const project = ctx.project
 
   if (args.sub === 'add') {
     const id = args.positionals[0]

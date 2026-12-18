@@ -14,10 +14,10 @@ const nodeBin = /node(\.exe)?$/i.test(process.execPath) ? process.execPath : 'no
 
 function projectRoot(ctx) {
   const canonical = ctx.location && ctx.location.project && ctx.location.project.canonical
-  if (canonical) return canonical
+  if (canonical && basename(dirname(canonical)) !== '.worktrees') return canonical
   let dir = ctx.location.directory
   for (;;) {
-    if (existsSync(join(dir, '.board'))) return dir
+    if (existsSync(join(dir, '.board')) && basename(dirname(dir)) !== '.worktrees') return dir
     if (existsSync(join(dir, '.git'))) {
       return basename(dirname(dir)) === '.worktrees' ? dirname(dirname(dir)) : dir
     }

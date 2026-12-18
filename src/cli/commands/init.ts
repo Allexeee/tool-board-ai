@@ -1,7 +1,6 @@
 ﻿import { writeReviewAgents } from '../../core/opencode.ts'
-import { openDb } from '../../core/db.ts'
-import { join, resolve } from 'node:path'
 import { initProject } from '../../core/project.ts'
+import { runInitCommand, type InitContext } from '../../core/session.ts'
 import { effectiveReviewerModel, modelContext } from '../../core/review-policy.ts'
 import { buildSetupProposal, type SetupProposal } from '../../core/setup.ts'
 import { ensureSettings, updateSettings, type BoardSettings } from '../../core/settings.ts'
@@ -17,17 +16,24 @@ import {
 import { boolFlag, stringFlag, type ParsedArgs } from '../args.ts'
 import { ok, isJsonMode } from '../output.ts'
 
+export const session = true
+
 export default async function command(args: ParsedArgs) {
-  const dir = args.positionals[0] ?? process.cwd()
+  return runInitCommand(args, (ctx) => execute(args, ctx))
+}
+
+async function execute(args: ParsedArgs, ctx: InitContext) {
+  const dir = ctx.root
   // Читаем отметку до initProject: установка может сразу записать новую версию.
-  const announced = readAnnouncedVersion(resolve(dir))
-  const { created, updated, warnings, root, boardVersion } = initProject(dir, {
+  const announced = readAnnouncedVersion(dir)
+  const init = initProject(dir, {
     refresh: boolFlag(args, 'refresh'),
     boardVersion: stringFlag(args, 'board-version'),
     boardSource: stringFlag(args, 'board-source'),
     allowDowngrade: boolFlag(args, 'allow-downgrade'),
     noGit: boolFlag(args, 'no-git') || boolFlag(args, 'standalone'),
   })
+  const { created, updated, warnings, root, boardVersion } = init
 
   let settings: BoardSettings = ensureSettings(root).settings
   const noGit = boolFlag(args, 'no-git') || boolFlag(args, 'standalone')
@@ -61,18 +67,14 @@ export default async function command(args: ParsedArgs) {
   }
   if (lines.length === 0) lines.push('Доска уже настроена, ничего не менялось.')
 
-  const db = openDb(join(root, '.board', 'board.db'), {
-    allowOutdated: true,
-    allowNewer: true,
-  })
   let proposal: SetupProposal | null = null
   let proposalWarning: string | null = null
   try {
-    proposal = buildSetupProposal(db, root, settings)
+    ctx.withDatabase((db) => {
+      proposal = buildSetupProposal(db, root, settings)
+    })
   } catch (error) {
     proposalWarning = `мастер настроек недоступен: база не совместима — ${(error as Error).message}`
-  } finally {
-    db.close()
   }
   if (proposal) lines.push('', ...proposalLines(proposal))
 
