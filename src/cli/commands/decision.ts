@@ -1,4 +1,3 @@
-import { openDb } from '../../core/db.ts'
 import {
   addDecision,
   listDecisions,
@@ -8,16 +7,21 @@ import {
   type Decision,
   type DecisionKind,
 } from '../../core/decisions.ts'
-import { findProject } from '../../core/project.ts'
+import { runSession, type SessionContext } from '../../core/session.ts'
 import { stringFlag, type ParsedArgs } from '../args.ts'
 import { actorFlag } from '../authority.ts'
 import { UserError } from '../errors.ts'
 import { ok } from '../output.ts'
 
+export const session = true
+
 export default async function command(args: ParsedArgs) {
-  const project = findProject(process.cwd())
-  if (!project) throw new UserError(3, 'проект не найден: выполните board init')
-  const db = openDb(project.dbPath)
+  return runSession(args, (ctx) => execute(args, ctx))
+}
+
+async function execute(args: ParsedArgs, ctx: SessionContext) {
+  const project = ctx.project
+  const db = ctx.db
 
   const add = (args: ParsedArgs): number => {
     const positionals = args.positionals
@@ -86,14 +90,12 @@ export default async function command(args: ParsedArgs) {
     return 0
   }
 
-  try {
+  {
     if (args.sub === 'add') return add(args)
     if (args.sub === 'list') return list()
     if (args.sub === 'supersede') return supersede(args)
     if (args.sub === 'obsolete') return obsolete(args)
     throw new UserError(3, 'использование: board decision add|list|supersede|obsolete')
-  } finally {
-    db.close()
   }
 }
 

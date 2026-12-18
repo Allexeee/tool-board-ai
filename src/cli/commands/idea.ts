@@ -1,6 +1,5 @@
 import { addIdea, dropIdea, editIdea, listIdeas } from '../../core/cards.ts'
-import { openDb } from '../../core/db.ts'
-import { findProject } from '../../core/project.ts'
+import { runSession, type SessionContext } from '../../core/session.ts'
 import type { Card } from '../../core/types.ts'
 import { stringFlag, type ParsedArgs } from '../args.ts'
 import { actorFlag } from '../authority.ts'
@@ -10,10 +9,15 @@ import { ok } from '../output.ts'
 const USAGE =
   'board idea add "текст" [--title "..."] | list | edit <ID> [--text "..."] [--title "..."] | drop <ID>'
 
+export const session = true
+
 export default async function command(args: ParsedArgs) {
-  const project = findProject(process.cwd())
-  if (!project) throw new UserError(3, 'проект не найден: выполните board init')
-  const db = openDb(project.dbPath)
+  return runSession(args, (ctx) => execute(args, ctx))
+}
+
+async function execute(args: ParsedArgs, ctx: SessionContext) {
+  const project = ctx.project
+  const db = ctx.db
   const actor = (): string => actorFlag(args, `${USAGE} --as <исполнитель>`)
 
   const add = (args: ParsedArgs): number => {
@@ -51,14 +55,12 @@ export default async function command(args: ParsedArgs) {
     return 0
   }
 
-  try {
+  {
     if (args.sub === 'add') return add(args)
     if (args.sub === 'list') return list()
     if (args.sub === 'edit') return edit(args)
     if (args.sub === 'drop') return drop(args)
     throw new UserError(3, USAGE)
-  } finally {
-    db.close()
   }
 }
 

@@ -17,6 +17,8 @@ import {
 import { boolFlag, stringFlag, type ParsedArgs } from '../args.ts'
 import { ok, isJsonMode } from '../output.ts'
 
+export const session = true
+
 export default async function command(args: ParsedArgs) {
   const dir = args.positionals[0] ?? process.cwd()
   // Читаем отметку до initProject: установка может сразу записать новую версию.

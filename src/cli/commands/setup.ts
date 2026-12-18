@@ -1,10 +1,8 @@
 import { writeReviewAgents } from '../../core/opencode.ts'
-import { openDb } from '../../core/db.ts'
-import { findProject } from '../../core/project.ts'
+import { runSession, type SessionContext } from '../../core/session.ts'
 import { effectiveReviewerModel, modelContext, resolveReviewProfile } from '../../core/review-policy.ts'
 import { applySetupDefaults } from '../../core/setup.ts'
 import {
-  readSettings,
   updateSettings,
   type BoardSettings,
   type RunReviewSetting,
@@ -60,11 +58,15 @@ function human(
   return lines.join('\n')
 }
 
-export default async function command(args: ParsedArgs) {
-  const project = findProject(process.cwd())
-  if (!project) throw new UserError(3, 'проект не найден: выполните board init')
+export const session = true
 
-  const current = readSettings(project.root)
+export default async function command(args: ParsedArgs) {
+  return runSession(args, (ctx) => execute(args, ctx), { dbOptions: { allowOutdated: true, allowNewer: true } })
+}
+
+async function execute(args: ParsedArgs, ctx: SessionContext) {
+  const project = ctx.project
+  const current = ctx.settings
   const variantRaw = stringFlag(args, 'model-variant')
   const variantFlag = variantRaw?.toLowerCase()
   if (variantFlag !== undefined && !['low', 'default', 'high', 'max'].includes(variantFlag)) {
@@ -128,24 +130,20 @@ export default async function command(args: ParsedArgs) {
     throw new UserError(3, '--defaults не сочетается с другими флагами')
   }
   if (defaults) {
-    const db = openDb(project.dbPath, { allowOutdated: true, allowNewer: true })
-    try {
-      const result = applySetupDefaults(db, project.root)
-      const effective = effectiveReviewerModel(result.settings, context)
-      const lines = [
-        'Умолчания применены:',
-        `  бэклог: ${result.path ?? result.settings.backlog.path}${
-          result.error ? ` (ошибка пересборки: ${result.error})` : ''
-        }`,
-        `  исполнитель developer: ${result.executorCreated ? 'создан' : 'уже был'}`,
-        `  ревью spec: ${result.settings.specReview.mode}, ревью забега: ${result.settings.runReview.mode}`,
-        `  модель ревьюера: ${effective ?? 'не задана'}`,
-      ]
-      ok({ ...result, effectiveReviewerModel: effective }, lines.join('\n'))
-      return 0
-    } finally {
-      db.close()
-    }
+    const db = ctx.db
+    const result = applySetupDefaults(db, project.root)
+    const effective = effectiveReviewerModel(result.settings, context)
+    const lines = [
+      'Умолчания применены:',
+      `  бэклог: ${result.path ?? result.settings.backlog.path}${
+        result.error ? ` (ошибка пересборки: ${result.error})` : ''
+      }`,
+      `  исполнитель developer: ${result.executorCreated ? 'создан' : 'уже был'}`,
+      `  ревью spec: ${result.settings.specReview.mode}, ревью забега: ${result.settings.runReview.mode}`,
+      `  модель ревьюера: ${effective ?? 'не задана'}`,
+    ]
+    ok({ ...result, effectiveReviewerModel: effective }, lines.join('\n'))
+    return 0
   }
 
   if (show && changes) {

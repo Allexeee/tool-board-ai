@@ -1,6 +1,5 @@
-import { openDb } from '../../core/db.ts'
-import { findProject } from '../../core/project.ts'
 import { addTag, listTags, removeTag, renameTag, type Tag } from '../../core/tags.ts'
+import { runSession, type SessionContext } from '../../core/session.ts'
 import { stringFlag, type ParsedArgs } from '../args.ts'
 import { actorFlag } from '../authority.ts'
 import { UserError } from '../errors.ts'
@@ -9,10 +8,15 @@ import { ok } from '../output.ts'
 const USAGE =
   'board tag add <name> [--description "..."] | list | rename <old> <new> | remove <name>'
 
+export const session = true
+
 export default async function command(args: ParsedArgs) {
-  const project = findProject(process.cwd())
-  if (!project) throw new UserError(3, 'проект не найден: выполните board init')
-  const db = openDb(project.dbPath)
+  return runSession(args, (ctx) => execute(args, ctx))
+}
+
+async function execute(args: ParsedArgs, ctx: SessionContext) {
+  const project = ctx.project
+  const db = ctx.db
   const actor = (): string => actorFlag(args, `${USAGE} --as <исполнитель>`)
 
   const add = (args: ParsedArgs): number => {
@@ -45,14 +49,12 @@ export default async function command(args: ParsedArgs) {
     return 0
   }
 
-  try {
+  {
     if (args.sub === 'add') return add(args)
     if (args.sub === 'list') return list()
     if (args.sub === 'rename') return rename(args)
     if (args.sub === 'remove') return remove(args)
     throw new UserError(3, USAGE)
-  } finally {
-    db.close()
   }
 }
 

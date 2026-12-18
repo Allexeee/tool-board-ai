@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { parseArgs } from '../../src/cli/args.ts'
 import { createCard, listCards } from '../../src/core/cards.ts'
 import { openDb } from '../../src/core/db.ts'
-import { runLegacyCommand, runSession, runSyncCommand } from '../../src/core/session.ts'
+import { runSession, runSyncCommand } from '../../src/core/session.ts'
 import { hasActiveDbUse } from '../../src/core/storage.ts'
 import { makeBoard } from '../helpers/board.ts'
 
@@ -65,7 +65,7 @@ test('runSession: ошибка handler пробрасывается, база о
   assert.deepEqual(listCards(board.db), [])
 })
 
-test('runLegacyCommand: маркер базы удерживается и при выключенном автосинке', async (t) => {
+test('runSession: маркер базы удерживается и при выключенном автосинке', async (t) => {
   const board = makeBoard()
   t.after(board.close)
   withBoard(t, board.root)
@@ -77,10 +77,13 @@ test('runLegacyCommand: маркер базы удерживается и при
   })
 
   let activeDuring = false
-  const code = await runLegacyCommand(parseArgs(['review', 'shell', 'board', 'run', 'list']), async () => {
-    activeDuring = hasActiveDbUse(board.root)
-    return 0
-  })
+  const code = await runSession(
+    parseArgs(['review', 'shell', 'board', 'run', 'list']),
+    async () => {
+      activeDuring = hasActiveDbUse(board.root)
+      return 0
+    },
+  )
   assert.equal(code, 0)
   assert.equal(activeDuring, true)
   assert.equal(hasActiveDbUse(board.root), false)

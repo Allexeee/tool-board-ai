@@ -1,16 +1,20 @@
-import { openDb } from '../../core/db.ts'
 import { touchCard } from '../../core/lifecycle.ts'
-import { findProject } from '../../core/project.ts'
+import { runSession, type SessionContext } from '../../core/session.ts'
 import { stringFlag, type ParsedArgs } from '../args.ts'
 import { UserError } from '../errors.ts'
 import { ok } from '../output.ts'
 
-export default async function command(args: ParsedArgs) {
-  const project = findProject(process.cwd())
-  if (!project) throw new UserError(3, 'проект не найден: выполните board init')
-  const db = openDb(project.dbPath)
+export const session = true
 
-  try {
+export default async function command(args: ParsedArgs) {
+  return runSession(args, (ctx) => execute(args, ctx))
+}
+
+async function execute(args: ParsedArgs, ctx: SessionContext) {
+  const project = ctx.project
+  const db = ctx.db
+
+  {
     const id = args.positionals[0]
     const actor = stringFlag(args, 'as')
     if (!id || !actor) {
@@ -20,7 +24,5 @@ export default async function command(args: ParsedArgs) {
     const card = touchCard(db, { id, actor })
     ok(card, `${card.id} · аренда продлена до ${card.leaseUntil}`)
     return 0
-  } finally {
-    db.close()
   }
 }
