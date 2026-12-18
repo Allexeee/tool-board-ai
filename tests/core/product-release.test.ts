@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { getCard } from '../../src/core/cards.ts'
@@ -211,6 +211,8 @@ test('releaseProduct: version-only без изменений папки', (t) =>
     version: string
   }
   assert.equal(devPkg.version, '1.0.1')
+  assert.equal(runGit(root, ['show', 'main:site/index.html']), 'index')
+  assert.equal(runGit(root, ['show', 'dev:site/index.html']), 'index')
 })
 
 test('продукт-тег не влияет на общий release', (t) => {
@@ -239,6 +241,7 @@ test('releaseProduct: post-main конфликт main→dev не откатыв�
   runGit(root, ['add', '.'])
   runGit(root, ['commit', '-m', 'shared on main'])
   runGit(root, ['checkout', 'dev'])
+  const devBefore = runGit(root, ['rev-parse', 'dev'])
 
   assert.throws(
     () => releaseProduct(db, root, 'owner', 'site', { bump: 'patch' }),
@@ -246,8 +249,121 @@ test('releaseProduct: post-main конфликт main→dev не откатыв�
   )
 
   assert.equal(runGit(root, ['tag', '--list', 'site-v*']).trim(), 'site-v1.0.1')
+  assert.equal(
+    runGit(root, ['rev-parse', 'site-v1.0.1^{commit}']),
+    runGit(root, ['rev-parse', 'main^{commit}']),
+  )
+  assert.equal(runGit(root, ['rev-parse', 'dev']), devBefore)
   assert.equal(runGit(root, ['show', 'main:shared.txt']), 'main')
   assert.throws(() => runGit(root, ['show', 'dev:shared.txt']))
   assert.equal(runGit(root, ['branch', '--list', 'release/site']), '')
   assert.equal(runGit(root, ['branch', '--show-current']), 'dev')
+  const released = db
+    .prepare("select count(*) as count from events where type = 'product.released' and subject = 'site'")
+    .get() as { count: number }
+  assert.ok(released.count > 0)
+})
+
+test('releaseProduct: изменения dev вне product.path сохраняются после релиза', (t) => {
+  const { root, db } = productRepo(t)
+  mergedProduct(root, db, siteFiles(), ['site/old.html'])
+  products(root)
+  writeFileSync(join(root, 'notes.txt'), 'dev extra\n')
+  runGit(root, ['add', 'notes.txt'])
+  runGit(root, ['commit', '-m', 'dev notes'])
+
+  releaseProduct(db, root, 'owner', 'site', { bump: 'patch' })
+
+  assert.equal(runGit(root, ['show', 'dev:notes.txt']), 'dev extra')
+  assert.equal(runGit(root, ['show', 'main:site/new.html']), 'new')
+  assert.throws(() => runGit(root, ['show', 'main:notes.txt']))
+})
+
+test('releaseProduct: ошибка тега откатывает main и удаляет release-ветку', (t) => {
+  const { root, db } = productRepo(t)
+  mergedProduct(root, db, siteFiles(), ['site/old.html'])
+  products(root)
+  const hooks = join(root, '.git', 'hooks')
+  mkdirSync(hooks, { recursive: true })
+  const hook = join(hooks, 'post-merge')
+  writeFileSync(
+    hook,
+    '#!/bin/sh\nif [ ! -f .git/tagged-by-hook ]; then\n  touch .git/tagged-by-hook\n  git tag site-v1.0.1 HEAD\nfi\nexit 0\n',
+  )
+  chmodSync(hook, 0o755)
+  const mainBefore = runGit(root, ['rev-parse', 'main'])
+  const devBefore = runGit(root, ['rev-parse', 'dev'])
+  const eventsBefore = db
+    .prepare("select count(*) as count from events where type = 'product.released' and subject = 'site'")
+    .get() as { count: number }
+
+  assert.throws(
+    () => releaseProduct(db, root, 'owner', 'site', { bump: 'patch' }),
+    /уже существует/,
+  )
+
+  assert.equal(runGit(root, ['rev-parse', 'main']), mainBefore)
+  assert.equal(runGit(root, ['rev-parse', 'dev']), devBefore)
+  assert.equal(runGit(root, ['branch', '--list', 'release/site']), '')
+  assert.equal(runGit(root, ['branch', '--show-current']), 'dev')
+  const eventsAfter = db
+    .prepare("select count(*) as count from events where type = 'product.released' and subject = 'site'")
+    .get() as { count: number }
+  assert.equal(eventsAfter.count, eventsBefore.count)
+})
+
+test('releaseProduct: подмодуль внутри product.path отклоняется с понятной ошибкой', (t) => {
+  const { root, db } = productRepo(t)
+  runGit(root, ['checkout', 'dev'])
+  const sub = join(root, 'site', 'sub')
+  mkdirSync(sub, { recursive: true })
+  runGit(sub, ['init'])
+  runGit(sub, ['config', 'user.email', 'test@example.com'])
+  runGit(sub, ['config', 'user.name', 'Test'])
+  writeFileSync(join(sub, 'file.txt'), 'sub\n')
+  runGit(sub, ['add', '.'])
+  runGit(sub, ['commit', '-m', 'sub'])
+  runGit(root, ['add', 'site/sub'])
+  runGit(root, ['commit', '-m', 'add submodule'])
+  products(root)
+  const mainBefore = runGit(root, ['rev-parse', 'main'])
+  const devBefore = runGit(root, ['rev-parse', 'dev'])
+
+  assert.throws(
+    () => releaseProduct(db, root, 'owner', 'site', { bump: 'patch' }),
+    /подмодул/,
+  )
+
+  assert.equal(runGit(root, ['rev-parse', 'main']), mainBefore)
+  assert.equal(runGit(root, ['rev-parse', 'dev']), devBefore)
+  assert.equal(runGit(root, ['branch', '--show-current']), 'dev')
+})
+
+test('releaseProduct: ошибка финального checkout после тега сохраняет main, тег и событие', (t) => {
+  const { root, db } = productRepo(t)
+  mergedProduct(root, db, siteFiles(), ['site/old.html'])
+  products(root)
+  const hooks = join(root, '.git', 'hooks')
+  mkdirSync(hooks, { recursive: true })
+  const hook = join(hooks, 'post-checkout')
+  writeFileSync(
+    hook,
+    '#!/bin/sh\nbranch=$(git symbolic-ref --short HEAD 2>/dev/null)\nif [ "$branch" = "dev" ] && [ -f .git/fail-checkout ]; then exit 1; fi\nexit 0\n',
+  )
+  chmodSync(hook, 0o755)
+  writeFileSync(join(root, '.git', 'fail-checkout'), '1')
+
+  assert.throws(
+    () => releaseProduct(db, root, 'owner', 'site', { bump: 'patch' }),
+    /main выпущен/,
+  )
+
+  assert.equal(runGit(root, ['tag', '--list', 'site-v*']).trim(), 'site-v1.0.1')
+  assert.equal(runGit(root, ['rev-parse', 'site-v1.0.1^{commit}']), runGit(root, ['rev-parse', 'main^{commit}']))
+  assert.equal(runGit(root, ['branch', '--list', 'release/site']), '')
+  const released = db
+    .prepare("select count(*) as count from events where type = 'product.released' and subject = 'site'")
+    .get() as { count: number }
+  assert.ok(released.count > 0)
+  assert.match(runGit(root, ['show', 'main:site/package.json']), /"version": "1\.0\.1"/)
 })

@@ -5,6 +5,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isIdeaCard, listCards } from './cards.ts'
 import { isSatisfied, listDeps, waitingReasons } from './deps.ts'
+import { openQuestions } from './discussion.ts'
+import { listCounters } from './counters.ts'
 import { STATUS_LABEL } from './status-labels.ts'
 import { normalizeBacklogPath, readSettings, type BoardSettings } from './settings.ts'
 import { renderBacklogPage } from './backlog-view.ts'
@@ -119,9 +121,62 @@ export interface BacklogSkill {
   rows: BacklogRow[]
 }
 
+export interface BacklogCounterStatusCount {
+  status: CardStatus
+  label: string
+  count: number
+}
+
+export interface BacklogCounterCard {
+  id: string
+  title: string
+  status: string
+  statusKey: CardStatus
+  statusLabel: string
+  skill: string
+}
+
+export interface BacklogCounter {
+  id: number
+  name: string
+  counts: BacklogCounterStatusCount[]
+  cards: BacklogCounterCard[]
+}
+
+export interface BacklogOwnerCard {
+  id: string
+  title: string
+  status: string
+  statusKey: CardStatus
+  skill: string
+  importance: number | null
+  urgency: number | null
+}
+
+export interface BacklogQuestion {
+  cardId: string
+  cardTitle: string
+  text: string
+  author: string
+  createdAt: string
+  ageMinutes: number
+  ageLabel: string
+  ageTitle: string
+}
+
+export interface BacklogOwnerPanel {
+  questions: BacklogQuestion[]
+  approvals: BacklogOwnerCard[]
+  acceptances: BacklogOwnerCard[]
+  ownerCards: BacklogOwnerCard[]
+  counts: { review: number; acceptance: number; deferred: number }
+}
+
 export interface BacklogData {
   generatedAt: string
   skills: BacklogSkill[]
+  counters: BacklogCounter[]
+  ownerPanel: BacklogOwnerPanel
   deferred: BacklogRow[]
   frozen: BacklogRow[]
   done: BacklogDone[]
@@ -433,9 +488,91 @@ export function buildBacklog(db: DatabaseSync, reference: Date = new Date()): Ba
     return { skill, label: SKILL_LABEL[skill] ?? skill, rows }
   })
 
+  const allForOwner = listCards(db)
+  const cardTitles = new Map(allForOwner.map((card) => [card.id, card.title]))
+  const toOwnerCard = (card: Card): BacklogOwnerCard => ({
+    id: card.id,
+    title: card.title,
+    status: STATUS_LABEL[card.status] ?? String(card.status),
+    statusKey: card.status,
+    skill: card.skill ?? '',
+    importance: card.importance,
+    urgency: card.urgency,
+  })
+  const acceptanceCards = listCards(db, { status: 'acceptance' }).sort(
+    (left, right) =>
+      (right.importance ?? -1) - (left.importance ?? -1) ||
+      left.createdAt.localeCompare(right.createdAt),
+  )
+  const ownerCards = listCards(db, { skill: 'owner', status: ['ready', 'waiting'] }).sort(
+    (left, right) =>
+      (left.position ?? Number.MAX_SAFE_INTEGER) -
+        (right.position ?? Number.MAX_SAFE_INTEGER) ||
+      (right.importance ?? -1) - (left.importance ?? -1) ||
+      left.createdAt.localeCompare(right.createdAt),
+  )
+  const ownerPanel: BacklogOwnerPanel = {
+    questions: openQuestions(db)
+      .sort((left, right) => left.createdAt.localeCompare(right.createdAt) || left.id - right.id)
+      .map((question) => {
+        const minutes = ageMinutesOf(question.createdAt, reference)
+        return {
+          cardId: question.cardId,
+          cardTitle: cardTitles.get(question.cardId) ?? '',
+          text: question.text,
+          author: question.author,
+          createdAt: question.createdAt,
+          ageMinutes: minutes,
+          ageLabel: ageLabel(minutes),
+          ageTitle: ageTitle(minutes),
+        }
+      }),
+    approvals: listCards(db, { status: 'approval' }).map(toOwnerCard),
+    acceptances: acceptanceCards.map(toOwnerCard),
+    ownerCards: ownerCards.map(toOwnerCard),
+    counts: {
+      review: listCards(db, { status: 'review' }).length,
+      acceptance: acceptanceCards.length,
+      deferred: listCards(db, { status: 'deferred' }).length,
+    },
+  }
+
+  const counters = listCounters(db).map((counter) => {
+    const counts = new Map<CardStatus, number>()
+    for (const card of counter.cards) {
+      counts.set(card.status, (counts.get(card.status) ?? 0) + 1)
+    }
+    const known = Object.keys(STATUS_LABEL) as CardStatus[]
+    const order: CardStatus[] = [
+      ...known,
+      ...[...counts.keys()].filter((status) => !known.includes(status)),
+    ]
+    return {
+      id: counter.id,
+      name: counter.name,
+      counts: order
+        .filter((status) => (counts.get(status) ?? 0) > 0)
+        .map((status) => ({
+          status,
+          label: STATUS_LABEL[status] ?? String(status),
+          count: counts.get(status)!,
+        })),
+      cards: counter.cards.map((card) => ({
+        id: card.id,
+        title: card.title,
+        status: card.status,
+        statusKey: card.status,
+        statusLabel: STATUS_LABEL[card.status] ?? String(card.status),
+        skill: card.skill ?? '',
+      })),
+    }
+  })
+
   return {
     generatedAt: reference.toISOString(),
     skills: sections,
+    counters,
+    ownerPanel,
     deferred: sortCards(
       db,
       listCards(db, { status: 'deferred' }).filter((card) => !isIdeaCard(card)),

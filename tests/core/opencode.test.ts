@@ -437,6 +437,15 @@ test('плагин собирает аргументы run note, очереди 
     ['deploy', 'site', '--as', 'developer', '--on-instruction', 'выкатывай'],
   )
   assert.deepEqual(
+    buildArgs(source, 'deployArgs')({
+      id: 'site',
+      as: 'developer',
+      instruction: 'выкатывай',
+      timeout: 600,
+    }),
+    ['deploy', 'site', '--as', 'developer', '--on-instruction', 'выкатывай', '--timeout', '600'],
+  )
+  assert.deepEqual(
     buildArgs(source, 'releaseArgs')({
       as: 'developer',
       instruction: 'выпускай',
@@ -586,6 +595,10 @@ test('плагин объявляет tool-ы touch, doctor, backup, release, de
   assert.match(deployBlock, /input\.as === 'owner'/)
   assert.match(deployBlock, /deployArgs/)
   assert.match(deployBlock, /\['id', 'as', 'instruction'\]/)
+  assert.match(plugin, /DEPLOY_TIMEOUT_MS = 30 \* 60 \* 1000/)
+  assert.match(deployBlock, /timeout: DEPLOY_TIMEOUT_MS/)
+  assert.match(deployBlock, /timeout: \{ type: 'number'/)
+  assert.match(plugin, /timeout: options\.timeout \?\? 120_000/)
   assert.match(plugin, /release',\s*'--as'/)
 })
 
@@ -1068,4 +1081,85 @@ test('плагин сокращает now и list, show остаётся пол�
   assert.match(source, /withJson/)
   assert.match(source, /if \(input\.action === 'show'\) return result/)
   assert.match(source, /compactNow/)
+})
+
+test('плагин board_now: по умолчанию 1, вид 0 отклоняет, 1–2 требуют as', () => {
+  const root = tmp()
+  writeOpenCodeFiles(root)
+  const source = pluginSource(root)
+  const start = source.indexOf("name: 'now',")
+  assert.ok(start >= 0)
+  const chunk = source.slice(start, source.indexOf('\n      })', start))
+  assert.match(chunk, /description: '.*HTML-бэклог/)
+  const marker = 'execute: (input, context) => {'
+  const execStart = chunk.indexOf(marker)
+  assert.ok(execStart >= 0)
+  const rest = chunk.slice(execStart + marker.length)
+  const end = rest.lastIndexOf('\n        },')
+  assert.ok(end > 0)
+  const calls: string[][] = []
+  const flag = (args: string[], name: string, value: unknown) => {
+    if (typeof value === 'string' && value.length > 0) args.push(`--${name}`, value)
+  }
+  const call = (_ctx: unknown, args: string[]) => {
+    calls.push(args)
+    return { ok: true }
+  }
+  const withJson = (result: unknown) => result
+  const compactNow = (value: unknown) => value
+  const execute = new Function(
+    'flag',
+    'call',
+    'withJson',
+    'compactNow',
+    'ctx',
+    `return (input, context) => {${rest.slice(0, end)}\n}`,
+  )(flag, call, withJson, compactNow, {}) as (
+    input: Record<string, unknown>,
+    context: unknown,
+  ) => { content?: string; isError?: boolean }
+
+  const noAs = execute({}, {})
+  assert.equal(noAs.isError, true)
+  assert.match(noAs.content ?? '', /--as/)
+
+  const zero = execute({ tab: '0', as: 'developer' }, {})
+  assert.equal(zero.isError, true)
+  assert.match(zero.content ?? '', /HTML-бэклог/)
+
+  const two = execute({ tab: '2' }, {})
+  assert.equal(two.isError, true)
+  assert.match(two.content ?? '', /--as/)
+
+  execute({ tab: '1', as: 'developer' }, {})
+  execute({ tab: '3' }, {})
+  execute({ tab: '3', mine: true, as: 'developer' }, {})
+  assert.deepEqual(calls, [
+    ['now', '1', '--as', 'developer'],
+    ['now', '3'],
+    ['now', '3', '--mine', '--as', 'developer'],
+  ])
+})
+
+test('плагин: counter собирает аргументы подкоманд', () => {
+  const root = tmp()
+  writeOpenCodeFiles(root)
+  const source = pluginSource(root)
+  assert.match(source, /name: 'counter'/)
+  assert.match(source, /counterArgs/)
+  const counterArgs = buildArgs(source, 'counterArgs')
+  assert.deepEqual(counterArgs({ action: 'add', name: 'Запуск', as: 'developer' }), [
+    'counter', 'add', 'Запуск', '--as', 'developer',
+  ])
+  assert.deepEqual(counterArgs({ action: 'list' }), ['counter', 'list'])
+  assert.deepEqual(counterArgs({ action: 'rename', name: 'A', to: 'B' }), [
+    'counter', 'rename', 'A', 'B',
+  ])
+  assert.deepEqual(counterArgs({ action: 'remove', name: 'A' }), ['counter', 'remove', 'A'])
+  assert.deepEqual(counterArgs({ action: 'include', name: 'A', id: 'UI-1', as: 'developer' }), [
+    'counter', 'include', 'A', 'UI-1', '--as', 'developer',
+  ])
+  assert.deepEqual(counterArgs({ action: 'exclude', name: 'A', id: 'UI-1' }), [
+    'counter', 'exclude', 'A', 'UI-1',
+  ])
 })

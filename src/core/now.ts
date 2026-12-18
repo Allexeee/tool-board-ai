@@ -3,15 +3,16 @@ import { UserError } from '../cli/errors.ts'
 import { paint, type ColorName } from '../cli/output.ts'
 import { listCards } from './cards.ts'
 import { todayStartIso } from './clock.ts'
-import { openQuestions, type Discussion } from './discussion.ts'
+// Вопросы владельцу показывает HTML-бэклог, а не now.
 import { getExecutor, listExecutors } from './executors.ts'
 import { isQueueStatus, listQueue, score } from './queue.ts'
 import { reclaimExpired, suggestVariantRuns } from './runs.ts'
+import { syncStatus, type SyncStatus } from './sync.ts'
 import { variantOf } from './tags.ts'
 import type { Card, CardPhase, CardStatus } from './types.ts'
 
-/** Вкладка доски `now` (§11): 0 — владельцу, 1 — мои задачи, 2 — все агенты, 3 — запросы и очередь. */
-export type NowViewKind = 0 | 1 | 2 | 3
+/** Вкладка доски `now` (§11): 1 — мои задачи, 2 — все агенты, 3 — запросы и очередь. Владельцу — HTML-бэклог. */
+export type NowViewKind = 1 | 2 | 3
 
 export interface NowHeader {
   doneToday: number
@@ -59,13 +60,9 @@ export interface NowView {
   probableRuns?: NowProbableRun[]
   untagged?: number
   executors?: NowAgentTasks[]
-  approvals?: Card[]
-  ownerCards?: Card[]
-  questions?: Discussion[]
   moreQueue?: number
-  deferredCount?: number
-  reviewCount?: number
-  acceptanceCount?: number
+  /** Состояние синхронизации; есть только когда sync настроен. */
+  sync?: SyncStatus
 }
 
 export interface NowOptions {
@@ -93,8 +90,14 @@ const CURRENT_STATUSES: readonly CardStatus[] = ['booked', 'in_progress', 'revie
  */
 export function nowData(db: DatabaseSync, options: NowOptions): NowView {
   const view = options.view
-  if (view < 0 || view > 3) {
-    throw new UserError(3, `вкладка now — 0, 1, 2 или 3, а не «${view}»`)
+  if ((view as number) === 0) {
+    throw new UserError(
+      3,
+      'now 0 больше не показывается владельцу: владельцу — HTML-бэклог (board backlog --open)',
+    )
+  }
+  if (view < 1 || view > 3) {
+    throw new UserError(3, `вкладка now — 1, 2 или 3, а не «${view}»`)
   }
 
   reclaimExpired(db)
@@ -102,11 +105,14 @@ export function nowData(db: DatabaseSync, options: NowOptions): NowView {
   const header = computeHeader(db)
   const executorId = options.executorId
   const filters = options.filters ?? {}
+  const sync = options.root ? syncStatus(options.root) : null
+  const syncField = sync?.configured ? { sync } : {}
 
-  if (view === 0) return { view, header, ...ownerView(db) }
-  if (view === 1) return { view, header, ...agentView(db, executorId, filters) }
-  if (view === 2) return { view, header, ...allAgentsView(db, executorId, filters) }
-  return { view, header, ...openCards(db, executorId, filters) }
+  if (view === 1) return { view, header, ...agentView(db, executorId, filters), ...syncField }
+  if (view === 2) {
+    return { view, header, ...allAgentsView(db, executorId, filters), ...syncField }
+  }
+  return { view, header, ...openCards(db, executorId, filters), ...syncField }
 }
 
 /**
@@ -131,41 +137,6 @@ function computeHeader(db: DatabaseSync): NowHeader {
   )
 
   return { doneToday, doneLast12h: recent.length, devAhead, lastDone }
-}
-
-/** Вкладка владельцу §11.2: подтверждение, owner-карточки в ready, открытые вопросы. */
-function ownerView(
-  db: DatabaseSync,
-): Pick<
-  NowView,
-  'approvals' | 'ownerCards' | 'questions' | 'deferredCount' | 'reviewCount' | 'acceptanceCount'
-> {
-  const approvals = listCards(db, { status: 'approval' })
-  const acceptance = listCards(db, { status: 'acceptance' }).sort(
-    (left, right) =>
-      (right.importance ?? -1) - (left.importance ?? -1) ||
-      left.createdAt.localeCompare(right.createdAt) ||
-      byGroupSeq(left, right),
-  )
-  const ownerCards = listCards(db, { skill: 'owner', status: ['ready', 'waiting'] }).sort(
-    (left, right) =>
-      (left.position ?? Number.MAX_SAFE_INTEGER) -
-        (right.position ?? Number.MAX_SAFE_INTEGER) ||
-      (right.importance ?? -1) - (left.importance ?? -1) ||
-      left.createdAt.localeCompare(right.createdAt) ||
-      byGroupSeq(left, right),
-  )
-  const questions = openQuestions(db)
-  const deferredCount = listCards(db, { status: 'deferred' }).length
-  const reviewCount = listCards(db, { status: 'review' }).length
-  return {
-    approvals,
-    ownerCards: [...acceptance, ...ownerCards],
-    questions,
-    deferredCount,
-    reviewCount,
-    acceptanceCount: acceptance.length,
-  }
 }
 
 /** Вкладка «мои задачи» §11.3: карточки на руках и очередь по навыкам агента. */
@@ -346,7 +317,6 @@ function openCards(
 }
 
 const VIEW_TITLES: Record<NowViewKind, string> = {
-  0: 'ЗАДАЧИ ДЛЯ МЕНЯ',
   1: 'МОИ ЗАДАЧИ',
   2: 'ЗАДАЧИ ПО АГЕНТАМ',
   3: 'ОЧЕРЕДЬ',
@@ -406,8 +376,8 @@ function agentColor(id: string): ColorName {
 export function renderNow(data: NowView, options: NowRenderOptions = {}): string {
   const painter = makePainter(options.color === true)
   const lines: string[] = [titleLine(data)]
+  if (data.sync?.configured) lines.push(`СИНХРОНИЗАЦИЯ: ${data.sync.summary}`)
   if (data.view === 3) renderOpen(lines, data, painter)
-  else if (data.view === 0) renderOwner(lines, data, painter)
   else if (data.view === 1) renderAgentTasks(lines, data, painter)
   else renderAllTasks(lines, data, painter)
   return lines.join('\n')
@@ -419,7 +389,7 @@ function titleLine(data: NowView): string {
 
 function renderAgentTasks(lines: string[], data: NowView, painter: Painter): void {
   if (data.executor === OWNER) {
-    lines.push('владельцу — now 0')
+    lines.push('владельцу — HTML-бэклог')
     return
   }
   renderCards(lines, data.cards ?? [], painter)
@@ -499,40 +469,6 @@ function renderOpen(lines: string[], data: NowView, painter: Painter): void {
           `${cardWaitCause(card)}${saved}`,
       )
     }
-  }
-}
-
-function renderOwner(lines: string[], data: NowView, painter: Painter): void {
-  if (data.approvals && data.approvals.length > 0) {
-    lines.push(`ПОДТВЕРДИТЕ (${data.approvals.length})`)
-    for (const card of data.approvals) {
-      lines.push(
-        `  ${card.id.padEnd(7)} ${card.title}  ${card.skill ?? ''}  ` +
-          `важность ${card.importance ?? 0}, срочность ${card.urgency ?? 0}`,
-      )
-    }
-  }
-  if (data.ownerCards && data.ownerCards.length > 0) {
-    lines.push(`ЗАДАЧИ (${data.ownerCards.length})`)
-    for (const card of data.ownerCards) {
-      const mark = card.status === 'acceptance' ? '  · ТРЕБУЕТ ПРИЕМКИ' : ''
-      lines.push(`  ${card.id.padEnd(7)} ${card.title}${mark}`)
-    }
-  }
-  if (data.questions && data.questions.length > 0) {
-    lines.push(`ВОПРОСЫ (${data.questions.length})`)
-    for (const question of data.questions) {
-      lines.push(
-        `  ${question.cardId.padEnd(7)} ${question.text}  спрашивает ` +
-          painter(question.author, agentColor(question.author)),
-      )
-    }
-  }
-  if (data.deferredCount && data.deferredCount > 0) {
-    lines.push(`ОТЛОЖЕНО (${data.deferredCount})`)
-  }
-  if (data.reviewCount && data.reviewCount > 0) {
-    lines.push(`НА РЕВЬЮ (${data.reviewCount})`)
   }
 }
 

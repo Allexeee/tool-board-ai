@@ -1,4 +1,4 @@
-import type { BacklogData, BacklogRow } from './backlog.ts'
+import type { BacklogCounter, BacklogData, BacklogOwnerPanel, BacklogRow } from './backlog.ts'
 import { STATUS_LABEL } from './status-labels.ts'
 
 /** Цвета строк и легенды: один источник, чтобы расшифровка не расходилась с таблицей. */
@@ -20,6 +20,11 @@ const ROW_COLORS: Array<{ status: string; color: string }> = [
 
 const ROW_STYLE = ROW_COLORS.map(
   (item) => `tr.status-${item.status} { --row: ${item.color}; }`,
+).join('\n')
+
+const COUNTER_STYLE = ROW_COLORS.map(
+  (item) =>
+    `.counter-card.status-${item.status}, .counter-group.status-${item.status}, .counter-pill.status-${item.status}, .status-badge.status-${item.status} { --row: ${item.color}; }`,
 ).join('\n')
 
 /** Пять оттенков свежести: от самого давнего к самому свежему. */
@@ -78,6 +83,7 @@ td { padding: 12px 16px; border-bottom: 1px solid var(--line); vertical-align: t
 tr:last-child td { border-bottom: none; }
 td.id { font-family: "IBM Plex Mono", "SF Mono", Consolas, monospace; font-size: 20px; color: var(--text); white-space: nowrap; }
 td.status { white-space: nowrap; }
+.status-badge { display: inline-block; color: var(--row, var(--muted)); border: 1px solid color-mix(in srgb, var(--row, var(--line)) 45%, var(--line)); background: color-mix(in srgb, var(--row, var(--line)) 10%, transparent); border-radius: 4px; padding: 1px 8px; font-size: 13px; line-height: 1.45; white-space: nowrap; }
 tr.status-approval td.status,
 tr.status-acceptance td.status {
   font-size: 17px;
@@ -127,8 +133,6 @@ td.reason .clamp2 { max-width: 28ch; }
 .deferred details > summary:hover { color: var(--accent); }
 .deferred details:not([open]) > table { display: none; }
 ${ROW_STYLE}
-tr[class*="status-"] td { background: color-mix(in srgb, var(--row) 7%, var(--panel)); }
-tr[class*="status-"] td:first-child { box-shadow: inset 3px 0 0 var(--row); }
 .legend { margin-top: 28px; }
 .legend ul {
   list-style: none;
@@ -180,6 +184,40 @@ td.age {
 }
 .legend .fresh { margin-right: 0; }
 .legend .freshness-scale { flex-direction: row; flex-wrap: wrap; gap: 10px; }
+.owner-panel { margin-top: 22px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.owner-panel h2 { margin-bottom: 10px; }
+.owner-body { display: flex; flex-direction: column; gap: 12px; }
+.owner-block h3 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 700; }
+.owner-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; font-size: 14px; }
+.owner-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.owner-list .owner-id { font-family: "IBM Plex Mono", "SF Mono", Consolas, monospace; color: var(--muted); font-size: 12px; }
+.owner-list .owner-question-text { overflow-wrap: anywhere; }
+.owner-list .owner-question-meta { color: var(--muted); font-size: 12px; }
+.owner-counts { display: flex; flex-wrap: wrap; gap: 8px; }
+.owner-count { color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 1px 8px; font-size: 12px; }
+.counters-section { margin-top: 22px; }
+.counters { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.counter { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+.counter summary { cursor: pointer; list-style: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.counter summary::-webkit-details-marker { display: none; }
+.counter summary::before { content: "▸"; color: var(--muted); width: 1em; }
+.counter[open] summary::before { content: "▾"; }
+.counter summary:hover .counter-name { color: var(--accent); }
+.counter-name { font-weight: 600; }
+.counter-counts { display: flex; flex-wrap: wrap; gap: 6px; }
+.counter-pill { padding: 1px 8px; font-size: 12px; }
+.counter-empty { color: var(--muted); font-size: 12px; }
+.counter-groups { margin-top: 10px; display: flex; flex-direction: column; gap: 10px; }
+.counter-group-head { display: flex; align-items: baseline; gap: 6px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); margin-bottom: 5px; }
+.counter-group-head::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--row, var(--muted)); box-shadow: 0 0 0 1px var(--line); display: inline-block; }
+.counter-group-count { color: var(--muted); font-weight: 600; }
+.counter-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.counter-card { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: baseline; font-size: 13px; padding: 4px 0; }
+.counter-card-id { font-family: "IBM Plex Mono", "SF Mono", Consolas, monospace; font-size: 12px; color: var(--muted); }
+.counter-card-title { overflow-wrap: anywhere; }
+.counter-card-status { font-size: 12px; }
+.counter-none { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
+${COUNTER_STYLE}
 `
 
 function esc(value: string): string {
@@ -251,6 +289,110 @@ function ageCell(item: BacklogRow): string {
   )
 }
 
+function ownerPanelBlock(panel: BacklogOwnerPanel): string | null {
+  const hasAny =
+    panel.questions.length > 0 ||
+    panel.approvals.length > 0 ||
+    panel.acceptances.length > 0 ||
+    panel.ownerCards.length > 0 ||
+    panel.counts.review > 0 ||
+    panel.counts.acceptance > 0 ||
+    panel.counts.deferred > 0
+  if (!hasAny) return null
+
+  const blocks: string[] = []
+  const cardLine = (card: BacklogOwnerPanel['approvals'][number]): string =>
+    `<li><span class="owner-id">${esc(card.id)}</span><span>${esc(card.title)}</span>` +
+    `<span class="status-badge status-${esc(card.statusKey)}">${esc(card.status)}</span>` +
+    (card.importance !== null || card.urgency !== null
+      ? `<span class="owner-question-meta">важность ${card.importance ?? 0}, срочность ${card.urgency ?? 0}</span>`
+      : '') +
+    '</li>'
+
+  if (panel.questions.length > 0) {
+    blocks.push(
+      `<div class="owner-block owner-questions"><h3>Вопросы (${panel.questions.length})</h3><ul class="owner-list">` +
+        panel.questions
+          .map(
+            (question) =>
+              `<li><span class="owner-id">${esc(question.cardId)}</span>` +
+              (question.cardTitle ? `<span>${esc(question.cardTitle)}</span>` : '') +
+              `<span class="owner-question-text">${esc(question.text)}</span>` +
+              `<span class="owner-question-meta">спрашивает ${esc(question.author)} · ` +
+              `<span class="age-label" data-created="${esc(question.createdAt)}" ` +
+              `title="${esc(question.ageTitle)}">${esc(question.ageLabel)}</span></span></li>`,
+          )
+          .join('') +
+        '</ul></div>',
+    )
+  }
+  if (panel.approvals.length > 0) {
+    blocks.push(
+      `<div class="owner-block owner-approvals"><h3>Подтверждения (${panel.approvals.length})</h3>` +
+        `<ul class="owner-list">${panel.approvals.map(cardLine).join('')}</ul></div>`,
+    )
+  }
+  if (panel.acceptances.length > 0) {
+    blocks.push(
+      `<div class="owner-block owner-acceptances"><h3>Приёмка (${panel.acceptances.length})</h3>` +
+        `<ul class="owner-list">${panel.acceptances.map(cardLine).join('')}</ul></div>`,
+    )
+  }
+  if (panel.ownerCards.length > 0) {
+    blocks.push(
+      `<div class="owner-block owner-cards"><h3>Задачи владельца (${panel.ownerCards.length})</h3>` +
+        `<ul class="owner-list">${panel.ownerCards.map(cardLine).join('')}</ul></div>`,
+    )
+  }
+  blocks.push(
+    `<div class="owner-counts">` +
+      `<span class="owner-count">На ревью: ${panel.counts.review}</span>` +
+      `<span class="owner-count">Ждут приёмки: ${panel.counts.acceptance}</span>` +
+      `<span class="owner-count">Отложено: ${panel.counts.deferred}</span>` +
+      `</div>`,
+  )
+  return `<section class="owner-panel"><h2>Владельцу</h2><div class="owner-body">${blocks.join('')}</div></section>`
+}
+
+function counterBlock(item: BacklogCounter): string {
+  const counts =
+    item.counts.length === 0
+      ? '<span class="counter-empty">пусто</span>'
+      : item.counts
+          .map(
+            (entry) =>
+              `<span class="counter-pill status-badge status-${esc(entry.status)}">${esc(entry.label)}: ${entry.count}</span>`,
+          )
+          .join('')
+  const cards =
+    item.cards.length === 0
+      ? '<p class="counter-none">Карточек нет</p>'
+      : `<div class="counter-groups">${item.counts
+          .map((entry) => {
+            const groupCards = item.cards.filter((card) => card.statusKey === entry.status)
+            return (
+              `<div class="counter-group status-${esc(entry.status)}" data-counter-group="${esc(entry.status)}">` +
+              `<div class="counter-group-head"><span class="counter-group-label">${esc(entry.label)}</span>` +
+              `<span class="counter-group-count">${entry.count}</span></div>` +
+              `<ul class="counter-cards">${groupCards
+                .map(
+                  (card) =>
+                    `<li class="counter-card status-${esc(card.statusKey)}">` +
+                    `<span class="counter-card-id">${esc(card.id)}</span>` +
+                    `<span class="counter-card-title">${esc(card.title)}</span>` +
+                    `<span class="counter-card-status status-badge status-${esc(card.statusKey)}">${esc(card.statusLabel)}</span></li>`,
+                )
+                .join('')}</ul></div>`
+            )
+          })
+          .join('')}</div>`
+  return (
+    `<details class="counter" data-counter="${esc(item.name)}">` +
+    `<summary><span class="counter-name">${esc(item.name)}</span>` +
+    `<span class="counter-counts">${counts}</span></summary>${cards}</details>`
+  )
+}
+
 function doneAgeCell(item: { createdAt: string; ageLabel: string; ageTitle: string }): string {
   return (
     `<td class="age"><span class="age-label" data-created="${esc(item.createdAt)}" ` +
@@ -263,7 +405,7 @@ function rowsFor(rows: BacklogRow[]): string[][] {
     `<td class="num">${item.queueNumber ?? '—'}</td>`,
     `<td class="id">${ownerMark(item)}${esc(idLabel(item))}</td>`,
     `<td>${esc(item.title)}</td>`,
-    `<td class="status">${esc(item.status)}</td>`,
+    `<td class="status"><span class="status-badge status-${esc(item.statusKey)}">${esc(item.status)}</span></td>`,
     ageCell(item),
     `<td class="note">${esc(item.note)}</td>`,
   ])
@@ -313,6 +455,7 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
 (function () {
   var scrollKey = 'board-backlog-scroll'
   var deferredKey = 'board-deferred-open'
+  var countersKey = 'board-counters-open'
   var revisionMeta = document.querySelector('meta[name="board-revision"]')
   var revision = revisionMeta ? revisionMeta.content : ''
   var busy = false
@@ -395,6 +538,32 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
       try { sessionStorage.setItem(deferredKey, details.open ? '1' : '0') } catch (e) {}
     })
   }
+  function saveCountersOpen() {
+    try {
+      var open = []
+      var nodes = document.querySelectorAll('details.counter[data-counter]')
+      for (var i = 0; i < nodes.length; i++) {
+        if (nodes[i].open) open.push(nodes[i].getAttribute('data-counter'))
+      }
+      sessionStorage.setItem(countersKey, JSON.stringify(open))
+    } catch (e) {}
+  }
+  function bindCounters() {
+    var nodes = document.querySelectorAll('details.counter[data-counter]')
+    for (var i = 0; i < nodes.length; i++) nodes[i].addEventListener('toggle', saveCountersOpen)
+  }
+  function restoreCountersOpen() {
+    try {
+      var raw = sessionStorage.getItem(countersKey)
+      var open = raw ? JSON.parse(raw) : []
+      if (!Array.isArray(open)) return
+      var nodes = document.querySelectorAll('details.counter[data-counter]')
+      for (var i = 0; i < nodes.length; i++) {
+        var name = nodes[i].getAttribute('data-counter')
+        if (open.indexOf(name) !== -1) nodes[i].open = true
+      }
+    } catch (e) {}
+  }
   function apply(html, force) {
     var doc = new DOMParser().parseFromString(html, 'text/html')
     var nextMeta = doc.querySelector('meta[name="board-revision"]')
@@ -406,6 +575,7 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
     if (!nextWrap || !currentWrap) return false
 
     saveScroll()
+    saveCountersOpen()
     var wasOpen = false
     var currentDetails = document.getElementById('deferred')
     if (currentDetails) wasOpen = currentDetails.open
@@ -422,6 +592,8 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
     revision = nextRevision
     if (revisionMeta) revisionMeta.content = nextRevision
     bindDeferred()
+    bindCounters()
+    restoreCountersOpen()
     var nextDetails = document.getElementById('deferred')
     if (nextDetails && wasOpen) nextDetails.open = true
     recalcAges()
@@ -454,6 +626,8 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
   window.addEventListener('pagehide', saveScroll)
   restoreScroll()
   bindDeferred()
+  bindCounters()
+  restoreCountersOpen()
   recalcAges()
   ${auto ? `autoTimer = setInterval(function () {
     if (document.visibilityState !== 'visible') return
@@ -463,6 +637,14 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
 })()
 </script>`
   const parts: string[] = []
+  const ownerPanel = ownerPanelBlock(data.ownerPanel)
+  if (ownerPanel) parts.push(ownerPanel)
+  if (data.counters.length > 0) {
+    parts.push(
+      `<section class="counters-section"><h2>Счётчики</h2>` +
+        `<div class="counters">${data.counters.map(counterBlock).join('')}</div></section>`,
+    )
+  }
   for (const section of data.skills) {
     const groups = section.rows.map((item, index) =>
       index === 0 || section.rows[index - 1].groupLabel !== item.groupLabel
@@ -486,12 +668,13 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
     const rows = data.deferred.map((item) => [
       `<td class="id">${esc(idLabel(item))}</td>`,
       `<td>${esc(item.title)}</td>`,
+      `<td class="status"><span class="status-badge status-deferred">${esc(STATUS_LABEL.deferred)}</span></td>`,
       ageCell(item),
       `<td class="note reason"><div class="clamp2">${esc(item.reason ?? item.note)}</div></td>`,
     ])
     parts.push(
       `<section class="deferred"><details id="deferred"><summary>Отложенные (${data.deferred.length})</summary>${table(
-        ['ID', 'Заголовок', 'Добавлена', 'Причина'],
+        ['ID', 'Заголовок', 'Статус', 'Добавлена', 'Причина'],
         rows,
         data.deferred.map(() => 'status-deferred'),
       )}</details></section>`,
@@ -502,12 +685,13 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
     const rows = data.frozen.map((item) => [
       `<td class="id">${esc(idLabel(item))}</td>`,
       `<td>${esc(item.title)}</td>`,
+      `<td class="status"><span class="status-badge status-frozen">${esc(STATUS_LABEL.frozen)}</span></td>`,
       ageCell(item),
       `<td class="note reason"><div class="clamp2">${esc(item.reason ?? item.note)}</div></td>`,
     ])
     parts.push(
       `<section><h2>Замороженные (${data.frozen.length})</h2>${table(
-        ['ID', 'Заголовок', 'Добавлена', 'Причина'],
+        ['ID', 'Заголовок', 'Статус', 'Добавлена', 'Причина'],
         rows,
         data.frozen.map(() => 'status-frozen'),
       )}</section>`,
@@ -518,12 +702,13 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
     const rows = data.done.map((item) => [
       `<td class="id">${esc(item.id)}</td>`,
       `<td>${esc(item.title)}</td>`,
+      `<td class="status"><span class="status-badge status-done">${esc(STATUS_LABEL.done)}</span></td>`,
       doneAgeCell(item),
       `<td class="note">${fmt(item.doneAt)}</td>`,
     ])
     parts.push(
       `<section><h2>Готово за последние 12 часов</h2>${table(
-        ['ID', 'Заголовок', 'Добавлена', 'Завершено'],
+        ['ID', 'Заголовок', 'Статус', 'Добавлена', 'Завершено'],
         rows,
         data.done.map(() => 'status-done'),
       )}</section>`,
@@ -533,12 +718,13 @@ export function renderBacklogPage(data: BacklogData, refreshSeconds = 5): string
   if (data.ideas.length > 0) {
     const rows = data.ideas.map((item) => [
       `<td class="id">${esc(item.id)}</td>`,
+      `<td class="status"><span class="status-badge status-idea">${esc(legendLabel('idea'))}</span></td>`,
       `<td class="idea-text"><div class="clamp2">${esc(item.title)}</div></td>`,
       `<td class="note">${fmt(item.updatedAt)}</td>`,
     ])
     parts.push(
       `<section><h2>Идеи</h2>${table(
-        ['ID', 'Идея', 'Изменено'],
+        ['ID', 'Статус', 'Идея', 'Изменено'],
         rows,
         data.ideas.map(() => 'status-idea'),
       )}</section>`,

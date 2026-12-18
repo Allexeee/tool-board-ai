@@ -13,7 +13,11 @@ export default async function command(args: ParsedArgs) {
 
   try {
     const view = parseView(args.positionals[0])
-    const executorId = stringFlag(args, 'as') ?? 'owner'
+    const asFlag = stringFlag(args, 'as')?.trim()
+    if ((view === 1 || view === 2) && !asFlag) {
+      throw new UserError(3, 'для now 1 и 2 нужен --as <исполнитель>')
+    }
+    const executorId = asFlag || 'owner'
     const filters = parseFilters(args)
 
     const data = nowData(db, { view, executorId, filters, root: project.root })
@@ -24,13 +28,19 @@ export default async function command(args: ParsedArgs) {
   }
 }
 
-/** `board now [0|1|2|3]`; без номера — вкладка 0 (задачи владельца). */
+/** `board now [1|2|3]`; без номера — вкладка 1. Владельцу — HTML-бэклог. */
 function parseView(raw: string | undefined): NowViewKind {
-  if (raw === undefined) return 0
-  if (raw === '0' || raw === '1' || raw === '2' || raw === '3') {
+  if (raw === undefined) return 1
+  if (raw === '0') {
+    throw new UserError(
+      3,
+      'now 0 больше не показывается владельцу: владельцу — HTML-бэклог (board backlog --open)',
+    )
+  }
+  if (raw === '1' || raw === '2' || raw === '3') {
     return Number(raw) as NowViewKind
   }
-  throw new UserError(3, `вкладка now — 0, 1, 2 или 3, а не «${raw}»`)
+  throw new UserError(3, `вкладка now — 1, 2 или 3, а не «${raw}»`)
 }
 
 function parseFilters(args: ParsedArgs): NowFilters {

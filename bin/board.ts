@@ -45,8 +45,10 @@ const HELP = `board — доска карточек для людей и аге�
   acceptance rule add|list|remove / check   правила приёмки владельцем
   idea add|list|edit|drop   идеи: карточки вне очереди, мержа и ревью
   tag add|list|rename|remove  реестр тегов карточек
+  counter add|list|rename|remove|include|exclude  счётчики карточек
+  now [1|2|3] [--as <id>]  задачи агента и очередь; владельцу — HTML-бэклог
   release [--product <id> [--bump patch|minor|major]] [--package <executor|skill>] [--no-review --reason "..."] / now / doctor / backup / export / sync
-  deploy <product>          выкатить последний тег продукта по поручению владельца
+  deploy <product> [--timeout <sec>]  выкатить последний тег продукта по поручению владельца
   product add|list|remove   продукты: папки, версия, тег
   bump patch|minor|major  поднять версию проекта и CHANGELOG
   backlog [--out <path.html>] [--open]  HTML-бэклог; --open — в браузере
@@ -109,6 +111,13 @@ const COMMAND_HELP: Record<string, string> = {
   'tag list': 'board tag list [--json]',
   'tag rename': 'board tag rename <old> <new> [--as <id>]',
   'tag remove': 'board tag remove <name> [--as <id>]',
+  'counter add': 'board counter add <name> [--as <id>]',
+  'counter list': 'board counter list [--json]',
+  'counter rename': 'board counter rename <old> <new> [--as <id>]',
+  'counter remove': 'board counter remove <name> [--as <id>]',
+  'counter include': 'board counter include <name> <ID> [--as <id>]',
+  'counter exclude': 'board counter exclude <name> <ID> [--as <id>]',
+  'now': 'board now [1|2|3] [--as <id>] — задачи агента; 1–2 требуют --as, 3 без актора; владельцу — HTML-бэклог',
   'card accept': 'board card accept <ID> --as <id> --on-instruction "..." [--note "..."] | --reject --reason "..."',
   'executor add': 'board executor add <id> --kind agent|human --skills <s> --as <id> --on-instruction "..."',
   'executor edit': 'board executor edit <id> --as <id> --on-instruction "..." [--skills ...] [--run-size 1..3]',
@@ -119,14 +128,14 @@ const COMMAND_HELP: Record<string, string> = {
   'card tag': 'board card tag add|remove|list <ID> [тег] [--as <id>]',
   'release': 'board release --as <id> --on-instruction "..." [--product <id> [--bump patch|minor|major]] [--package <name[,name]> | --all] [--no-review --reason "..."]',
   'product': 'board product add <id> --path <dir> [--version-file <file>] [--tag-prefix <prefix>] [--deploy "<cmd>"] | list | remove <id>',
-  'deploy': 'board deploy <product> --as <id> --on-instruction "..." — выкатить последний тег продукта; --as owner действует сам',
+  'deploy': 'board deploy <product> --as <id> --on-instruction "..." [--timeout <sec>] — выкатить последний тег продукта; 0 — без таймаута, по умолчанию 900; --as owner действует сам',
   'bump': 'board bump patch|minor|major',
   setup:
     'board setup [--show] [--defaults] [--profile auto|low|default|high|max|custom] [--model-variant low|default|high|max] [--session-model provider/model] [--spec-review auto|none|self|subagent] [--max-spec N] [--large-spec N] [--branch-main NAME] [--branch-dev NAME] [--sync <git-url>] [--backlog-path <path>] [--package-path <path>] [--backlog-refresh <sec>] [--backlog-auto|--no-backlog-auto] [--run-review ...] [--reviewer-model provider/model]',
   backup: 'board backup [path]',
   export: 'board export [--format json|md] [--out path] [--md]',
-  'sync push': 'board sync push — копия базы в приватный git',
-  'sync pull': 'board sync pull — обновить базу из приватного git (с бэкапом .pre-pull)',
+  'sync push': 'board sync push — копия базы в приватный git и обновление .board/sync.state (авто push после меняющих команд; ошибка сети → pending)',
+  'sync pull': 'board sync pull — обновить базу из приватного git (с бэкапом .pre-pull; авто pull на старте, если локально чисто по sync.state)',
   backlog:
     'board backlog [--out <path.html>] [--open] — HTML-бэклог; --open открывает в браузере (BOARD_OPEN=echo — только URL); --md — ошибка',
 }
@@ -147,11 +156,73 @@ async function main(argv: string[]): Promise<number> {
     return 0
   }
 
+  await autoSyncBeforeCommand(args)
   const module = await loadCommand(args.command)
   if (!module) throw new UserError(3, `неизвестная команда ${args.command}`)
-  const code = (await module.default(args)) ?? 0
-  await flushAfterCommand(args)
+  let code = 0
+  let failure: unknown = null
+  try {
+    code = (await module.default(args)) ?? 0
+  } catch (error) {
+    failure = error
+  }
+  if (failure === null) await flushAfterCommand(args)
+  // Даже упавшая команда могла успеть записать базу: best-effort push по факту
+  // изменившегося hash, но исходная ошибка команды сохраняется.
+  await autoSyncAfterCommand(args)
+  if (failure !== null) throw failure
   return code
+}
+
+/** init/upgrade/setup/sync сами управляют реестром и базой: автосинк их не трогает. */
+const AUTO_SYNC_SKIP = new Set(['init', 'upgrade', 'setup', 'sync', 'help', 'version'])
+
+/** Автосинк выключен только для обёрток ревьюера/аудитора (review shell и её потомки). */
+function autoSyncEnabled(args: ReturnType<typeof parseArgs>): boolean {
+  if (!args.command || AUTO_SYNC_SKIP.has(args.command)) return false
+  if (process.env.BOARD_REVIEW_SHELL === '1') return false
+  if (args.command === 'review' && args.sub === 'shell') return false
+  return true
+}
+
+async function autoSyncBeforeCommand(args: ReturnType<typeof parseArgs>): Promise<void> {
+  if (!autoSyncEnabled(args)) return
+  try {
+    const [{ findProject }, { readSettings }, { autoSyncBefore }] = await Promise.all([
+      import('../src/core/project.ts'),
+      import('../src/core/settings.ts'),
+      import('../src/core/sync.ts'),
+    ])
+    const project = findProject(process.cwd())
+    if (!project) return
+    const remote = readSettings(project.root).sync.remote
+    if (!remote) return
+    const result = autoSyncBefore(project.root, project.dbPath, remote)
+    if (result.warning) process.stderr.write(`${result.warning}\n`)
+  } catch {
+    // автоподтягивание не должно ломать команду
+  }
+}
+
+async function autoSyncAfterCommand(args: ReturnType<typeof parseArgs>): Promise<void> {
+  if (!autoSyncEnabled(args)) return
+  try {
+    const [{ findProject }, { readSettings }, { autoSyncAfter }] = await Promise.all([
+      import('../src/core/project.ts'),
+      import('../src/core/settings.ts'),
+      import('../src/core/sync.ts'),
+    ])
+    const project = findProject(process.cwd())
+    if (!project) return
+    const remote = readSettings(project.root).sync.remote
+    if (!remote) return
+    const result = autoSyncAfter(project.root, project.dbPath, remote, {
+      mutated: !isReadOnlyCommand(args),
+    })
+    if (result.warning) process.stderr.write(`${result.warning}\n`)
+  } catch {
+    // автоотправка best-effort: команда уже успешна
+  }
 }
 
 /** После команды, меняющей доску, пересобрать бэклог при автообновлении. */

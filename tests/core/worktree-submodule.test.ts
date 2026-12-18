@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -411,6 +411,146 @@ test('releasePackageToMain синхронизирует submodule и не ост
   assert.equal(runGit(root, ['rev-parse', 'main:tools/board']), devGitlink)
   assert.equal(runGit(join(root, 'tools', 'board'), ['rev-parse', 'HEAD']), devGitlink)
   assert.equal(runGit(root, ['branch', '--list', 'release/package-*']), '')
+})
+
+test('releaseToMain падает на грязном tools/board, не на dirty.txt, и проходит после очистки', (t) => {
+  const { repo } = repoWithBoard(t)
+  const root = repo.root
+  moveDevSubmodule(root, 'v1.0.0')
+  const sub = join(root, 'tools', 'board')
+  writeFileSync(join(sub, 'package.json'), `${readFileSync(join(sub, 'package.json'), 'utf8')}\n`)
+  assert.match(runGit(root, ['status', '--porcelain']), /tools\/board/)
+
+  assert.throws(
+    () => releaseToMain(root),
+    (error: Error) =>
+      /грязн/.test(error.message) &&
+      /tools\/board/.test(error.message) &&
+      !/dirty\.txt/.test(error.message),
+  )
+
+  runGit(sub, ['checkout', '--', 'package.json'])
+  assert.equal(runGit(root, ['status', '--porcelain']), '')
+  assert.equal(releaseToMain(root).length, 40)
+  assert.equal(runGit(root, ['status', '--porcelain']), '')
+})
+
+test('releasePackageToMain падает на грязном tools/board, не на dirty.txt, и проходит после очистки', (t) => {
+  const { repo } = repoWithBoard(t)
+  const root = repo.root
+  const commit = moveDevSubmodule(root, 'v1.0.0')
+  const sub = join(root, 'tools', 'board')
+  writeFileSync(join(sub, 'package.json'), `${readFileSync(join(sub, 'package.json'), 'utf8')}\n`)
+  assert.match(runGit(root, ['status', '--porcelain']), /tools\/board/)
+
+  assert.throws(
+    () => releasePackageToMain(root, [commit]),
+    (error: Error) =>
+      /грязн/.test(error.message) &&
+      /tools\/board/.test(error.message) &&
+      !/dirty\.txt/.test(error.message),
+  )
+
+  runGit(sub, ['checkout', '--', 'package.json'])
+  assert.equal(runGit(root, ['status', '--porcelain']), '')
+  assert.equal(releasePackageToMain(root, [commit]).length, 40)
+  assert.equal(runGit(root, ['status', '--porcelain']), '')
+})
+
+test('doctor предупреждает о грязном содержимом submodule и молчит на чистом', (t) => {
+  const repo = makeRepo()
+  const source = makeBoardSource()
+  initProject(repo.root)
+  commitGenerated(repo.root)
+  addBoardSubmodule(repo.root, source.source, 'v1.1.0')
+  runGit(repo.root, ['add', '-A'])
+  runGit(repo.root, ['commit', '-m', 'submodule'])
+  runGit(repo.root, ['branch', '-f', 'dev', 'main'])
+  const db = openDb(join(repo.root, '.board', 'board.db'))
+  t.after(() => {
+    db.close()
+    source.close()
+    repo.close()
+  })
+
+  const worktree = ensureWorktree(repo.root, 'developer')
+  const clean = doctorData(db, repo.root)
+  assert.equal(
+    clean.warnings.some((warning) => warning.includes('submodule tools/board грязный')),
+    false,
+    clean.warnings.join(' | '),
+  )
+
+  const sub = join(worktree, 'tools', 'board')
+  writeFileSync(join(sub, 'package.json'), `${readFileSync(join(sub, 'package.json'), 'utf8')}\n`)
+  const dirty = doctorData(db, repo.root)
+  assert.ok(
+    dirty.warnings.some((warning) => warning.includes('submodule tools/board грязный')),
+    dirty.warnings.join(' | '),
+  )
+})
+
+test('ensureWorktree: занятый каталог и частичный submodule не ломают повторное взятие', (t) => {
+  const { repo } = repoWithBoard(t)
+  const occupied = join(repo.root, '.worktrees', 'developer')
+  mkdirSync(occupied, { recursive: true })
+  writeFileSync(join(occupied, 'stray.txt'), 'занято\n')
+  assert.throws(
+    () => ensureWorktree(repo.root, 'developer'),
+    /занят посторонними/,
+  )
+  assert.doesNotMatch(runGit(repo.root, ['worktree', 'list', '--porcelain']), /\.worktrees[\\/]developer/)
+  rmSync(occupied, { recursive: true, force: true })
+
+  const worktree = ensureWorktree(repo.root, 'developer')
+  assert.ok(existsSync(join(worktree, 'tools', 'board', 'bin', 'board.ts')))
+  rmSync(join(worktree, 'tools', 'board', 'bin'), { recursive: true, force: true })
+  assert.equal(existsSync(join(worktree, 'tools', 'board', 'bin', 'board.ts')), false)
+  const again = ensureWorktree(repo.root, 'developer')
+  assert.equal(again, worktree)
+  assert.ok(existsSync(join(worktree, 'tools', 'board', 'bin', 'board.ts')))
+  assert.match(runGit(repo.root, ['worktree', 'list', '--porcelain']), /\.worktrees[\\/]developer/)
+})
+
+test('ensureWorktree: занятый worktree не удаляется — примечание, регистрация и повторное взятие', (t) => {
+  const repo = makeRepo()
+  t.after(repo.close)
+  const head = runGit(repo.root, ['rev-parse', 'HEAD'])
+  writeFileSync(
+    join(repo.root, '.gitmodules'),
+    `[submodule "tools/board"]\n\tpath = tools/board\n\turl = ${join(tmpdir(), 'missing-board-source.git').replaceAll('\\', '/')}\n`,
+  )
+  runGit(repo.root, ['update-index', '--add', '--cacheinfo', `160000,${head},tools/board`])
+  runGit(repo.root, ['add', '.gitmodules'])
+  runGit(repo.root, ['commit', '-m', 'broken submodule'])
+  runGit(repo.root, ['branch', '-f', 'dev', 'main'])
+  const hooks = join(repo.root, '.git', 'hooks')
+  mkdirSync(hooks, { recursive: true })
+  const hook = join(hooks, 'post-checkout')
+  writeFileSync(
+    hook,
+    '#!/bin/sh\nif [ "$(basename "$(pwd)")" = "developer" ]; then\n  git worktree lock "$(pwd)" 2>/dev/null || true\nfi\nexit 0\n',
+  )
+  chmodSync(hook, 0o755)
+  const worktree = join(repo.root, '.worktrees', 'developer')
+
+  assert.throws(
+    () => ensureWorktree(repo.root, 'developer'),
+    (error: Error) =>
+      /submodule/i.test(error.message) &&
+      /Удалить worktree не удалось/.test(error.message),
+  )
+  assert.ok(existsSync(worktree))
+  assert.match(runGit(repo.root, ['worktree', 'list', '--porcelain']), /\.worktrees[\\/]developer/)
+
+  rmSync(hook)
+  runGit(repo.root, ['worktree', 'unlock', worktree])
+  runGit(repo.root, ['worktree', 'remove', '--force', worktree])
+  assert.equal(existsSync(worktree), false)
+  // Повторное взятие снова падает на submodule, но уже чисто убирает worktree.
+  assert.throws(() => ensureWorktree(repo.root, 'developer'), /submodule/i)
+  assert.equal(existsSync(worktree), false)
+  assert.doesNotMatch(runGit(repo.root, ['worktree', 'list', '--porcelain']), /\.worktrees[\\/]developer/)
 })
 
 

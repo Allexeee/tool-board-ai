@@ -40,9 +40,10 @@ export const AGENTS_BLOCK = [
   '- На старте забега — «Начинаю RUN-N» и по строке на карточку: `- {ID} — {заголовок}. Кратко, что будет сделано`. После finish — «Сделал {ID}: …»; первая карточка забега — без «Сделал» до завершения.',
   '- Взял карточку — «Беру в работу {ID}. Сделаю: …» кратко, человеческим языком. Если запрос пришёл во время работы — «Понял. Вношу … в карточку {Y}. Сейчас продолжаю {X}. {Y} будет в этом забеге / не будет».',
   '- Итог забега — «Завершил {RUN}.», «Что сделано», «Решения, которые я принял сам» и одно предложение с «Утверждаешь?». Без утверждения владельца ничего не запускай; ревью после run end автоматическое — отдельно не предлагай.',
-  '- «Открой/покажи бэклог» — `board backlog --open`; если доступен браузер, открой `docs/board/BACKLOG.html` через `browser.tabs.open({ path })` (панель Review). В чат HTML не вставляй.',
+  '- «Открой/покажи бэклог» — `board backlog --open`; если доступен браузер, открой `docs/board/BACKLOG.html` через `browser.tabs.open({ path })` (панель «Владельцу»). В чат HTML не вставляй.',
   '- Идеи — `board idea add|list|edit|drop` (или `board_idea`): карточки IDEA, вне очереди, мержа и ревью; в бэклоге отдельная таблица.',
   '- Теги — реестр `board tag add|list|rename|remove` (или `board_tag`); на `card shape` теги берутся из дизайна задачи, `card tag add|remove` — точечно. В плагине `board_card` умеет `tag`, фильтры `list` и `show --events`; `board_setup` принимает `model_variant`/`session_model` вместе с `profile`.',
+  '- Счётчики карточек — именованные ручные наборы: `board counter add|list|rename|remove|include|exclude` (или `board_counter`); в HTML-бэклоге блоки счётчиков показывают количество по статусам и раскрываются в список карточек.',
   '- Приёмка владельцем: флаг `owner_acceptance` и статус `acceptance`; правила — `board acceptance rule add|list|remove` и `check`; владелец закрывает `card accept` или отклоняет `--reject --reason`; релиз ждёт и ревью, и приёмку.',
   '- Агент может переоткрыть карточку в `review` или `acceptance` с причиной; `done` — только ошибочно закрытую: в пределах 12 часов с признаком defect, иначе владелец или его поручение.',
   '- Актор — реальный исполнитель: агент пишет от себя, владелец — от себя. Действия владельца (approve, reject, accept/reject, done owner-карточки, reopen done без признака ошибки, cancel чужой, waive, finish без ревью, release, исполнители) требуют его команды: `--on-instruction «формулировка»`; без неё отказ. В плагине это поле `instruction`, и плагин никогда не действует как owner.',
@@ -69,6 +70,7 @@ export const AGENTS_BLOCK = [
   '- Версии — semver: `board bump patch|minor|major`; major — ломающие, minor — новые возможности, patch — исправления, документация и внутренние правки. `release` без версии новее последнего тега не проходит.',
   '- Версия проекта: путь к `package.json` задаётся `package.path`; bump/release/doctor используют его. `[Unreleased]` в CHANGELOG переносится под новую версию.',
   '- Продукты: реестр `products.json`, команды `board product add|list|remove`; релиз продукта — `board release --product <id> [--bump patch|minor|major]`: короткая `release/<id>` от main, только папка продукта из dev, свой тег `<id>-vX.Y.Z`; общий `release` без продукта не меняется. Деплой продукта — `board deploy <id>` из последнего тега, по поручению владельца.',
+  '- Синхронизация базы — приватный git (`board sync push|pull`, настройка `--sync`): авто pull при старте команды, если локальная база чиста по `.board/sync.state`, и синхронный best-effort push после меняющей команды. Ошибка сети даёт `pending` и не ломает команду; при локальных изменениях и изменившемся remote — `.pre-pull` бэкап и предупреждение без перезаписи и авто-merge, решение за владельцем. Состояние видно в `doctor` и `now`; база в репозиторий проекта не коммитится.',
   '- После `board upgrade` или `board init --refresh` перескажи блок «Что нового» человеческим языком: 3–5 пунктов без флагов и CLI-жаргона; изменений нет — так и скажи. Затем одно действие: предложи `board_adopt` (он же `board adopt --check`), если проект ещё не приводили в порядок.',
   '- `board_adopt` ничего не создаёт: покажи план, получи согласие и примени его обычными командами; повторный запуск показывает остаток.',
   AGENTS_END,
@@ -259,16 +261,16 @@ description: Доска: забег — «Ран», состав, порядок
 
 export const SKILL_NOW_SOURCE = `---
 name: board-now
-description: Доска: посмотреть состояние — now 0/1/2/3, очередь, забеги
+description: Доска: посмотреть состояние — now 1/2/3, очередь, забеги
 ---
 
 # board-now
 
-\`board now\` (инструмент \`board_now\`): \`now 0\` — владельцу (по умолчанию), \`now 1\` — текущий агент, \`now 2\` — другие агенты, \`now 3\` — запросы и очередь. Варианты забега задаются тегами карточки: \`new\`, \`improve\`, \`review\`.
+\`board now\` (инструмент \`board_now\`): \`now 1\` — текущий агент (по умолчанию), \`now 2\` — другие агенты, \`now 3\` — запросы и очередь. Для видов 1–2 нужен \`--as <исполнитель>\`, вид 3 работает без актора. \`now 0\` больше не показывается: владельцу — HTML-бэклог. Варианты забега задаются тегами карточки: \`new\`, \`improve\`, \`review\`.
 
 Показывает статусы, держателей и вероятные забеги; ничего не меняет.
 
-Показать бэклог: \`board backlog --open\` (системный браузер); при наличии браузера — открыть \`docs/board/BACKLOG.html\` через \`browser.tabs.open({ path })\` в панели Review.
+Показать бэклог: \`board backlog --open\` (системный браузер); при наличии браузера — открыть \`docs/board/BACKLOG.html\` через \`browser.tabs.open({ path })\` в панели «Владельцу».
 `
 
 export const PLUGIN_SOURCE = `// Инструменты: board_now, board_setup, board_card, board_run, board_take,
@@ -311,7 +313,9 @@ function resolveCli(ctx) {
   return { file: null, args: [], error: 'board не установлен: выполните board init' }
 }
 
-async function call(ctx, args, context) {
+const DEPLOY_TIMEOUT_MS = 30 * 60 * 1000
+
+async function call(ctx, args, context, options = {}) {
   const { file, args: prefix, error } = resolveCli(ctx)
   if (!file) return { content: error, isError: true }
   let env = process.env
@@ -327,7 +331,7 @@ async function call(ctx, args, context) {
   try {
     const { stdout } = await run(file, [...prefix, ...args, '--json'], {
       cwd: ctx.location.directory,
-      timeout: 120_000,
+      timeout: options.timeout ?? 120_000,
       maxBuffer: 8 * 1024 * 1024,
       env,
       windowsHide: true,
@@ -659,7 +663,9 @@ function releaseArgs(input) {
 }
 
 function deployArgs(input) {
-  return ['deploy', input.id, '--as', input.as, '--on-instruction', input.instruction]
+  const args = ['deploy', input.id, '--as', input.as, '--on-instruction', input.instruction]
+  if (input.timeout !== undefined) args.push('--timeout', String(input.timeout))
+  return args
 }
 
 function productArgs(input) {
@@ -743,6 +749,22 @@ function tagArgs(input) {
     if (input.to) args.push(String(input.to))
   } else if (a === 'remove') {
     if (input.name) args.push(String(input.name))
+  }
+  flag(args, 'as', input.as)
+  return args
+}
+
+function counterArgs(input) {
+  const args = ['counter', input.action]
+  const a = input.action
+  if (a === 'add' || a === 'remove') {
+    if (input.name) args.push(String(input.name))
+  } else if (a === 'rename') {
+    if (input.name) args.push(String(input.name))
+    if (input.to) args.push(String(input.to))
+  } else if (a === 'include' || a === 'exclude') {
+    if (input.name) args.push(String(input.name))
+    if (input.id) args.push(String(input.id))
   }
   flag(args, 'as', input.as)
   return args
@@ -833,7 +855,7 @@ export default Plugin.define({
       if (boardConnected) {
         event.system.push({
           type: 'text',
-          text: 'В проекте подключена доска карточек. Правила — в AGENTS.md. Не говори, что не знаком с доской: сначала посмотри её состояние через board_now 0. В чат — простой язык без команд и внутренних параметров.',
+          text: 'В проекте подключена доска карточек. Правила — в AGENTS.md. Не говори, что не знаком с доской: сначала посмотри её состояние через board_now 1 с --as <исполнитель>. Владельцу — HTML-бэклог. В чат — простой язык без команд и внутренних параметров.',
         })
       }
       event.system.push({
@@ -859,11 +881,23 @@ export default Plugin.define({
 
       editor.add({
         name: 'now',
-        description: 'Доска: открытые карточки, забеги, что ждёт владельца',
+        description: 'Доска: задачи агента (вкладки 1–3), очередь и забеги; владельцу — HTML-бэклог',
         input: schema({ tab: { type: 'string' }, as: { type: 'string' }, mine: { type: 'boolean' } }),
         execute: (input, context) => {
-          const args = []
-          if (input.tab) args.push(input.tab)
+          const tab = input.tab ?? '1'
+          if (tab === '0') {
+            return {
+              content: 'now 0 больше не для владельца: владельцу — HTML-бэклог',
+              isError: true,
+            }
+          }
+          if ((tab === '1' || tab === '2') && !input.as) {
+            return {
+              content: 'для now 1 и 2 нужен --as <исполнитель>',
+              isError: true,
+            }
+          }
+          const args = [tab]
           if (input.mine) args.push('--mine')
           flag(args, 'as', input.as)
           return withJson(call(ctx, ['now', ...args], context), compactNow)
@@ -1142,7 +1176,7 @@ export default Plugin.define({
 
       editor.add({
         name: 'sync',
-        description: 'Синхронизация базы: push|pull',
+        description: 'Синхронизация базы через приватный git: push|pull (автосинк: pull на старте, push после команд; pending и конфликты видны в doctor/now)',
         input: schema({ action: { type: 'string' } }, ['action']),
         execute: (input, context) => {
           if (!['push', 'pull'].includes(input.action)) {
@@ -1184,6 +1218,7 @@ export default Plugin.define({
           id: { type: 'string', description: 'Id продукта из products.json' },
           as: { type: 'string', description: 'Исполнитель, который выкатывает' },
           instruction: { type: 'string', description: 'Формулировка поручения владельца' },
+          timeout: { type: 'number', description: 'Таймаут команды в секундах (0 — без таймаута; по умолчанию 900; плагин ограничивает вызов 30 минутами)' },
         }, ['id', 'as', 'instruction']),
         execute: (input, context) => {
           if (input.as === 'owner') {
@@ -1192,7 +1227,7 @@ export default Plugin.define({
               isError: true,
             }
           }
-          return call(ctx, deployArgs(input), context)
+          return call(ctx, deployArgs(input), context, { timeout: DEPLOY_TIMEOUT_MS })
         },
       })
 
@@ -1405,6 +1440,19 @@ export default Plugin.define({
           as: { type: 'string' },
         }, ['action']),
         execute: (input, context) => call(ctx, tagArgs(input), context),
+      })
+
+      editor.add({
+        name: 'counter',
+        description: 'Счётчики карточек: add|list|rename|remove|include|exclude',
+        input: schema({
+          action: { type: 'string' },
+          name: { type: 'string' },
+          to: { type: 'string' },
+          id: { type: 'string' },
+          as: { type: 'string' },
+        }, ['action']),
+        execute: (input, context) => call(ctx, counterArgs(input), context),
       })
 
       editor.add({

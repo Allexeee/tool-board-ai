@@ -178,23 +178,12 @@ test('now 3: фильтры по группе, статусу, навыку и �
   assert.deepEqual(mine.queue!.map((card) => card.id), [review.id])
 })
 
-test('now 0: подтвердить, задачи владельца и открытые вопросы', (t) => {
+test('now 0: ошибка с подсказкой про HTML-бэклог', (t) => {
   const { db, root } = board(t)
-
-  const approval = seedCard(db, { phase: 'task', status: 'approval', skill: 'dev', importance: 3, urgency: 2 })
-  const ownerCard = seedCard(db, { skill: 'owner', status: 'ready', title: 'Создать VK группу' })
-  const ownerWaiting = seedCard(db, { skill: 'owner', status: 'waiting', title: 'Ждёт зависимости' })
-  const answered = seedCard(db, { phase: 'task', status: 'ready', title: 'Прошлый вопрос' })
-  ask(db, { cardId: answered.id, author: 'developer', text: 'Отвечен' })
-  ask(db, { cardId: approval.id, author: 'developer', text: 'Нужен ли SSO?' })
-
-  const data = nowData(db, { view: 0, executorId: 'owner', root })
-
-  assert.deepEqual(data.approvals!.map((card) => card.id), [approval.id])
-  assert.match(stripAnsi(renderNow(data)), /ПОДТВЕРДИТЕ \(1\)/)
-  assert.deepEqual(data.ownerCards!.map((card) => card.id).sort(), [ownerCard.id, ownerWaiting.id].sort())
-  assert.equal(data.questions!.length, 2)
-  assert.ok(data.questions!.every((question) => question.status === 'open'))
+  assert.throws(
+    () => nowData(db, { view: 0 as never, executorId: 'owner', root }),
+    /HTML-бэклог/,
+  )
 })
 
 test('now 1: задачи агента на руках и очередь по его навыкам', (t) => {
@@ -265,6 +254,7 @@ test('now 1: у агента без карточек пустой список, 
 
   const owner = nowData(db, { view: 1, executorId: 'owner', root })
   assert.deepEqual(owner.cards, [])
+  assert.match(stripAnsi(renderNow(owner)), /HTML-бэклог/)
 })
 
 test('now 2: задачи по всем агентам без выделения текущего', (t) => {
@@ -346,9 +336,10 @@ test('now: без цвета по умолчанию, цвета только п
 test('now: неизвестная вкладка — ошибка', (t) => {
   const { db, root } = board(t)
   assert.throws(() => nowData(db, { view: 9 as never, executorId: 'owner', root }), /вкладка/)
+  assert.throws(() => nowData(db, { view: 0 as never, executorId: 'owner', root }), /HTML-бэклог/)
 })
 
-test('отложенные не видны агенту, владелец видит счётчик', (t) => {
+test('отложенные не видны агенту', (t) => {
   const { db } = board(t)
   seedExecutor(db, { id: 'developer', skills: ['dev'] })
   const task = readyCard(db, { position: 1 })
@@ -366,31 +357,15 @@ test('отложенные не видны агенту, владелец вид
 
   const queue = nowData(db, { view: 3, executorId: 'developer' })
   assert.equal(queue.queue?.some((card) => card.id === request.id) ?? false, false)
-
-  const owner = nowData(db, { view: 0, executorId: 'owner' })
-  assert.equal(owner.deferredCount, 2)
-  assert.match(stripAnsi(renderNow(owner)), /ОТЛОЖЕНО \(2\)/)
 })
 
-test('owner-карточка видна в общей очереди и владельцу', (t) => {
+test('owner-карточка видна в общей очереди', (t) => {
   const { db } = board(t)
   const card = seedCard(db, { phase: 'request', status: 'new', title: 'Стать owner' })
   editCard(db, { id: card.id, actor: 'owner', patch: { skill: 'owner', needsMerge: false } })
 
   const requestsView = nowData(db, { view: 3, executorId: 'owner' })
   assert.equal(requestsView.queue?.some((item) => item.id === card.id) ?? false, true)
-
-  const ownerView = nowData(db, { view: 0, executorId: 'owner' })
-  assert.equal(ownerView.ownerCards?.some((item) => item.id === card.id) ?? false, true)
-})
-
-test('now 0 показывает счётчик карточек на ревью', (t) => {
-  const { db } = board(t)
-  seedCard(db, { phase: 'task', status: 'review', holder: 'developer' })
-
-  const owner = nowData(db, { view: 0, executorId: 'owner' })
-  assert.equal(owner.reviewCount, 1)
-  assert.match(stripAnsi(renderNow(owner)), /НА РЕВЬЮ \(1\)/)
 })
 
 test('now показывает «ждёт финального ревью» у карточки на ревью', (t) => {

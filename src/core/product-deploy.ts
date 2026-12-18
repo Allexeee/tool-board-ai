@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
@@ -11,6 +11,15 @@ import type { Basis } from './events.ts'
 import { isAncestor, isRepo, resolveBranches, runGit } from './git.ts'
 import { lastProductVersion, productsMissingHint } from './products.ts'
 import { readProducts, type Product } from './products.ts'
+
+interface DeployOutcome {
+  status: number | null
+  signal: string | null
+  stdout: string
+  stderr: string
+  timedOut: boolean
+  error: { code?: string; message?: string } | null
+}
 
 export interface ProductDeployResult {
   product: Product
@@ -70,6 +79,57 @@ function tail(text: string, limit = 1200): string {
 }
 
 /**
+ * Обёртка команды deploy: таймаут должен убивать всё дерево процессов (на
+ * Windows taskkill /T), иначе дочерний процесс держит каталог checkout и
+ * уборка не может его удалить.
+ */
+const DEPLOY_WRAPPER = `
+const { spawn, spawnSync } = require('node:child_process')
+const fs = require('node:fs')
+const cfg = JSON.parse(process.env.BOARD_DEPLOY_WRAPPER || '{}')
+const resultFile = cfg.resultFile
+const child = spawn(cfg.command, [], {
+  shell: true,
+  cwd: process.cwd(),
+  env: process.env,
+  stdio: ['ignore', 'pipe', 'pipe'],
+  windowsHide: true,
+  detached: process.platform !== 'win32',
+})
+let out = ''
+let err = ''
+let done = false
+let timedOut = false
+let errorInfo = null
+function finish(status, signal) {
+  if (done) return
+  done = true
+  try {
+    fs.writeFileSync(resultFile, JSON.stringify({ status, signal, stdout: out, stderr: err, timedOut, error: errorInfo }))
+  } catch (e) {}
+  process.exit(0)
+}
+child.stdout.on('data', function (d) { out += d.toString() })
+child.stderr.on('data', function (d) { err += d.toString() })
+child.on('error', function (e) { errorInfo = { code: e.code || 'spawn', message: e.message }; finish(null, null) })
+child.on('close', function (code, signal) { finish(code, signal) })
+if (cfg.timeoutMs > 0) {
+  setTimeout(function () {
+    if (done) return
+    timedOut = true
+    if (child.pid) {
+      if (process.platform === 'win32') {
+        try { spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }) } catch (e) {}
+      } else {
+        try { process.kill(-child.pid, 'SIGKILL') } catch (e) {}
+      }
+    }
+    setTimeout(function () { finish(null, 'SIGKILL') }, 300)
+  }, cfg.timeoutMs)
+}
+`
+
+/**
  * Выкатывает последний выпущенный тег продукта. Код и файлы берутся из тега,
  * команда deploy и путь продукта — из products.json рабочего дерева. Корень
  * проекта не переключается: checkout живёт во временном worktree.
@@ -80,8 +140,15 @@ export function deployProduct(
   actor: string,
   productId: string,
   basis?: Basis | null,
+  timeoutSec = 900,
 ): ProductDeployResult {
   const authority = ownerBasis(actor, basis, 'деплой продукта')
+  if (!Number.isFinite(timeoutSec) || !Number.isInteger(timeoutSec) || timeoutSec < 0) {
+    throw new UserError(3, '--timeout: нужно целое число секунд >= 0')
+  }
+  if (timeoutSec > 2_147_483) {
+    throw new UserError(3, '--timeout: не больше 2147483 секунд')
+  }
   if (!isRepo(root)) throw new UserError(3, `деплой требует git-репозиторий: ${root}`)
 
   const product = readProducts(root).find((item) => item.id === productId)
@@ -135,9 +202,12 @@ export function deployProduct(
       throw new UserError(2, `в теге ${tag} нет папки ${product.path}`)
     }
 
-    const result = spawnSync(command, {
+    const timeoutMs = timeoutSec === 0 ? undefined : timeoutSec * 1000
+    const resultFile = join(dirname(checkout), 'deploy-result.json')
+    rmSync(resultFile, { force: true })
+    const outerTimeoutMs = timeoutMs === undefined ? undefined : timeoutMs + 10_000
+    const wrapper = spawnSync(process.execPath, ['-e', DEPLOY_WRAPPER], {
       cwd: productPath,
-      shell: true,
       encoding: 'utf8',
       env: {
         ...process.env,
@@ -146,32 +216,158 @@ export function deployProduct(
         BOARD_VERSION: version,
         BOARD_ROOT: checkout,
         BOARD_PRODUCT_PATH: productPath,
+        BOARD_DEPLOY_WRAPPER: JSON.stringify({
+          command,
+          timeoutMs: timeoutMs ?? 0,
+          resultFile,
+        }),
       },
       stdio: ['ignore', 'pipe', 'pipe'],
-      // Сборка или docker легко дают больше мегабайта лога; дефолтный лимит
-      // 1 МБ убивал бы уже успешную выкатку.
       maxBuffer: 16 * 1024 * 1024,
       windowsHide: true,
+      ...(outerTimeoutMs === undefined ? {} : { timeout: outerTimeoutMs }),
     })
-    const stdout = result.stdout ?? ''
-    const stderr = result.stderr ?? ''
+    let outcome: DeployOutcome | null = null
+    try {
+      outcome = JSON.parse(readFileSync(resultFile, 'utf8')) as DeployOutcome
+    } catch {
+      outcome = null
+    }
+    const outerError = wrapper.error as (NodeJS.ErrnoException & { message?: string }) | undefined
+    const stdout = outcome?.stdout ?? wrapper.stdout ?? ''
+    const stderr = outcome?.stderr ?? wrapper.stderr ?? ''
     const detail = tail(stderr || stdout)
+    const timedOut =
+      outcome?.timedOut === true ||
+      (timeoutMs !== undefined && outerError?.code === 'ETIMEDOUT')
+    const failure =
+      outcome?.error ??
+      (outerError && !timedOut
+        ? { code: outerError.code ?? 'spawn', message: outerError.message }
+        : !outcome
+          ? {
+              code: 'no-result',
+              message: detail || wrapper.stderr?.trim() || 'обёртка деплоя не вернула результат',
+            }
+          : null)
+    const status = outcome?.status ?? null
+    const signal = outcome?.signal ?? null
 
-    if (result.error || result.status !== 0) {
-      const code = result.status === null ? 'нет' : String(result.status)
+    if (timedOut) {
       appendEvent(db, {
         type: 'product.deploy.failed',
         actor,
         subject: product.id,
-        after: { tag, version, commit, code: result.status, command },
-        note: detail || result.error?.message,
+        after: {
+          tag,
+          version,
+          commit,
+          code: null,
+          started: true,
+          reason: 'timeout',
+          timeoutSec,
+          command,
+        },
+        note: detail || outerError?.message || undefined,
         basis: authority,
       })
-      const reason = result.error?.message ?? detail
+      const reason = detail || outerError?.message
       throw new UserError(
         2,
-        `деплой ${product.id} из ${tag} завершился с кодом ${code}` +
+        `деплой ${product.id} из ${tag} прерван по таймауту ${timeoutSec} с` +
           (reason ? `: ${reason}` : ''),
+      )
+    }
+
+    if (failure) {
+      const reason = failure.code ?? 'spawn'
+      const message = detail || failure.message || 'неизвестная ошибка запуска'
+      appendEvent(db, {
+        type: 'product.deploy.failed',
+        actor,
+        subject: product.id,
+        after: {
+          tag,
+          version,
+          commit,
+          code: null,
+          started: false,
+          reason,
+          command,
+        },
+        note: message,
+        basis: authority,
+      })
+      throw new UserError(2, `деплой ${product.id} из ${tag} не запустился: ${message}`)
+    }
+
+    if (status === null && signal !== null) {
+      appendEvent(db, {
+        type: 'product.deploy.failed',
+        actor,
+        subject: product.id,
+        after: {
+          tag,
+          version,
+          commit,
+          code: null,
+          started: true,
+          reason: 'signal',
+          signal,
+          command,
+        },
+        note: detail || undefined,
+        basis: authority,
+      })
+      throw new UserError(
+        2,
+        `деплой ${product.id} из ${tag} прерван сигналом ${signal}` +
+          (detail ? `: ${detail}` : ''),
+      )
+    }
+
+    if (status === null) {
+      const message = detail || 'процесс не вернул код завершения'
+      appendEvent(db, {
+        type: 'product.deploy.failed',
+        actor,
+        subject: product.id,
+        after: {
+          tag,
+          version,
+          commit,
+          code: null,
+          started: false,
+          reason: 'no-result',
+          command,
+        },
+        note: message,
+        basis: authority,
+      })
+      throw new UserError(2, `деплой ${product.id} из ${tag} не дал результата: ${message}`)
+    }
+
+    if (status !== 0) {
+      appendEvent(db, {
+        type: 'product.deploy.failed',
+        actor,
+        subject: product.id,
+        after: {
+          tag,
+          version,
+          commit,
+          code: status,
+          started: true,
+          reason: 'exit',
+          command,
+        },
+        note: detail || undefined,
+        basis: authority,
+      })
+      throw new UserError(
+        2,
+        `деплой ${product.id} из ${tag} завершился с кодом ${status}` +
+          (detail ? `: ${detail}` : ''),
       )
     }
 

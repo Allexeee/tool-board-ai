@@ -170,7 +170,7 @@ export function renameGroup(db: DatabaseSync, input: GroupRenameInput): GroupRen
         'update cards set id = ?, group_prefix = ?, group_seq = ?, legacy_ids = ?, updated_at = ? where id = ?',
       ).run(item.to, to, item.seq, JSON.stringify(legacy), at, item.from)
 
-      for (const table of ['steps', 'refs', 'discussion', 'run_cards', 'reviews', 'decisions']) {
+      for (const table of ['steps', 'refs', 'discussion', 'run_cards', 'reviews', 'decisions', 'counter_cards']) {
         db.prepare(`update ${table} set card_id = ? where card_id = ?`).run(item.to, item.from)
       }
       db.prepare('update deps set from_id = ? where from_id = ?').run(item.to, item.from)

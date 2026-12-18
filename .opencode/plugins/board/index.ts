@@ -38,7 +38,9 @@ function resolveCli(ctx) {
   return { file: null, args: [], error: 'board не установлен: выполните board init' }
 }
 
-async function call(ctx, args, context) {
+const DEPLOY_TIMEOUT_MS = 30 * 60 * 1000
+
+async function call(ctx, args, context, options = {}) {
   const { file, args: prefix, error } = resolveCli(ctx)
   if (!file) return { content: error, isError: true }
   let env = process.env
@@ -54,7 +56,7 @@ async function call(ctx, args, context) {
   try {
     const { stdout } = await run(file, [...prefix, ...args, '--json'], {
       cwd: ctx.location.directory,
-      timeout: 120_000,
+      timeout: options.timeout ?? 120_000,
       maxBuffer: 8 * 1024 * 1024,
       env,
       windowsHide: true,
@@ -386,7 +388,9 @@ function releaseArgs(input) {
 }
 
 function deployArgs(input) {
-  return ['deploy', input.id, '--as', input.as, '--on-instruction', input.instruction]
+  const args = ['deploy', input.id, '--as', input.as, '--on-instruction', input.instruction]
+  if (input.timeout !== undefined) args.push('--timeout', String(input.timeout))
+  return args
 }
 
 function productArgs(input) {
@@ -470,6 +474,22 @@ function tagArgs(input) {
     if (input.to) args.push(String(input.to))
   } else if (a === 'remove') {
     if (input.name) args.push(String(input.name))
+  }
+  flag(args, 'as', input.as)
+  return args
+}
+
+function counterArgs(input) {
+  const args = ['counter', input.action]
+  const a = input.action
+  if (a === 'add' || a === 'remove') {
+    if (input.name) args.push(String(input.name))
+  } else if (a === 'rename') {
+    if (input.name) args.push(String(input.name))
+    if (input.to) args.push(String(input.to))
+  } else if (a === 'include' || a === 'exclude') {
+    if (input.name) args.push(String(input.name))
+    if (input.id) args.push(String(input.id))
   }
   flag(args, 'as', input.as)
   return args
@@ -560,7 +580,7 @@ export default Plugin.define({
       if (boardConnected) {
         event.system.push({
           type: 'text',
-          text: 'В проекте подключена доска карточек. Правила — в AGENTS.md. Не говори, что не знаком с доской: сначала посмотри её состояние через board_now 0. В чат — простой язык без команд и внутренних параметров.',
+          text: 'В проекте подключена доска карточек. Правила — в AGENTS.md. Не говори, что не знаком с доской: сначала посмотри её состояние через board_now 1 с --as <исполнитель>. Владельцу — HTML-бэклог. В чат — простой язык без команд и внутренних параметров.',
         })
       }
       event.system.push({
@@ -586,11 +606,23 @@ export default Plugin.define({
 
       editor.add({
         name: 'now',
-        description: 'Доска: открытые карточки, забеги, что ждёт владельца',
+        description: 'Доска: задачи агента (вкладки 1–3), очередь и забеги; владельцу — HTML-бэклог',
         input: schema({ tab: { type: 'string' }, as: { type: 'string' }, mine: { type: 'boolean' } }),
         execute: (input, context) => {
-          const args = []
-          if (input.tab) args.push(input.tab)
+          const tab = input.tab ?? '1'
+          if (tab === '0') {
+            return {
+              content: 'now 0 больше не для владельца: владельцу — HTML-бэклог',
+              isError: true,
+            }
+          }
+          if ((tab === '1' || tab === '2') && !input.as) {
+            return {
+              content: 'для now 1 и 2 нужен --as <исполнитель>',
+              isError: true,
+            }
+          }
+          const args = [tab]
           if (input.mine) args.push('--mine')
           flag(args, 'as', input.as)
           return withJson(call(ctx, ['now', ...args], context), compactNow)
@@ -869,7 +901,7 @@ export default Plugin.define({
 
       editor.add({
         name: 'sync',
-        description: 'Синхронизация базы: push|pull',
+        description: 'Синхронизация базы через приватный git: push|pull (автосинк: pull на старте, push после команд; pending и конфликты видны в doctor/now)',
         input: schema({ action: { type: 'string' } }, ['action']),
         execute: (input, context) => {
           if (!['push', 'pull'].includes(input.action)) {
@@ -911,6 +943,7 @@ export default Plugin.define({
           id: { type: 'string', description: 'Id продукта из products.json' },
           as: { type: 'string', description: 'Исполнитель, который выкатывает' },
           instruction: { type: 'string', description: 'Формулировка поручения владельца' },
+          timeout: { type: 'number', description: 'Таймаут команды в секундах (0 — без таймаута; по умолчанию 900; плагин ограничивает вызов 30 минутами)' },
         }, ['id', 'as', 'instruction']),
         execute: (input, context) => {
           if (input.as === 'owner') {
@@ -919,7 +952,7 @@ export default Plugin.define({
               isError: true,
             }
           }
-          return call(ctx, deployArgs(input), context)
+          return call(ctx, deployArgs(input), context, { timeout: DEPLOY_TIMEOUT_MS })
         },
       })
 
@@ -1132,6 +1165,19 @@ export default Plugin.define({
           as: { type: 'string' },
         }, ['action']),
         execute: (input, context) => call(ctx, tagArgs(input), context),
+      })
+
+      editor.add({
+        name: 'counter',
+        description: 'Счётчики карточек: add|list|rename|remove|include|exclude',
+        input: schema({
+          action: { type: 'string' },
+          name: { type: 'string' },
+          to: { type: 'string' },
+          id: { type: 'string' },
+          as: { type: 'string' },
+        }, ['action']),
+        execute: (input, context) => call(ctx, counterArgs(input), context),
       })
 
       editor.add({

@@ -33,6 +33,7 @@ test('deploy: справка, гейт владельца и неизвестн�
   const help = run(root, ['deploy', '--help'])
   assert.equal(help.code, 0, help.err)
   assert.match(help.out, /board deploy/)
+  assert.match(help.out, /--timeout/)
 
   const noId = run(root, ['deploy'])
   assert.equal(noId.code, 3)
@@ -81,4 +82,35 @@ test('deploy: выкатывает последний тег через CLI', (t
   const asOwner = run(root, ['deploy', 'site', '--as', 'owner'])
   assert.equal(asOwner.code, 0, asOwner.err)
   assert.equal(readFileSync(out, 'utf8'), 'site-v1.0.0')
+})
+
+test('deploy: --timeout прерывает зависшую команду', (t) => {
+  const root = project(t)
+  mkdirSync(join(root, 'site'), { recursive: true })
+  writeFileSync(join(root, 'site', 'new.html'), 'cli\n')
+  runGit(root, ['add', 'site'])
+  runGit(root, ['commit', '-m', 'site'])
+  runGit(root, ['tag', 'site-v1.0.0', 'main'])
+
+  const added = run(root, [
+    'product',
+    'add',
+    'site',
+    '--path',
+    'site',
+    '--deploy',
+    'node -e "setTimeout(()=>{}, 5000)"',
+  ])
+  assert.equal(added.code, 0, added.err)
+  const result = run(root, [
+    'deploy',
+    'site',
+    '--as',
+    'owner',
+    '--timeout',
+    '1',
+  ])
+  assert.equal(result.code, 2)
+  assert.match(result.err, /таймаут/)
+  assert.doesNotMatch(runGit(root, ['worktree', 'list', '--porcelain']), /board-deploy/)
 })
