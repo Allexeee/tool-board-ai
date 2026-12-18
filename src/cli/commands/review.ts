@@ -151,7 +151,7 @@ function reviewShell(root: string, positionals: string[]): number {
         stdio: ['ignore', 'pipe', 'pipe'],
         maxBuffer: MAX_OUTPUT,
         windowsHide: true,
-        env: { ...process.env, BOARD_DELEGATED: '1' },
+        env: { ...process.env, BOARD_DELEGATED: '1', BOARD_REVIEW_SHELL: '1' },
       })
       if (output) process.stdout.write(output)
       return 0

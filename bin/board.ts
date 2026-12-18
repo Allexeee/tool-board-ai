@@ -177,10 +177,10 @@ async function main(argv: string[]): Promise<number> {
 /** init/upgrade/setup/sync сами управляют реестром и базой: автосинк их не трогает. */
 const AUTO_SYNC_SKIP = new Set(['init', 'upgrade', 'setup', 'sync', 'help', 'version'])
 
-/** Автосинк выключен для обёрток ревьюера/аудитора и вложенных вызовов CLI. */
+/** Автосинк выключен только для обёрток ревьюера/аудитора (review shell и её потомки). */
 function autoSyncEnabled(args: ReturnType<typeof parseArgs>): boolean {
   if (!args.command || AUTO_SYNC_SKIP.has(args.command)) return false
-  if (process.env.BOARD_DELEGATED === '1') return false
+  if (process.env.BOARD_REVIEW_SHELL === '1') return false
   if (args.command === 'review' && args.sub === 'shell') return false
   return true
 }

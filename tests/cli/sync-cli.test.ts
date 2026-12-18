@@ -128,16 +128,35 @@ test('CLI: автосинк не срабатывает у review shell и вл�
   assert.equal(shell.stderr.includes('синхронизация'), false)
   assert.equal(existsSync(join(repo.root, '.board', 'sync')), false)
 
-  const nested = spawnSync(process.execPath, [bin, 'card', 'list'], {
-    cwd: repo.root,
-    encoding: 'utf8',
-    env: { ...process.env, BOARD_ALLOW_GLOBAL: '1', BOARD_DELEGATED: '1' },
-    windowsHide: true,
-  })
-  assert.equal(nested.status, 0, nested.stderr)
-  assert.equal(nested.stderr.includes('синхронизация'), false)
+  const nestedBoard = spawnSync(
+    process.execPath,
+    [bin, 'review', 'shell', 'board', 'card', 'list', '--json'],
+    {
+      cwd: repo.root,
+      encoding: 'utf8',
+      env: { ...process.env, BOARD_ALLOW_GLOBAL: '1' },
+      windowsHide: true,
+    },
+  )
+  assert.equal(nestedBoard.status, 0, nestedBoard.stderr)
+  assert.equal(nestedBoard.stderr.includes('синхронизация'), false)
   assert.equal(existsSync(join(repo.root, '.board', 'sync')), false)
   assert.equal(readSyncState(repo.root), null)
+
+  // Штатное делегирование глобального CLI локальному не должно выключать автосинк.
+  const delegated = spawnSync(
+    process.execPath,
+    [bin, 'card', 'add', '--group', 'CNT', '--title', 'Делегированная', '--skill', 'dev', '--as', 'developer'],
+    {
+      cwd: repo.root,
+      encoding: 'utf8',
+      env: { ...process.env, BOARD_ALLOW_GLOBAL: '1', BOARD_DELEGATED: '1' },
+      windowsHide: true,
+    },
+  )
+  assert.equal(delegated.status, 0, delegated.stderr)
+  assert.equal(readSyncState(repo.root)?.pending, false)
+  assert.equal(existsSync(join(repo.root, '.board', 'sync')), true)
 })
 
 test('CLI: ошибка сети при push не ломает команду и видна в doctor/now', (t) => {
