@@ -7,7 +7,7 @@ import { openDb } from './db.ts'
 import { findProject, type Project } from './project.ts'
 import { readSettings, type BoardSettings } from './settings.ts'
 import { autoSyncAfter, autoSyncBefore, syncPull, syncPush } from './sync.ts'
-import { acquireDbUse, boardDbPath } from './storage.ts'
+import { acquireDbUse } from './storage.ts'
 
 export interface SessionBase {
   project: Project
@@ -68,6 +68,20 @@ function baseContext(
   }
 }
 
+function refreshBacklog(project: Project): void {
+  try {
+    // Старый CLI не должен переписывать бэклог по базе новее своей схемы.
+    const db = openDb(project.dbPath, { allowOutdated: true })
+    try {
+      refreshBacklogIfAuto(db, project.root)
+    } finally {
+      db.close()
+    }
+  } catch (error) {
+    process.stderr.write(`бэклог не обновлён: ${(error as Error).message}\n`)
+  }
+}
+
 /** Модуль сессии доски: один lifecycle для мигрированных CLI-команд. */
 export async function runSession(
   args: ParsedArgs,
@@ -79,8 +93,16 @@ export async function runSession(
   if (syncEnabled) pullBefore(project, settings)
 
   const release = acquireDbUse(project.root)
-  const db = openDb(project.dbPath)
-  const revisionBefore = backlogRevision(db)
+  let db: DatabaseSync
+  let revisionBefore: number
+  try {
+    db = openDb(project.dbPath)
+    revisionBefore = backlogRevision(db)
+  } catch (error) {
+    release()
+    throw error
+  }
+
   let mutated = false
   const ctx: SessionContext = { ...baseContext(project, settings, () => (mutated = true)), db }
 
@@ -114,7 +136,16 @@ export async function runSyncCommand(
 ): Promise<number> {
   const project = requireProject()
   const settings = readSettings(project.root)
-  return handler(baseContext(project, settings))
+  let code = 0
+  let failure: unknown = null
+  try {
+    code = await handler(baseContext(project, settings))
+  } catch (error) {
+    failure = error
+  }
+  if (failure === null) refreshBacklog(project)
+  if (failure !== null) throw failure
+  return code
 }
 
 /** Временный путь для ещё не мигрированных команд: сохраняет прежний lifecycle bin. */
@@ -122,11 +153,11 @@ export async function runLegacyCommand(
   args: ParsedArgs,
   execute: () => Promise<number>,
 ): Promise<number> {
-  if (!autoSyncEnabled(args)) return execute()
   const project = findProject(process.cwd())
   if (!project) return execute()
   const settings = readSettings(project.root)
-  pullBefore(project, settings)
+  const syncEnabled = autoSyncEnabled(args)
+  if (syncEnabled) pullBefore(project, settings)
 
   const release = acquireDbUse(project.root)
   let code = 0
@@ -139,19 +170,8 @@ export async function runLegacyCommand(
     release()
   }
 
-  if (failure === null && !isReadOnlyCommand(args)) {
-    try {
-      const db = openDb(project.dbPath, { allowOutdated: true, allowNewer: true })
-      try {
-        refreshBacklogIfAuto(db, project.root)
-      } finally {
-        db.close()
-      }
-    } catch (error) {
-      process.stderr.write(`бэклог не обновлён: ${(error as Error).message}\n`)
-    }
-  }
-  pushAfter(project, settings, !isReadOnlyCommand(args))
+  if (failure === null && !isReadOnlyCommand(args)) refreshBacklog(project)
+  if (syncEnabled) pushAfter(project, settings, !isReadOnlyCommand(args))
   if (failure !== null) throw failure
   return code
 }
