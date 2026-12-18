@@ -39,7 +39,7 @@ async function execute(args: ParsedArgs, ctx: SessionContext) {
   const db = ctx.db
   {
     const open = boolFlag(args, 'open')
-    const path = writeBacklogHtml(db, project.root, settings)
+    const path = writeBacklogHtml(db, project.root, settings, ctx.workspace)
     if (!open) {
       ok({ path }, `бэклог собран: ${path}`)
       return 0

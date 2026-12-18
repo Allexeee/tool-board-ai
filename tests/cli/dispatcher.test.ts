@@ -53,6 +53,10 @@ test('findProjectRootForCli поднимается из worktree в корень
   const worktree = join(repo.root, '.worktrees', 'owner')
   mkdirSync(worktree, { recursive: true })
   writeFileSync(join(worktree, '.git'), 'gitdir: ../../.git/worktrees/owner\n')
+  mkdirSync(join(worktree, '.board'), { recursive: true })
+  writeFileSync(join(worktree, '.board', 'board.db'), '')
 
   assert.equal(findProjectRootForCli(worktree), repo.root)
+  mkdirSync(join(worktree, 'src'), { recursive: true })
+  assert.equal(findProjectRootForCli(join(worktree, 'src')), repo.root)
 })

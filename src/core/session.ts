@@ -4,7 +4,7 @@ import { UserError } from '../cli/errors.ts'
 import type { ParsedArgs } from '../cli/args.ts'
 import { backlogRevision, refreshBacklogIfAuto } from './backlog.ts'
 import { openDb, type OpenDbOptions } from './db.ts'
-import { findProject, type Project } from './project.ts'
+import { findProject, findWorkspace, type Project } from './project.ts'
 import { readSettings, type BoardSettings } from './settings.ts'
 import { autoSyncAfter, autoSyncBefore, syncPull, syncPush } from './sync.ts'
 import { acquireDbUse, boardDbPath } from './storage.ts'
@@ -12,6 +12,8 @@ import { acquireDbUse, boardDbPath } from './storage.ts'
 export interface SessionBase {
   project: Project
   root: string
+  /** Рабочее дерево актора, если команда запущена из него; иначе null. */
+  workspace: string | null
   settings: BoardSettings
   warn(message: string): void
   markMutated(): void
@@ -56,10 +58,12 @@ function baseContext(
   project: Project,
   settings: BoardSettings,
   markMutated: () => void = () => {},
+  workspace: string | null = null,
 ): SessionBase {
   return {
     project,
     root: project.root,
+    workspace,
     settings,
     warn: warning,
     markMutated,
@@ -90,6 +94,7 @@ export async function runSession(
 ): Promise<number> {
   const project = requireProject()
   const settings = readSettings(project.root)
+  const workspace = findWorkspace(project.root, process.cwd())
   const syncEnabled = autoSyncEnabled(args)
   if (syncEnabled) pullBefore(project, settings)
 
@@ -112,7 +117,10 @@ export async function runSession(
   }
 
   let mutated = false
-  const ctx: SessionContext = { ...baseContext(project, settings, () => (mutated = true)), db }
+  const ctx: SessionContext = {
+    ...baseContext(project, settings, () => (mutated = true), workspace),
+    db,
+  }
 
   let code = 0
   let failure: unknown = null
@@ -149,9 +157,10 @@ export async function runWorkspaceCommand(
 ): Promise<number> {
   const project = requireProject()
   const settings = readSettings(project.root)
+  const workspace = findWorkspace(project.root, process.cwd())
   const release = acquireDbUse(project.root)
   try {
-    return await handler(baseContext(project, settings))
+    return await handler(baseContext(project, settings, () => {}, workspace))
   } finally {
     release()
   }
@@ -200,10 +209,11 @@ export async function runSyncCommand(
 ): Promise<number> {
   const project = requireProject()
   const settings = readSettings(project.root)
+  const workspace = findWorkspace(project.root, process.cwd())
   let code = 0
   let failure: unknown = null
   try {
-    code = await handler(baseContext(project, settings))
+    code = await handler(baseContext(project, settings, () => {}, workspace))
   } catch (error) {
     failure = error
   }

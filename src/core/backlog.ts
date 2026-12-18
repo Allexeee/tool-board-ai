@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isIdeaCard, listCards } from './cards.ts'
 import { isSatisfied, listDeps, waitingReasons } from './deps.ts'
@@ -607,12 +607,29 @@ export function backlogPath(root: string, settings: BoardSettings): string {
   return join(root, normalizeBacklogPath(settings.backlog.path))
 }
 
+/** Путь из настроек безопасен для зеркала внутри рабочего пространства. */
+function isSafeBacklogPath(value: string): boolean {
+  if (value === '' || value.startsWith('/') || /^[A-Za-z]:/.test(value)) return false
+  return !value.split('/').some((part) => part === '..')
+}
+
+/** Зеркало бэклога в рабочем дереве актора по тому же относительному пути. */
+function workspaceBacklogPath(workspaceRoot: string, settings: BoardSettings): string | null {
+  const value = normalizeBacklogPath(settings.backlog.path)
+  if (!isSafeBacklogPath(value)) return null
+  return join(workspaceRoot, value)
+}
+
 /** Атомарная запись: читатель видит либо старый файл, либо новый, но не половину. */
-function writeAtomic(path: string, content: string): void {
+function writeAtomic(path: string, content: string | Buffer): void {
   mkdirSync(dirname(path), { recursive: true })
   const temp = `${path}.${process.pid}.tmp`
+  const write = (file: string): void => {
+    if (typeof content === 'string') writeFileSync(file, content, 'utf8')
+    else writeFileSync(file, content)
+  }
   try {
-    writeFileSync(temp, content, 'utf8')
+    write(temp)
     renameSync(temp, path)
   } catch {
     try {
@@ -620,7 +637,7 @@ function writeAtomic(path: string, content: string): void {
     } catch {
       // временный файл не создался — чистить нечего
     }
-    writeFileSync(path, content, 'utf8')
+    write(path)
   }
 }
 
@@ -630,8 +647,10 @@ export const BACKLOG_FONT_NAME = 'Inter.ttf'
 
 function copyBacklogFont(htmlPath: string): void {
   if (!existsSync(BACKLOG_FONT_SOURCE)) return
+  const target = join(dirname(htmlPath), BACKLOG_FONT_NAME)
   try {
-    copyFileSync(BACKLOG_FONT_SOURCE, join(dirname(htmlPath), BACKLOG_FONT_NAME))
+    if (existsSync(target) && statSync(target).size === statSync(BACKLOG_FONT_SOURCE).size) return
+    copyFileSync(BACKLOG_FONT_SOURCE, target)
   } catch {
     // без шрифта HTML остаётся читаемым: системный fallback из CSS
   }
@@ -642,15 +661,73 @@ function renderBacklogHtml(db: DatabaseSync, settings: BoardSettings): string {
   return renderBacklogPage(buildBacklog(db), settings.backlog.refreshSeconds)
 }
 
-/** HTML-снимок: открывается в браузере, обновляется по F5. */
+/** Побайтовая копия канонического HTML в зеркало; best-effort для вызывающего. */
+function syncBacklogFile(source: string, destination: string): void {
+  const bytes = readFileSync(source)
+  let current: Buffer | null = null
+  try {
+    current = readFileSync(destination)
+  } catch {
+    current = null
+  }
+  if (current === null || !current.equals(bytes)) writeAtomic(destination, bytes)
+  copyBacklogFont(destination)
+}
+
+/** Обновляет уже существующие зеркала в worktree; отсутствующие не создаёт. */
+function syncExistingBacklogMirrors(root: string, settings: BoardSettings): void {
+  const relative = normalizeBacklogPath(settings.backlog.path)
+  if (!isSafeBacklogPath(relative)) return
+  const source = join(root, relative)
+  if (!existsSync(source)) return
+  const worktrees = join(root, '.worktrees')
+  let names: string[] = []
+  try {
+    names = readdirSync(worktrees)
+  } catch {
+    return
+  }
+  for (const name of names) {
+    const mirror = join(worktrees, name, relative)
+    if (!existsSync(mirror)) continue
+    try {
+      syncBacklogFile(source, mirror)
+    } catch {
+      // ошибка одного зеркала не ломает команду и остальные зеркала
+    }
+  }
+}
+
+/**
+ * HTML-снимок: открывается в браузере, обновляется по F5. Из рабочего дерева
+ * актора пишет канонический файл в корень и зеркало для его пространства;
+ * возвращает путь, видимый текущему рабочему пространству.
+ */
 export function writeBacklogHtml(
   db: DatabaseSync,
   root: string,
   settings: BoardSettings,
+  workspaceRoot: string | null = null,
 ): string {
   const path = backlogPath(root, settings)
   writeAtomic(path, renderBacklogHtml(db, settings))
   copyBacklogFont(path)
+  const workspace = workspaceRoot ? resolve(workspaceRoot) : null
+  if (workspace && workspace !== resolve(root)) {
+    const mirror = workspaceBacklogPath(workspace, settings)
+    if (mirror) {
+      let mirrored = true
+      try {
+        syncBacklogFile(path, mirror)
+      } catch {
+        mirrored = false
+      }
+      syncExistingBacklogMirrors(root, settings)
+      if (mirrored) return mirror
+    }
+    return path
+  }
+  syncExistingBacklogMirrors(root, settings)
   return path
 }
 
@@ -771,6 +848,7 @@ export function flushBacklog(
         2,
       ) + '\n',
     )
+    syncExistingBacklogMirrors(root, settings)
     return { path }
   } catch (error) {
     return { path: null, error: (error as Error).message }
