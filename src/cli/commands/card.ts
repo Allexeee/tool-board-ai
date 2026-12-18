@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { createCard, editCard, getCard, listCards, resolveCardId, type CardFilter, type CardPatch } from '../../core/cards.ts'
 import { recalculateAcceptance } from '../../core/acceptance.ts'
-import { openDb, tx } from '../../core/db.ts'
+import { tx } from '../../core/db.ts'
 import { addDep, isSatisfied, listDeps, removeDep } from '../../core/deps.ts'
 import { listDiscussion, type Discussion } from '../../core/discussion.ts'
 import { listEvents, type EventRecord } from '../../core/events.ts'
@@ -28,7 +28,6 @@ import {
 } from '../../core/lifecycle.ts'
 import { reorderQueue } from '../../core/queue.ts'
 import { formatBasis } from '../../core/authority.ts'
-import { findProject } from '../../core/project.ts'
 import { listGroups, normalizeGroupPrefix } from '../../core/groups.ts'
 import { insertIntoQueue } from '../../core/queue.ts'
 import { addRef, listRefs, removeRef, type Ref } from '../../core/refs.ts'
@@ -40,7 +39,7 @@ import {
   reviewReopensLimit,
 } from '../../core/review-policy.ts'
 import { getRun } from '../../core/runs.ts'
-import { readSettings } from '../../core/settings.ts'
+import { runSession, type SessionContext } from '../../core/session.ts'
 import { assertKnownTags } from '../../core/tags.ts'
 import {
   latestSpecReview,
@@ -72,11 +71,14 @@ function requireNoReview(args: ParsedArgs): string {
   return reason
 }
 
+export const session = true
+
 export default async function command(args: ParsedArgs) {
-  const project = findProject(process.cwd())
-  if (!project) throw new UserError(3, 'проект не найден: выполните board init')
-  const db = openDb(project.dbPath)
-  const settings = readSettings(project.root)
+  return runSession(args, (ctx) => execute(args, ctx))
+}
+
+async function execute(args: ParsedArgs, ctx: SessionContext) {
+  const { db, project, settings, root } = ctx
   const reviewContext = modelContext(process.env)
 
   const specGate = (card: Card): { gate: SpecReviewGate; resolution: ReturnType<typeof resolveSpecReviewMode> } => {
@@ -929,39 +931,35 @@ export default async function command(args: ParsedArgs) {
     return 0
   }
 
-  try {
-    if (args.sub === 'add') return add(args)
-    if (args.sub === 'list') return list(args)
-    if (args.sub === 'show') return show(args)
-    if (args.sub === 'edit') return edit(args)
-    if (args.sub === 'step') return step(args)
-    if (args.sub === 'ref') return ref(args)
-    if (args.sub === 'dep') return dep(args)
-    if (args.sub === 'shape') return shape(args)
-    if (args.sub === 'submit') return submit(args)
-    if (args.sub === 'spec-review') return specReview(args)
-    if (args.sub === 'approve') return approve(args)
-    if (args.sub === 'amend') return amend(args)
-    if (args.sub === 'reject') return reject(args)
-    if (args.sub === 'verdict') return verdict(args)
-    if (args.sub === 'done') return done(args)
-    if (args.sub === 'cancel') return cancel(args)
-    if (args.sub === 'reopen') return reopen(args)
-    if (args.sub === 'freeze') return freeze(args)
-    if (args.sub === 'unfreeze') return unfreeze(args)
-    if (args.sub === 'rollback') return rollback(args)
-    if (args.sub === 'defer') return defer(args)
-    if (args.sub === 'scope') return scope(args)
-    if (args.sub === 'resume') return resume(args)
-    if (args.sub === 'tag') return tag(args)
-    if (args.sub === 'accept') return accept(args)
-    throw new UserError(
-      3,
-      'использование: board card add|list|show|edit|step|ref|dep|shape|submit|spec-review|approve|amend|reject|verdict|done|cancel|reopen|freeze|unfreeze|rollback|defer|resume|scope|tag|accept',
-    )
-  } finally {
-    db.close()
-  }
+  if (args.sub === 'add') return add(args)
+  if (args.sub === 'list') return list(args)
+  if (args.sub === 'show') return show(args)
+  if (args.sub === 'edit') return edit(args)
+  if (args.sub === 'step') return step(args)
+  if (args.sub === 'ref') return ref(args)
+  if (args.sub === 'dep') return dep(args)
+  if (args.sub === 'shape') return shape(args)
+  if (args.sub === 'submit') return submit(args)
+  if (args.sub === 'spec-review') return specReview(args)
+  if (args.sub === 'approve') return approve(args)
+  if (args.sub === 'amend') return amend(args)
+  if (args.sub === 'reject') return reject(args)
+  if (args.sub === 'verdict') return verdict(args)
+  if (args.sub === 'done') return done(args)
+  if (args.sub === 'cancel') return cancel(args)
+  if (args.sub === 'reopen') return reopen(args)
+  if (args.sub === 'freeze') return freeze(args)
+  if (args.sub === 'unfreeze') return unfreeze(args)
+  if (args.sub === 'rollback') return rollback(args)
+  if (args.sub === 'defer') return defer(args)
+  if (args.sub === 'scope') return scope(args)
+  if (args.sub === 'resume') return resume(args)
+  if (args.sub === 'tag') return tag(args)
+  if (args.sub === 'accept') return accept(args)
+  throw new UserError(
+    3,
+    'использование: board card add|list|show|edit|step|ref|dep|shape|submit|spec-review|approve|amend|reject|verdict|done|cancel|reopen|freeze|unfreeze|rollback|defer|resume|scope|tag|accept',
+  )
 }
 
 function splitFlag(args: ParsedArgs, name: string): string[] {
