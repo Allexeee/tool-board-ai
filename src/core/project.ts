@@ -7,7 +7,7 @@
   writeFileSync,
 } from 'node:fs'
 import { execFileSync } from 'node:child_process'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { UserError } from '../cli/errors.ts'
 import { openDb } from './db.ts'
 import {
@@ -56,10 +56,28 @@ function projectAt(root: string): Project | null {
   }
 }
 
+/** Рабочее дерево актора `<root>/.worktrees/<id>`: не отдельный проект доски. */
+export function isWorktreeRoot(dir: string): boolean {
+  return basename(dirname(resolve(dir))) === '.worktrees'
+}
+
+/**
+ * Рабочее пространство команды: worktree актора `<root>/.worktrees/<id>`,
+ * если cwd внутри него; иначе null (корень проекта).
+ */
+export function findWorkspace(root: string, cwd: string = process.cwd()): string | null {
+  const base = resolve(root)
+  const rel = relative(base, resolve(cwd))
+  if (!rel || isAbsolute(rel)) return null
+  const parts = rel.split(/[\\/]+/)
+  if (parts[0] !== '.worktrees' || !parts[1]) return null
+  return join(base, '.worktrees', parts[1])
+}
+
 /**
  * Ищет `.board/board.db` вверх по дереву. BOARD_HOME перекрывает поиск.
  * Worktree лежит внутри `<root>/.worktrees/<id>`, поэтому обход находит
- * основной каталог сам: отдельной базы в worktree нет.
+ * основной каталог сам; случайная `.board` в worktree проектом не считается.
  */
 export function findProject(
   startDir: string,
@@ -70,8 +88,10 @@ export function findProject(
 
   let dir = resolve(startDir)
   for (;;) {
-    const project = projectAt(dir)
-    if (project) return project
+    if (!isWorktreeRoot(dir)) {
+      const project = projectAt(dir)
+      if (project) return project
+    }
 
     const parent = dirname(dir)
     if (parent === dir) return null

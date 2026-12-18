@@ -118,6 +118,7 @@ test('документация открывает бэклог через browse
   for (const file of ['AGENTS.md', '.opencode/skills/board-now/SKILL.md', 'README.md']) {
     const text = readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8')
     assert.match(text, /browser\.tabs\.open/, file)
+    assert.match(text, /зеркал/i, file)
   }
 })
 
@@ -758,6 +759,8 @@ test('плагин поднимается из .worktrees в корень', () =
   const plugin = readFileSync(join(root, '.opencode', 'plugins', 'board', 'index.ts'), 'utf8')
   assert.match(plugin, /basename\(dirname\(dir\)\) === '\.worktrees'/)
   assert.match(plugin, /dirname\(dirname\(dir\)\)/)
+  assert.match(plugin, /existsSync\(join\(dir, '\.board'\)\) && basename\(dirname\(dir\)\) !== '\.worktrees'/)
+  assert.match(plugin, /basename\(dirname\(canonical\)\) !== '\.worktrees'/)
 })
 
 test('четыре навыка: разные description и свои правила', () => {

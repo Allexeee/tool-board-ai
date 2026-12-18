@@ -1,10 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from '../../src/cli/args.ts'
+import { writeBacklogHtml } from '../../src/core/backlog.ts'
 import { createCard, listCards } from '../../src/core/cards.ts'
 import { openDb } from '../../src/core/db.ts'
 import { initProject } from '../../src/core/project.ts'
@@ -151,6 +152,52 @@ test('runSession: read-only handler без mutation не пересобирае�
   const code = await runSession(parseArgs(['card', 'list']), async () => 0)
   assert.equal(code, 0)
   assert.equal(existsSync(join(board.root, 'docs', 'board', 'BACKLOG.html')), false)
+})
+
+test('runSession из worktree: корневой проект, рабочее пространство и зеркало', async (t) => {
+  const previousCwd = process.cwd()
+  t.after(() => process.chdir(previousCwd))
+  const board = makeBoard()
+  t.after(board.close)
+  const worktree = join(board.root, '.worktrees', 'developer')
+  mkdirSync(join(worktree, '.board'), { recursive: true })
+  writeFileSync(join(worktree, '.board', 'board.db'), '')
+  const mirror = writeBacklogHtml(board.db, board.root, readSettings(board.root), worktree)
+  process.chdir(worktree)
+
+  let seen: { root: string; workspace: string | null } | null = null
+  const code = await runSession(parseArgs(['card', 'list']), async (ctx) => {
+    seen = { root: ctx.project.root, workspace: ctx.workspace }
+    createCard(ctx.db, { group: 'CNT', title: 'Из worktree', skill: 'dev', author: 'developer' })
+    ctx.markMutated()
+    return 0
+  })
+
+  assert.equal(code, 0)
+  assert.deepEqual(seen, { root: board.root, workspace: worktree })
+  const rootHtml = join(board.root, 'docs', 'board', 'BACKLOG.html')
+  assert.ok(readFileSync(rootHtml).equals(readFileSync(mirror)))
+  assert.match(readFileSync(mirror, 'utf8'), /Из worktree/)
+})
+
+test('runSession из worktree не создаёт зеркало без явного backlog', async (t) => {
+  const previousCwd = process.cwd()
+  t.after(() => process.chdir(previousCwd))
+  const board = makeBoard()
+  t.after(board.close)
+  const worktree = join(board.root, '.worktrees', 'developer')
+  mkdirSync(worktree, { recursive: true })
+  process.chdir(worktree)
+
+  const code = await runSession(parseArgs(['card', 'list']), async (ctx) => {
+    createCard(ctx.db, { group: 'CNT', title: 'Без зеркала', skill: 'dev', author: 'developer' })
+    ctx.markMutated()
+    return 0
+  })
+
+  assert.equal(code, 0)
+  assert.ok(existsSync(join(board.root, 'docs', 'board', 'BACKLOG.html')))
+  assert.equal(existsSync(join(worktree, 'docs', 'board', 'BACKLOG.html')), false)
 })
 
 test('runSession: ошибка открытия базы не оставляет маркер dbuse', async (t) => {
