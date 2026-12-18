@@ -20,6 +20,8 @@ import {
 import { DatabaseSync } from 'node:sqlite'
 import { makeRepo } from '../helpers/repo.ts'
 
+process.env.BOARD_ALLOW_GLOBAL = '1'
+
 function bareRepo(dir: string): string {
   const path = join(dir, 'data.git')
   execFileSync('git', ['init', '--bare', path], { stdio: 'ignore', windowsHide: true })
@@ -330,6 +332,141 @@ test('ручной sync push разрешает конфликт выбором 
     const titles = listCards(db).map((card) => card.title)
     assert.ok(titles.includes('локальная B'))
     assert.equal(titles.includes('новая A'), false)
+  } finally {
+    db.close()
+  }
+})
+
+test('ручной sync push не перезаписывает более новый remote без конфликта', (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'board-sync-manual-reject-'))
+  t.after(() => rmSync(base, { recursive: true, force: true }))
+  const remote = bareRepo(base)
+  const a = makeRepo()
+  const b = makeRepo()
+  t.after(() => a.close())
+  t.after(() => b.close())
+  initProject(a.root)
+  configureSync(a, remote)
+  addCard(a, 'первая')
+  autoSyncAfter(a.root, join(a.root, '.board', 'board.db'), remote, { mutated: true })
+
+  initProject(b.root)
+  configureSync(b, remote)
+  const bDbPath = join(b.root, '.board', 'board.db')
+  autoSyncBefore(b.root, bDbPath, remote)
+  addCard(b, 'локальная B')
+
+  addCard(a, 'новая A')
+  autoSyncAfter(a.root, join(a.root, '.board', 'board.db'), remote, { mutated: true })
+
+  assert.throws(
+    () => syncPush(b.root, bDbPath, remote),
+    /remote ушёл вперёд|не перезаписывает/,
+  )
+  const c = makeRepo()
+  t.after(() => c.close())
+  initProject(c.root)
+  configureSync(c, remote)
+  autoSyncBefore(c.root, join(c.root, '.board', 'board.db'), remote)
+  const db = openDb(join(c.root, '.board', 'board.db'))
+  try {
+    const titles = listCards(db).map((card) => card.title)
+    assert.ok(titles.includes('новая A'))
+    assert.equal(titles.includes('локальная B'), false)
+  } finally {
+    db.close()
+  }
+})
+
+test('pull откладывается, пока база открыта другой командой', (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'board-sync-inuse-'))
+  t.after(() => rmSync(base, { recursive: true, force: true }))
+  const remote = bareRepo(base)
+  const a = makeRepo()
+  const b = makeRepo()
+  t.after(() => a.close())
+  t.after(() => b.close())
+  initProject(a.root)
+  configureSync(a, remote)
+  addCard(a, 'с ПК A')
+  autoSyncAfter(a.root, join(a.root, '.board', 'board.db'), remote, { mutated: true })
+
+  initProject(b.root)
+  configureSync(b, remote)
+  const bDbPath = join(b.root, '.board', 'board.db')
+  const open = openDb(bDbPath)
+  try {
+    const deferred = autoSyncBefore(b.root, bDbPath, remote)
+    assert.equal(deferred.pulled ?? false, false)
+    assert.match(deferred.warning ?? '', /используется|отложен/)
+  } finally {
+    open.close()
+  }
+  const pulled = autoSyncBefore(b.root, bDbPath, remote)
+  assert.equal(pulled.pulled, true)
+})
+
+test('новая схема на пустом ПК тянет старую remote-базу, а не пушит пустую', (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'board-sync-empty-new-'))
+  t.after(() => rmSync(base, { recursive: true, force: true }))
+  const remote = bareRepo(base)
+  const seed = makeRepo()
+  t.after(() => seed.close())
+  initProject(seed.root)
+  const seedDbPath = join(seed.root, '.board', 'board.db')
+  addCard(seed, 'данные со старой схемы')
+  const seedDb = new DatabaseSync(seedDbPath)
+  seedDb.prepare("update meta set value = '21' where key = 'schemaVersion'").run()
+  seedDb.close()
+  syncPush(seed.root, seedDbPath, remote)
+
+  const fresh = makeRepo()
+  t.after(() => fresh.close())
+  initProject(fresh.root)
+  configureSync(fresh, remote)
+  const freshDbPath = join(fresh.root, '.board', 'board.db')
+  const result = autoSyncBefore(fresh.root, freshDbPath, remote)
+  assert.equal(result.pulled, true, result.warning ?? '')
+  assert.equal(result.pushed ?? false, false)
+  const db = openDb(freshDbPath)
+  try {
+    assert.deepEqual(
+      listCards(db).map((card) => card.title),
+      ['данные со старой схемы'],
+    )
+  } finally {
+    db.close()
+  }
+})
+
+test('ручной sync pull старой remote-базы при локальной схеме новее работает с бэкапом', (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'board-sync-pull-older-'))
+  t.after(() => rmSync(base, { recursive: true, force: true }))
+  const remote = bareRepo(base)
+  const seed = makeRepo()
+  t.after(() => seed.close())
+  initProject(seed.root)
+  const seedDbPath = join(seed.root, '.board', 'board.db')
+  addCard(seed, 'со старой схемы')
+  const seedDb = new DatabaseSync(seedDbPath)
+  seedDb.prepare("update meta set value = '21' where key = 'schemaVersion'").run()
+  seedDb.close()
+  syncPush(seed.root, seedDbPath, remote)
+
+  const local = makeRepo()
+  t.after(() => local.close())
+  initProject(local.root)
+  configureSync(local, remote)
+  const localDbPath = join(local.root, '.board', 'board.db')
+  addCard(local, 'локальная')
+  const result = syncPull(local.root, localDbPath, remote)
+  assert.ok(result.backup && existsSync(result.backup))
+  const db = openDb(localDbPath)
+  try {
+    assert.deepEqual(
+      listCards(db).map((card) => card.title),
+      ['со старой схемы'],
+    )
   } finally {
     db.close()
   }

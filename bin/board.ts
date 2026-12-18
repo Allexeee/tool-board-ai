@@ -177,8 +177,16 @@ async function main(argv: string[]): Promise<number> {
 /** init/upgrade/setup/sync сами управляют реестром и базой: автосинк их не трогает. */
 const AUTO_SYNC_SKIP = new Set(['init', 'upgrade', 'setup', 'sync', 'help', 'version'])
 
+/** Автосинк выключен для обёрток ревьюера/аудитора и вложенных вызовов CLI. */
+function autoSyncEnabled(args: ReturnType<typeof parseArgs>): boolean {
+  if (!args.command || AUTO_SYNC_SKIP.has(args.command)) return false
+  if (process.env.BOARD_DELEGATED === '1') return false
+  if (args.command === 'review' && args.sub === 'shell') return false
+  return true
+}
+
 async function autoSyncBeforeCommand(args: ReturnType<typeof parseArgs>): Promise<void> {
-  if (!args.command || AUTO_SYNC_SKIP.has(args.command)) return
+  if (!autoSyncEnabled(args)) return
   try {
     const [{ findProject }, { readSettings }, { autoSyncBefore }] = await Promise.all([
       import('../src/core/project.ts'),
@@ -197,7 +205,7 @@ async function autoSyncBeforeCommand(args: ReturnType<typeof parseArgs>): Promis
 }
 
 async function autoSyncAfterCommand(args: ReturnType<typeof parseArgs>): Promise<void> {
-  if (!args.command || AUTO_SYNC_SKIP.has(args.command)) return
+  if (!autoSyncEnabled(args)) return
   try {
     const [{ findProject }, { readSettings }, { autoSyncAfter }] = await Promise.all([
       import('../src/core/project.ts'),
