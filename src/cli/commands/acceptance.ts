@@ -59,6 +59,7 @@ async function execute(args: ParsedArgs, ctx: SessionContext) {
     updateSettings(project.root, {
       acceptance: { ...settings.acceptance, rules },
     })
+    ctx.markMutated()
   }
 
   const rule = (args: ParsedArgs): number => {

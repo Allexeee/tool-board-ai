@@ -1,3 +1,4 @@
+import { resolve } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { UserError } from '../cli/errors.ts'
 import type { ParsedArgs } from '../cli/args.ts'
@@ -6,7 +7,7 @@ import { openDb, type OpenDbOptions } from './db.ts'
 import { findProject, type Project } from './project.ts'
 import { readSettings, type BoardSettings } from './settings.ts'
 import { autoSyncAfter, autoSyncBefore, syncPull, syncPush } from './sync.ts'
-import { acquireDbUse } from './storage.ts'
+import { acquireDbUse, boardDbPath } from './storage.ts'
 
 export interface SessionBase {
   project: Project
@@ -94,10 +95,17 @@ export async function runSession(
 
   const release = acquireDbUse(project.root)
   let db: DatabaseSync
-  let revisionBefore: number
+  let revisionBefore: number | null
+  const revisionOf = (database: DatabaseSync): number | null => {
+    try {
+      return backlogRevision(database)
+    } catch {
+      return null
+    }
+  }
   try {
     db = openDb(project.dbPath, options.dbOptions)
-    revisionBefore = backlogRevision(db)
+    revisionBefore = revisionOf(db)
   } catch (error) {
     release()
     throw error
@@ -111,7 +119,10 @@ export async function runSession(
   let changed = false
   try {
     code = await handler(ctx)
-    changed = mutated || backlogRevision(db) !== revisionBefore
+    const revisionAfter = revisionOf(db)
+    changed =
+      mutated ||
+      (revisionBefore !== null && revisionAfter !== null && revisionAfter !== revisionBefore)
     if (changed) {
       try {
         refreshBacklogIfAuto(db, project.root)
@@ -138,7 +149,48 @@ export async function runWorkspaceCommand(
 ): Promise<number> {
   const project = requireProject()
   const settings = readSettings(project.root)
-  return handler(baseContext(project, settings))
+  const release = acquireDbUse(project.root)
+  try {
+    return await handler(baseContext(project, settings))
+  } finally {
+    release()
+  }
+}
+
+export interface InitContext {
+  root: string
+  warn(message: string): void
+  withDatabase<T>(fn: (db: DatabaseSync) => T): T
+}
+
+/** Bootstrap-команда init: до создания проекта, без автосинка; база открывается только по запросу. */
+export async function runInitCommand(
+  args: ParsedArgs,
+  handler: (ctx: InitContext) => number | Promise<number>,
+): Promise<number> {
+  const root = resolve(args.positionals[0] ?? process.cwd())
+  const release = acquireDbUse(root)
+  const withDatabase = <T>(fn: (db: DatabaseSync) => T): T => {
+    const dbRelease = acquireDbUse(root)
+    let db: DatabaseSync
+    try {
+      db = openDb(boardDbPath(root), { allowOutdated: true, allowNewer: true })
+    } catch (error) {
+      dbRelease()
+      throw error
+    }
+    try {
+      return fn(db)
+    } finally {
+      db.close()
+      dbRelease()
+    }
+  }
+  try {
+    return await handler({ root, warn: warning, withDatabase })
+  } finally {
+    release()
+  }
 }
 
 /** Ручной sync — явная операция сессии без открытия рабочей базы. */

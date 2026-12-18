@@ -109,6 +109,21 @@ test('runSyncCommand: ручной sync пересобирает HTML-бэкло
   assert.match(readFileSync(html, 'utf8'), /после sync/)
 })
 
+test('runSession: markMutated пересобирает бэклог даже без новых событий', async (t) => {
+  const board = makeBoard()
+  t.after(board.close)
+  withBoard(t, board.root)
+  const html = join(board.root, 'docs', 'board', 'BACKLOG.html')
+  assert.equal(existsSync(html), false)
+  const code = await runSession(parseArgs(['setup', '--show']), async (ctx) => {
+    ctx.markMutated()
+    return 0
+  })
+  assert.equal(code, 0)
+  assert.equal(existsSync(html), true)
+  assert.match(readFileSync(html, 'utf8'), /Счётчики|Открытых карточек/)
+})
+
 test('runSession: ошибка открытия базы не оставляет маркер dbuse', async (t) => {
   const board = makeBoard()
   t.after(board.close)
