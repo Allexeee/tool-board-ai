@@ -157,11 +157,10 @@ async function main(argv: string[]): Promise<number> {
 
   const module = await loadCommand(args.command)
   if (!module) throw new UserError(3, `неизвестная команда ${args.command}`)
-  if ((module as { session?: boolean }).session === true) {
-    return (await module.default(args)) ?? 0
+  if ((module as { session?: boolean }).session !== true) {
+    throw new UserError(3, `команда ${args.command} не подключена к сессии доски`)
   }
-  const { runLegacyCommand } = await import('../src/core/session.ts')
-  return runLegacyCommand(args, () => module.default(args))
+  return (await module.default(args)) ?? 0
 }
 
 const COMMANDS_DIR = fileURLToPath(new URL('../src/cli/commands/', import.meta.url))

@@ -1,12 +1,17 @@
-import { findProject } from '../../core/project.ts'
 import { listOwnerCommands, type OwnerCommand } from '../../core/terminology.ts'
+import { runSession, type SessionContext } from '../../core/session.ts'
 import { type ParsedArgs } from '../args.ts'
 import { UserError } from '../errors.ts'
 import { ok } from '../output.ts'
 
+export const session = true
+
 export default async function command(args: ParsedArgs) {
-  const project = findProject(process.cwd())
-  if (!project) throw new UserError(3, 'проект не найден: выполните board init')
+  return runSession(args, (ctx) => execute(args, ctx))
+}
+
+async function execute(args: ParsedArgs, ctx: SessionContext) {
+  const project = ctx.project
 
   const list = (): number => {
     const commands = listOwnerCommands(project.root)

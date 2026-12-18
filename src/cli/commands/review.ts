@@ -1,11 +1,9 @@
 ﻿import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
+import { runSession, type SessionContext } from '../../core/session.ts'
 import { resolve } from 'node:path'
 import { getCard } from '../../core/cards.ts'
-import { openDb } from '../../core/db.ts'
 import { listDiscussion } from '../../core/discussion.ts'
-import { findProject } from '../../core/project.ts'
-import { readSettings } from '../../core/settings.ts'
 import { modelContext, reviewReopensLimit } from '../../core/review-policy.ts'
 import { listRefs, type Ref } from '../../core/refs.ts'
 import {
@@ -163,10 +161,15 @@ function reviewShell(root: string, positionals: string[]): number {
   throw new UserError(3, 'review shell: git или board')
 }
 
+export const session = true
+
 export default async function command(args: ParsedArgs) {
-  const project = findProject(process.cwd())
-  if (!project) throw new UserError(3, 'проект не найден: выполните board init')
-  const db = openDb(project.dbPath)
+  return runSession(args, (ctx) => execute(args, ctx))
+}
+
+async function execute(args: ParsedArgs, ctx: SessionContext) {
+  const project = ctx.project
+  const db = ctx.db
 
   const list = (args: ParsedArgs): number => {
     const items: ReviewItem[] = listReviewCards(db).map((card) => {
@@ -298,7 +301,7 @@ export default async function command(args: ParsedArgs) {
       findings,
       planCompliance,
       acceptance,
-      reopensLimit: reviewReopensLimit(readSettings(project.root), modelContext(process.env)),
+      reopensLimit: reviewReopensLimit(ctx.settings, modelContext(process.env)),
       mode,
     })
     ok(
@@ -373,7 +376,7 @@ export default async function command(args: ParsedArgs) {
     return 0
   }
 
-  try {
+  {
     if (args.sub === 'list') return list(args)
     if (args.sub === 'package') return packageCommand(args)
     if (args.sub === 'finding') return finding(args)
@@ -381,8 +384,6 @@ export default async function command(args: ParsedArgs) {
     if (args.sub === 'waive') return waive(args)
     if (args.sub === 'shell') return reviewShell(project.root, args.raw ?? args.positionals)
     throw new UserError(3, 'использование: board review list|package|finding|submit|waive|shell')
-  } finally {
-    db.close()
   }
 }
 

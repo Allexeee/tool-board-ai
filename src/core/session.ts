@@ -1,9 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { UserError } from '../cli/errors.ts'
-import { isReadOnlyCommand } from '../cli/flush-policy.ts'
 import type { ParsedArgs } from '../cli/args.ts'
 import { backlogRevision, refreshBacklogIfAuto } from './backlog.ts'
-import { openDb } from './db.ts'
+import { openDb, type OpenDbOptions } from './db.ts'
 import { findProject, type Project } from './project.ts'
 import { readSettings, type BoardSettings } from './settings.ts'
 import { autoSyncAfter, autoSyncBefore, syncPull, syncPush } from './sync.ts'
@@ -86,6 +85,7 @@ function refreshBacklog(project: Project): void {
 export async function runSession(
   args: ParsedArgs,
   handler: (ctx: SessionContext) => number | Promise<number>,
+  options: { dbOptions?: OpenDbOptions } = {},
 ): Promise<number> {
   const project = requireProject()
   const settings = readSettings(project.root)
@@ -96,7 +96,7 @@ export async function runSession(
   let db: DatabaseSync
   let revisionBefore: number
   try {
-    db = openDb(project.dbPath)
+    db = openDb(project.dbPath, options.dbOptions)
     revisionBefore = backlogRevision(db)
   } catch (error) {
     release()
@@ -108,9 +108,11 @@ export async function runSession(
 
   let code = 0
   let failure: unknown = null
+  let changed = false
   try {
     code = await handler(ctx)
-    if (mutated || backlogRevision(db) !== revisionBefore) {
+    changed = mutated || backlogRevision(db) !== revisionBefore
+    if (changed) {
       try {
         refreshBacklogIfAuto(db, project.root)
       } catch (error) {
@@ -124,9 +126,19 @@ export async function runSession(
     release()
   }
 
-  if (syncEnabled) pushAfter(project, settings, mutated)
+  if (syncEnabled) pushAfter(project, settings, changed)
   if (failure !== null) throw failure
   return code
+}
+
+/** Команда только с проектом и настройками, без рабочей базы и автосинка. */
+export async function runWorkspaceCommand(
+  args: ParsedArgs,
+  handler: (ctx: SessionBase) => number | Promise<number>,
+): Promise<number> {
+  const project = requireProject()
+  const settings = readSettings(project.root)
+  return handler(baseContext(project, settings))
 }
 
 /** Ручной sync — явная операция сессии без открытия рабочей базы. */
@@ -148,30 +160,3 @@ export async function runSyncCommand(
   return code
 }
 
-/** Временный путь для ещё не мигрированных команд: сохраняет прежний lifecycle bin. */
-export async function runLegacyCommand(
-  args: ParsedArgs,
-  execute: () => Promise<number>,
-): Promise<number> {
-  const project = findProject(process.cwd())
-  if (!project) return execute()
-  const settings = readSettings(project.root)
-  const syncEnabled = autoSyncEnabled(args)
-  if (syncEnabled) pullBefore(project, settings)
-
-  const release = acquireDbUse(project.root)
-  let code = 0
-  let failure: unknown = null
-  try {
-    code = await execute()
-  } catch (error) {
-    failure = error
-  } finally {
-    release()
-  }
-
-  if (failure === null && !isReadOnlyCommand(args)) refreshBacklog(project)
-  if (syncEnabled) pushAfter(project, settings, !isReadOnlyCommand(args))
-  if (failure !== null) throw failure
-  return code
-}

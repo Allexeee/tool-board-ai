@@ -1,17 +1,21 @@
 import { writeFileSync } from 'node:fs'
+import { runSession, type SessionContext } from '../../core/session.ts'
 import { listCards } from '../../core/cards.ts'
-import { openDb } from '../../core/db.ts'
-import { findProject } from '../../core/project.ts'
 import type { Card } from '../../core/types.ts'
 import { boolFlag, stringFlag, type ParsedArgs } from '../args.ts'
 import { UserError } from '../errors.ts'
 
-export default async function command(args: ParsedArgs): Promise<number> {
-  const project = findProject(process.cwd())
-  if (!project) throw new UserError(3, 'проект не найден: выполните board init')
-  const db = openDb(project.dbPath)
+export const session = true
 
-  try {
+export default async function command(args: ParsedArgs) {
+  return runSession(args, (ctx) => execute(args, ctx))
+}
+
+async function execute(args: ParsedArgs, ctx: SessionContext) {
+  const project = ctx.project
+  const db = ctx.db
+
+  {
     const cards = listCards(db)
     const markdown = boolFlag(args, 'md') || stringFlag(args, 'format') === 'md'
     const payload = markdown ? renderMarkdown(cards) : JSON.stringify({ cards }, null, 2)
@@ -24,8 +28,6 @@ export default async function command(args: ParsedArgs): Promise<number> {
 
     process.stdout.write(payload + '\n')
     return 0
-  } finally {
-    db.close()
   }
 }
 
