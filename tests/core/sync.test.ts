@@ -1,13 +1,23 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { listCards, createCard } from '../../src/core/cards.ts'
 import { openDb } from '../../src/core/db.ts'
+import { SCHEMA_VERSION } from '../../src/core/schema.ts'
 import { initProject } from '../../src/core/project.ts'
-import { syncPull, syncPush } from '../../src/core/sync.ts'
+import { readSettings, writeSettings } from '../../src/core/settings.ts'
+import {
+  autoSyncAfter,
+  autoSyncBefore,
+  readSyncState,
+  syncPull,
+  syncPush,
+  syncStatus,
+} from '../../src/core/sync.ts'
+import { DatabaseSync } from 'node:sqlite'
 import { makeRepo } from '../helpers/repo.ts'
 
 function bareRepo(dir: string): string {
@@ -59,5 +69,202 @@ test('sync: без remote — понятная ошибка', (t) => {
   assert.throws(
     () => syncPush(repo.root, join(repo.root, '.board', 'board.db'), null),
     /sync не настроен/,
+  )
+})
+
+function addCard(repo: { root: string }, title: string): void {
+  const dbPath = join(repo.root, '.board', 'board.db')
+  const db = openDb(dbPath)
+  try {
+    createCard(db, { group: 'CNT', title, skill: 'dev', author: 'owner' })
+  } finally {
+    db.close()
+  }
+}
+
+function configureSync(repo: { root: string }, remote: string): void {
+  const settings = readSettings(repo.root)
+  settings.sync = { remote }
+  writeSettings(repo.root, settings)
+}
+
+test('автосинк: push после меняющей команды обновляет sync.state', (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'board-sync-auto-'))
+  t.after(() => rmSync(base, { recursive: true, force: true }))
+  const remote = bareRepo(base)
+  const repo = makeRepo()
+  t.after(() => repo.close())
+  initProject(repo.root)
+  configureSync(repo, remote)
+  addCard(repo, 'первая')
+
+  const dbPath = join(repo.root, '.board', 'board.db')
+  const before = autoSyncBefore(repo.root, dbPath, remote)
+  assert.equal(before.warning, undefined)
+  assert.equal(before.pulled ?? false, false)
+
+  const after = autoSyncAfter(repo.root, dbPath, remote, { mutated: true })
+  assert.equal(after.warning, undefined)
+  assert.equal(after.pushed, true)
+  const state = readSyncState(repo.root)
+  assert.ok(state?.remoteCommit)
+  assert.equal(state?.pending, false)
+  assert.equal(state?.schemaVersion, SCHEMA_VERSION)
+  assert.equal(syncStatus(repo.root).pending, false)
+})
+
+test('автосинк: ПК A → ПК B, пустая база B подтягивает remote', (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'board-sync-ab-'))
+  t.after(() => rmSync(base, { recursive: true, force: true }))
+  const remote = bareRepo(base)
+  const a = makeRepo()
+  const b = makeRepo()
+  t.after(() => a.close())
+  t.after(() => b.close())
+  initProject(a.root)
+  configureSync(a, remote)
+  addCard(a, 'с ПК A')
+  const pushed = autoSyncAfter(a.root, join(a.root, '.board', 'board.db'), remote, {
+    mutated: true,
+  })
+  assert.equal(pushed.warning, undefined)
+
+  initProject(b.root)
+  configureSync(b, remote)
+  const bDbPath = join(b.root, '.board', 'board.db')
+  const pulled = autoSyncBefore(b.root, bDbPath, remote)
+  assert.equal(pulled.pulled, true)
+  assert.equal(pulled.warning, undefined)
+
+  const db = openDb(bDbPath)
+  try {
+    assert.deepEqual(
+      listCards(db).map((card) => card.title),
+      ['с ПК A'],
+    )
+  } finally {
+    db.close()
+  }
+  assert.equal(readSyncState(b.root)?.pending, false)
+})
+
+test('автосинк: конфликт двух ПК — бэкап и предупреждение без перезаписи', (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'board-sync-conflict-'))
+  t.after(() => rmSync(base, { recursive: true, force: true }))
+  const remote = bareRepo(base)
+  const a = makeRepo()
+  const b = makeRepo()
+  t.after(() => a.close())
+  t.after(() => b.close())
+  initProject(a.root)
+  configureSync(a, remote)
+  addCard(a, 'общая')
+  autoSyncAfter(a.root, join(a.root, '.board', 'board.db'), remote, { mutated: true })
+
+  initProject(b.root)
+  configureSync(b, remote)
+  const bDbPath = join(b.root, '.board', 'board.db')
+  autoSyncBefore(b.root, bDbPath, remote)
+  // B меняет базу локально, но не отправляет.
+  addCard(b, 'локальная B')
+  // A отправляет ещё одну карточку.
+  addCard(a, 'новая A')
+  autoSyncAfter(a.root, join(a.root, '.board', 'board.db'), remote, { mutated: true })
+
+  const conflict = autoSyncBefore(b.root, bDbPath, remote)
+  assert.equal(conflict.conflict, true)
+  assert.match(conflict.warning ?? '', /конфликт|не перезапис/)
+  assert.ok(conflict.backup && existsSync(conflict.backup))
+  assert.ok(
+    readdirSync(join(b.root, '.board')).some((name) => name.includes('pre-pull-')),
+  )
+  const state = readSyncState(b.root)
+  assert.equal(state?.conflict, true)
+  assert.equal(state?.pending, true)
+  const db = openDb(bDbPath)
+  try {
+    const titles = listCards(db).map((card) => card.title)
+    assert.ok(titles.includes('локальная B'))
+    assert.equal(titles.includes('новая A'), false)
+  } finally {
+    db.close()
+  }
+})
+
+test('автосинк: ошибка сети даёт pending и команда не ломается, затем повтор', (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'board-sync-retry-'))
+  t.after(() => rmSync(base, { recursive: true, force: true }))
+  const missing = join(base, 'later.git')
+  const repo = makeRepo()
+  t.after(() => repo.close())
+  initProject(repo.root)
+  configureSync(repo, missing)
+  addCard(repo, 'офлайн')
+
+  const dbPath = join(repo.root, '.board', 'board.db')
+  const failed = autoSyncAfter(repo.root, dbPath, missing, { mutated: true })
+  assert.match(failed.warning ?? '', /pending|не удалось/)
+  assert.equal(readSyncState(repo.root)?.pending, true)
+
+  // Сеть «появилась»: создаём remote и повторяем без новой мутации.
+  execFileSync('git', ['init', '--bare', missing], { stdio: 'ignore', windowsHide: true })
+  const retry = autoSyncAfter(repo.root, dbPath, missing, { mutated: false })
+  assert.equal(retry.warning, undefined)
+  assert.equal(retry.pushed, true)
+  assert.equal(readSyncState(repo.root)?.pending, false)
+})
+
+test('автосинк: remote со схемой новее инструмента не тянется', (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'board-sync-schema-'))
+  t.after(() => rmSync(base, { recursive: true, force: true }))
+  const remote = bareRepo(base)
+  const seed = makeRepo()
+  t.after(() => seed.close())
+  initProject(seed.root)
+  const seedDbPath = join(seed.root, '.board', 'board.db')
+  const seedDb = openDb(seedDbPath)
+  seedDb.prepare("update meta set value = '999' where key = 'schemaVersion'").run()
+  seedDb.close()
+  syncPush(seed.root, seedDbPath, remote)
+
+  const repo = makeRepo()
+  t.after(() => repo.close())
+  initProject(repo.root)
+  configureSync(repo, remote)
+  addCard(repo, 'локальная')
+  const dbPath = join(repo.root, '.board', 'board.db')
+  const result = autoSyncBefore(repo.root, dbPath, remote)
+  assert.match(result.warning ?? '', /новее|обновите/)
+  assert.equal(result.pulled ?? false, false)
+  const db = openDb(dbPath)
+  try {
+    assert.deepEqual(
+      listCards(db).map((card) => card.title),
+      ['локальная'],
+    )
+  } finally {
+    db.close()
+  }
+})
+
+test('sync pull: remote со схемой новее — ошибка обновить инструмент', (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'board-sync-pull-schema-'))
+  t.after(() => rmSync(base, { recursive: true, force: true }))
+  const remote = bareRepo(base)
+  const seed = makeRepo()
+  t.after(() => seed.close())
+  initProject(seed.root)
+  const seedDbPath = join(seed.root, '.board', 'board.db')
+  const db = new DatabaseSync(seedDbPath)
+  db.prepare("update meta set value = '999' where key = 'schemaVersion'").run()
+  db.close()
+  syncPush(seed.root, seedDbPath, remote)
+
+  const other = makeRepo()
+  t.after(() => other.close())
+  initProject(other.root)
+  assert.throws(
+    () => syncPull(other.root, join(other.root, '.board', 'board.db'), remote),
+    /новее|обновите/,
   )
 })

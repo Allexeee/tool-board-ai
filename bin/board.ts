@@ -134,8 +134,8 @@ const COMMAND_HELP: Record<string, string> = {
     'board setup [--show] [--defaults] [--profile auto|low|default|high|max|custom] [--model-variant low|default|high|max] [--session-model provider/model] [--spec-review auto|none|self|subagent] [--max-spec N] [--large-spec N] [--branch-main NAME] [--branch-dev NAME] [--sync <git-url>] [--backlog-path <path>] [--package-path <path>] [--backlog-refresh <sec>] [--backlog-auto|--no-backlog-auto] [--run-review ...] [--reviewer-model provider/model]',
   backup: 'board backup [path]',
   export: 'board export [--format json|md] [--out path] [--md]',
-  'sync push': 'board sync push — копия базы в приватный git',
-  'sync pull': 'board sync pull — обновить базу из приватного git (с бэкапом .pre-pull)',
+  'sync push': 'board sync push — копия базы в приватный git и обновление .board/sync.state (авто push после меняющих команд; ошибка сети → pending)',
+  'sync pull': 'board sync pull — обновить базу из приватного git (с бэкапом .pre-pull; авто pull на старте, если локально чисто по sync.state)',
   backlog:
     'board backlog [--out <path.html>] [--open] — HTML-бэклог; --open открывает в браузере (BOARD_OPEN=echo — только URL); --md — ошибка',
 }
@@ -156,11 +156,56 @@ async function main(argv: string[]): Promise<number> {
     return 0
   }
 
+  await autoSyncBeforeCommand(args)
   const module = await loadCommand(args.command)
   if (!module) throw new UserError(3, `неизвестная команда ${args.command}`)
   const code = (await module.default(args)) ?? 0
   await flushAfterCommand(args)
+  await autoSyncAfterCommand(args)
   return code
+}
+
+/** init/upgrade/setup/sync сами управляют реестром и базой: автосинк их не трогает. */
+const AUTO_SYNC_SKIP = new Set(['init', 'upgrade', 'setup', 'sync', 'help', 'version'])
+
+async function autoSyncBeforeCommand(args: ReturnType<typeof parseArgs>): Promise<void> {
+  if (!args.command || AUTO_SYNC_SKIP.has(args.command)) return
+  try {
+    const [{ findProject }, { readSettings }, { autoSyncBefore }] = await Promise.all([
+      import('../src/core/project.ts'),
+      import('../src/core/settings.ts'),
+      import('../src/core/sync.ts'),
+    ])
+    const project = findProject(process.cwd())
+    if (!project) return
+    const remote = readSettings(project.root).sync.remote
+    if (!remote) return
+    const result = autoSyncBefore(project.root, project.dbPath, remote)
+    if (result.warning) process.stderr.write(`${result.warning}\n`)
+  } catch {
+    // автоподтягивание не должно ломать команду
+  }
+}
+
+async function autoSyncAfterCommand(args: ReturnType<typeof parseArgs>): Promise<void> {
+  if (!args.command || AUTO_SYNC_SKIP.has(args.command)) return
+  try {
+    const [{ findProject }, { readSettings }, { autoSyncAfter }] = await Promise.all([
+      import('../src/core/project.ts'),
+      import('../src/core/settings.ts'),
+      import('../src/core/sync.ts'),
+    ])
+    const project = findProject(process.cwd())
+    if (!project) return
+    const remote = readSettings(project.root).sync.remote
+    if (!remote) return
+    const result = autoSyncAfter(project.root, project.dbPath, remote, {
+      mutated: !isReadOnlyCommand(args),
+    })
+    if (result.warning) process.stderr.write(`${result.warning}\n`)
+  } catch {
+    // автоотправка best-effort: команда уже успешна
+  }
 }
 
 /** После команды, меняющей доску, пересобрать бэклог при автообновлении. */

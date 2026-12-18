@@ -7,6 +7,7 @@ import { todayStartIso } from './clock.ts'
 import { getExecutor, listExecutors } from './executors.ts'
 import { isQueueStatus, listQueue, score } from './queue.ts'
 import { reclaimExpired, suggestVariantRuns } from './runs.ts'
+import { syncStatus, type SyncStatus } from './sync.ts'
 import { variantOf } from './tags.ts'
 import type { Card, CardPhase, CardStatus } from './types.ts'
 
@@ -60,6 +61,8 @@ export interface NowView {
   untagged?: number
   executors?: NowAgentTasks[]
   moreQueue?: number
+  /** Состояние синхронизации; есть только когда sync настроен. */
+  sync?: SyncStatus
 }
 
 export interface NowOptions {
@@ -102,10 +105,14 @@ export function nowData(db: DatabaseSync, options: NowOptions): NowView {
   const header = computeHeader(db)
   const executorId = options.executorId
   const filters = options.filters ?? {}
+  const sync = options.root ? syncStatus(options.root) : null
+  const syncField = sync?.configured ? { sync } : {}
 
-  if (view === 1) return { view, header, ...agentView(db, executorId, filters) }
-  if (view === 2) return { view, header, ...allAgentsView(db, executorId, filters) }
-  return { view, header, ...openCards(db, executorId, filters) }
+  if (view === 1) return { view, header, ...agentView(db, executorId, filters), ...syncField }
+  if (view === 2) {
+    return { view, header, ...allAgentsView(db, executorId, filters), ...syncField }
+  }
+  return { view, header, ...openCards(db, executorId, filters), ...syncField }
 }
 
 /**
@@ -369,6 +376,7 @@ function agentColor(id: string): ColorName {
 export function renderNow(data: NowView, options: NowRenderOptions = {}): string {
   const painter = makePainter(options.color === true)
   const lines: string[] = [titleLine(data)]
+  if (data.sync?.configured) lines.push(`СИНХРОНИЗАЦИЯ: ${data.sync.summary}`)
   if (data.view === 3) renderOpen(lines, data, painter)
   else if (data.view === 1) renderAgentTasks(lines, data, painter)
   else renderAllTasks(lines, data, painter)
