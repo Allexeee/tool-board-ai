@@ -341,11 +341,11 @@ board deploy site --as owner --on-instruction "выкатывай сайт"
 
 ## Сессия доски
 
-CLI-команды — адаптеры модуля `src/core/session.ts`: файл команды разбирает флаги и вызывает handler сессии. Handler получает проект, настройки, `db`, `markMutated()` и операции ручного sync; проект, настройки, открытие/миграция/закрытие БД, маркер активной базы, `sync.lock`, pull-before, один refresh бэклога и push-after живут внутри модуля.
+CLI-команды — адаптеры модуля `src/core/session.ts`: файл команды разбирает флаги и вызывает handler сессии. Handler получает проект, настройки, `db`, `markMutated()` и операции ручного sync; проект, настройки, открытие/миграция/закрытие БД, pull-before, один refresh бэклога и push-after живут внутри модуля сессии.
 
-Хранилище `.board` — пути, состояние sync, raw SQLite, `schemaVersion`, checkpoint/vacuum-снимки, `dbuse` и `sync.lock` — скрыто в `src/core/storage.ts`; команды и `sync.ts` не знают его путей. Формат файлов на диске не менялся.
+Хранилище `.board` — пути, состояние sync, raw SQLite, `schemaVersion`, checkpoint/vacuum-снимки, маркер активной базы `dbuse` и `sync.lock` — скрыто в `src/core/storage.ts`; сессия использует его за seam, команды, `bin` и `sync.ts` не знают его путей. Формат файлов на диске не менялся.
 
-Мутация считается по явному `markMutated()` и фактической ревизии базы; для read-only и упавших команд отправка сверяет hash/pending. Синхронизация, ручной sync и init/upgrade проходят через сессию; `flush-policy` как отдельный реестр mutation не используется.
+Мутация считается по явному `markMutated()` и фактической ревизии базы; для read-only и упавших команд отправка сверяет hash/pending. Синхронизация, ручной sync и init/upgrade проходят через сессию. Отдельный реестр mutation удалён: источник истины — handler и фактическое изменение базы.
 
 ## Доска
 

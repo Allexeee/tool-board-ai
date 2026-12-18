@@ -1,13 +1,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from '../../src/cli/args.ts'
 import { createCard, listCards } from '../../src/core/cards.ts'
 import { openDb } from '../../src/core/db.ts'
+import { initProject } from '../../src/core/project.ts'
+import { readSettings, writeSettings } from '../../src/core/settings.ts'
 import { runSession, runSyncCommand } from '../../src/core/session.ts'
 import { hasActiveDbUse } from '../../src/core/storage.ts'
+import { readSyncState, syncPull, syncPush, syncStatus } from '../../src/core/sync.ts'
 import { makeBoard } from '../helpers/board.ts'
+import { makeRepo } from '../helpers/repo.ts'
 
 process.env.BOARD_ALLOW_GLOBAL = '1'
 
@@ -63,6 +69,7 @@ test('runSession: ошибка handler пробрасывается, база о
     /сбой handler/,
   )
   assert.deepEqual(listCards(board.db), [])
+  assert.equal(existsSync(join(board.root, 'docs', 'board', 'BACKLOG.html')), false)
 })
 
 test('runSession: маркер базы удерживается и при выключенном автосинке', async (t) => {
@@ -159,4 +166,101 @@ test('runSession: ошибка открытия базы не оставляет
   )
   const dir = join(board.root, '.board', 'dbuse')
   assert.deepEqual(existsSync(dir) ? readdirSync(dir) : [], [])
+})
+
+function bareRemote(base: string): string {
+  const path = join(base, 'data.git')
+  execFileSync('git', ['init', '--bare', path], { stdio: 'ignore', windowsHide: true })
+  return path
+}
+
+function configureSync(root: string, remote: string): void {
+  const settings = readSettings(root)
+  settings.sync = { remote }
+  writeSettings(root, settings)
+}
+
+test('runSession: порядок pull → handler → refresh бэклога → push на SQLite+git', async (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'board-session-order-'))
+  t.after(() => rmSync(base, { recursive: true, force: true }))
+  const remote = bareRemote(base)
+
+  const a = makeRepo()
+  t.after(a.close)
+  initProject(a.root)
+  configureSync(a.root, remote)
+  const adb = openDb(join(a.root, '.board', 'board.db'))
+  try {
+    createCard(adb, { group: 'CNT', title: 'с remote', skill: 'dev', author: 'developer' })
+  } finally {
+    adb.close()
+  }
+  syncPush(a.root, join(a.root, '.board', 'board.db'), remote)
+
+  const b = makeRepo()
+  t.after(b.close)
+  initProject(b.root)
+  configureSync(b.root, remote)
+  withBoard(t, b.root)
+
+  let pulledBeforeHandler = false
+  const code = await runSession(parseArgs(['card', 'list']), async (ctx) => {
+    pulledBeforeHandler = listCards(ctx.db).some((card) => card.title === 'с remote')
+    createCard(ctx.db, { group: 'CNT', title: 'локальная', skill: 'dev', author: 'developer' })
+    ctx.markMutated()
+    return 0
+  })
+  assert.equal(code, 0)
+  assert.equal(pulledBeforeHandler, true)
+  assert.equal(readSyncState(b.root)?.pending, false)
+  const html = readFileSync(join(b.root, 'docs', 'board', 'BACKLOG.html'), 'utf8')
+  assert.match(html, /локальная/)
+
+  const c = makeRepo()
+  t.after(c.close)
+  initProject(c.root)
+  const cdbPath = join(c.root, '.board', 'board.db')
+  syncPull(c.root, cdbPath, remote)
+  const cdb = openDb(cdbPath)
+  try {
+    const titles = listCards(cdb).map((card) => card.title)
+    assert.ok(titles.includes('с remote'))
+    assert.ok(titles.includes('локальная'))
+  } finally {
+    cdb.close()
+  }
+})
+
+test('runSession: ошибка сети при pull/push даёт pending, команда успешна', async (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'board-session-sync-error-'))
+  t.after(() => rmSync(base, { recursive: true, force: true }))
+  const repo = makeRepo()
+  t.after(repo.close)
+  initProject(repo.root)
+  configureSync(repo.root, join(base, 'missing.git'))
+  withBoard(t, repo.root)
+
+  const chunks: string[] = []
+  const originalWrite = process.stderr.write.bind(process.stderr)
+  process.stderr.write = ((chunk: string | Uint8Array) => {
+    chunks.push(String(chunk))
+    return true
+  }) as typeof process.stderr.write
+  t.after(() => {
+    process.stderr.write = originalWrite
+  })
+
+  let handlerRan = false
+  const code = await runSession(parseArgs(['card', 'list']), async (ctx) => {
+    handlerRan = true
+    createCard(ctx.db, { group: 'CNT', title: 'офлайн', skill: 'dev', author: 'developer' })
+    ctx.markMutated()
+    return 0
+  })
+  process.stderr.write = originalWrite
+  assert.equal(code, 0)
+  assert.equal(handlerRan, true)
+  assert.equal(readSyncState(repo.root)?.pending, true)
+  assert.equal(syncStatus(repo.root).pending, true)
+  assert.ok(chunks.some((line) => /синхронизация|pending|не удалось/.test(line)), chunks.join(''))
 })
