@@ -35,8 +35,8 @@ function isStale(lockPath: string): boolean {
  * Пока файл существует, другой процесс ждёт и пересоздаёт попытку. Спустя
  * ~2 секунды ожидания бросает ошибку, чтобы append не висел бесконечно.
  */
-export function withFileLock<T>(lockPath: string, fn: () => T, timeoutMs = LOCK_TIMEOUT_MS): T {
-  const deadline = Date.now() + Math.max(LOCK_RETRY_MS, timeoutMs)
+export function withFileLock<T>(lockPath: string, fn: () => T): T {
+  const deadline = Date.now() + LOCK_TIMEOUT_MS
   let fd: number | null = null
 
   for (;;) {

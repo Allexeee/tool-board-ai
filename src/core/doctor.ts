@@ -48,7 +48,7 @@ export function doctorData(
   }
 
   const settings = readSettings(root)
-  const syncConfigured = settings.sync.remote !== null
+  const sync = settings.sync.remote ? syncStatus(root) : null
   const repo = settings.git && isRepo(root)
   if (!settings.git) {
     // Доска без git: ветки и мержи не нужны, это осознанный режим.
@@ -64,7 +64,6 @@ export function doctorData(
   const version = schemaVersionOf(db)
   if (version !== SCHEMA_VERSION) {
     errors.push(`схема ${version} не совпадает с ожидаемой ${SCHEMA_VERSION}`)
-    const sync = syncConfigured ? syncStatus(root) : null
     return { errors, warnings, recommendations, ...(sync ? { sync } : {}) }
   }
 
@@ -88,7 +87,6 @@ export function doctorData(
   checkAcceptance(db, root, settings, warnings)
   checkQueues(db, warnings)
 
-  const sync = syncConfigured ? syncStatus(root) : null
   if (sync) {
     if (sync.conflict) {
       warnings.push(
