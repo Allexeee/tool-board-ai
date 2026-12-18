@@ -335,6 +335,75 @@ test('ручной sync push разрешает конфликт выбором 
   }
 })
 
+test('ручной sync push не перезаписывает более новый remote без конфликта', (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'board-sync-manual-reject-'))
+  t.after(() => rmSync(base, { recursive: true, force: true }))
+  const remote = bareRepo(base)
+  const a = makeRepo()
+  const b = makeRepo()
+  t.after(() => a.close())
+  t.after(() => b.close())
+  initProject(a.root)
+  configureSync(a, remote)
+  addCard(a, 'первая')
+  autoSyncAfter(a.root, join(a.root, '.board', 'board.db'), remote, { mutated: true })
+
+  initProject(b.root)
+  configureSync(b, remote)
+  const bDbPath = join(b.root, '.board', 'board.db')
+  autoSyncBefore(b.root, bDbPath, remote)
+  addCard(b, 'локальная B')
+
+  addCard(a, 'новая A')
+  autoSyncAfter(a.root, join(a.root, '.board', 'board.db'), remote, { mutated: true })
+
+  assert.throws(
+    () => syncPush(b.root, bDbPath, remote),
+    /remote ушёл вперёд|не перезаписывает/,
+  )
+  const c = makeRepo()
+  t.after(() => c.close())
+  initProject(c.root)
+  configureSync(c, remote)
+  autoSyncBefore(c.root, join(c.root, '.board', 'board.db'), remote)
+  const db = openDb(join(c.root, '.board', 'board.db'))
+  try {
+    const titles = listCards(db).map((card) => card.title)
+    assert.ok(titles.includes('новая A'))
+    assert.equal(titles.includes('локальная B'), false)
+  } finally {
+    db.close()
+  }
+})
+
+test('pull откладывается, пока база открыта другой командой', (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'board-sync-inuse-'))
+  t.after(() => rmSync(base, { recursive: true, force: true }))
+  const remote = bareRepo(base)
+  const a = makeRepo()
+  const b = makeRepo()
+  t.after(() => a.close())
+  t.after(() => b.close())
+  initProject(a.root)
+  configureSync(a, remote)
+  addCard(a, 'с ПК A')
+  autoSyncAfter(a.root, join(a.root, '.board', 'board.db'), remote, { mutated: true })
+
+  initProject(b.root)
+  configureSync(b, remote)
+  const bDbPath = join(b.root, '.board', 'board.db')
+  const open = openDb(bDbPath)
+  try {
+    const deferred = autoSyncBefore(b.root, bDbPath, remote)
+    assert.equal(deferred.pulled ?? false, false)
+    assert.match(deferred.warning ?? '', /используется|отложен/)
+  } finally {
+    open.close()
+  }
+  const pulled = autoSyncBefore(b.root, bDbPath, remote)
+  assert.equal(pulled.pulled, true)
+})
+
 test('битая база remote: авто pull не перезаписывает локальную', (t) => {
   const base = mkdtempSync(join(tmpdir(), 'board-sync-broken-'))
   t.after(() => rmSync(base, { recursive: true, force: true }))
