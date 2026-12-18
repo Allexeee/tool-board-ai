@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { parseArgs } from '../../src/cli/args.ts'
 import { createCard, listCards } from '../../src/core/cards.ts'
 import { openDb } from '../../src/core/db.ts'
@@ -122,6 +122,28 @@ test('runSession: markMutated пересобирает бэклог даже б�
   assert.equal(code, 0)
   assert.equal(existsSync(html), true)
   assert.match(readFileSync(html, 'utf8'), /Счётчики|Открытых карточек/)
+})
+
+test('все CLI-команды подключены к сессии без ручного lifecycle', () => {
+  const dir = resolve('src/cli/commands')
+  const files = readdirSync(dir).filter((name) => name.endsWith('.ts'))
+  assert.ok(files.length >= 30)
+  for (const name of files) {
+    const source = readFileSync(join(dir, name), 'utf8')
+    assert.match(source, /export const session = true/, name)
+    assert.doesNotMatch(source, /findProject\(process\.cwd\(\)\)/, name)
+    assert.doesNotMatch(source, /openDb\(project\.dbPath/, name)
+    assert.doesNotMatch(source, /db\.close\(\)/, name)
+  }
+})
+
+test('runSession: read-only handler без mutation не пересобирает бэклог', async (t) => {
+  const board = makeBoard()
+  t.after(board.close)
+  withBoard(t, board.root)
+  const code = await runSession(parseArgs(['card', 'list']), async () => 0)
+  assert.equal(code, 0)
+  assert.equal(existsSync(join(board.root, 'docs', 'board', 'BACKLOG.html')), false)
 })
 
 test('runSession: ошибка открытия базы не оставляет маркер dbuse', async (t) => {
