@@ -22,7 +22,6 @@ import { readSettings } from './settings.ts'
 
 export const SYNC_DIR = join('.board', 'sync')
 export const SYNC_STATE_FILE = 'sync.state'
-const SYNC_DB = 'board.db'
 
 export interface SyncState {
   hash: string | null
