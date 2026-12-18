@@ -142,6 +142,7 @@ async function execute(args: ParsedArgs, ctx: SessionContext) {
       `  ревью spec: ${result.settings.specReview.mode}, ревью забега: ${result.settings.runReview.mode}`,
       `  модель ревьюера: ${effective ?? 'не задана'}`,
     ]
+    ctx.markMutated()
     ok({ ...result, effectiveReviewerModel: effective }, lines.join('\n'))
     return 0
   }
@@ -203,6 +204,7 @@ async function execute(args: ParsedArgs, ctx: SessionContext) {
   if (Object.keys(patch).length > 0) {
     const next = updateSettings(project.root, patch)
     writeReviewAgents(project.root, next, true)
+    ctx.markMutated()
     const effective = effectiveReviewerModel(next, context)
     ok({ ...next, effectiveReviewerModel: effective }, human(next, effective, context))
     return 0
@@ -216,6 +218,7 @@ async function execute(args: ParsedArgs, ctx: SessionContext) {
 
   const next = await runSetupWizard(project.root, current)
   writeReviewAgents(project.root, next, true)
+  ctx.markMutated()
   const effective = effectiveReviewerModel(next, context)
   ok({ ...next, effectiveReviewerModel: effective }, human(next, effective, context))
   return 0
