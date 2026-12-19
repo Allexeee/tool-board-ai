@@ -143,6 +143,99 @@ test('workflow.addCard и edit: профиль, waiver, очередь и авт
   )
 })
 
+test('workflow.editCard: waiver, смена навыка с пересборкой очереди и автоприёмка', (t) => {
+  clearModelEnv(t)
+  const { root, db } = board(t)
+  seedExecutor(db, { id: 'developer', skills: ['dev'] })
+  const first = workflow.addCard(db, root, {
+    group: 'CORE',
+    title: 'Первая',
+    skill: 'dev',
+    actor: 'developer',
+  })
+  const second = workflow.addCard(db, root, {
+    group: 'CORE',
+    title: 'Вторая',
+    skill: 'dev',
+    actor: 'developer',
+  })
+  assert.equal(first.position, 1)
+  assert.equal(second.position, 2)
+
+  updateSettings(root, {
+    acceptance: { rules: [{ name: 'docs-owner', include: { skills: ['docs'] } }] },
+  })
+  const moved = workflow.editCard(db, root, {
+    id: first.id,
+    actor: 'developer',
+    skill: 'docs',
+  })
+  assert.equal(moved.skill, 'docs')
+  assert.equal(moved.ownerAcceptance, true)
+  assert.equal(getCard(db, first.id)!.position, 1)
+  assert.equal(getCard(db, second.id)!.position, 1)
+
+  const card = workflow.addCard(db, root, {
+    group: 'CORE',
+    title: 'Ревью',
+    skill: 'dev',
+    actor: 'developer',
+  })
+  assert.equal(card.reviewRequired, true)
+  assert.throws(
+    () =>
+      workflow.editCard(db, root, {
+        id: card.id,
+        actor: 'developer',
+        title: 'Без причины',
+        review: false,
+      }),
+    /--no-review требует --reason/,
+  )
+  const waived = workflow.editCard(db, root, {
+    id: card.id,
+    actor: 'developer',
+    title: 'Без ревью',
+    review: false,
+    noReviewReason: 'маленькая правка',
+    instruction: { kind: 'owner-instruction', text: 'владелец сказал' },
+  })
+  assert.equal(waived.reviewRequired, false)
+  assert.equal(hasReviewWaiver(db, card.id), true)
+
+  const noMerge = workflow.addCard(db, root, {
+    group: 'CORE',
+    title: 'Без мержа',
+    skill: 'dev',
+    actor: 'developer',
+    needsMerge: false,
+  })
+  assert.equal(noMerge.reviewRequired, false)
+  updateSettings(root, {
+    review: {
+      profile: 'quiet',
+      profiles: {
+        quiet: {
+          spec: 'none',
+          specWords: 0,
+          card: 'never',
+          reopens: 1,
+          run: 'none',
+          findings: 'critical',
+        },
+      },
+    },
+  })
+  const waivedByProfile = workflow.editCard(db, root, {
+    id: noMerge.id,
+    actor: 'developer',
+    needsMerge: true,
+  })
+  assert.equal(waivedByProfile.needsMerge, true)
+  assert.equal(waivedByProfile.reviewRequired, false)
+  assert.equal(hasReviewWaiver(db, noMerge.id), true)
+})
+
 test('workflow.shapeCard и changeCardTag: разбор, теги и автоприёмка', (t) => {
   clearModelEnv(t)
   const { root, db } = board(t)
@@ -385,6 +478,74 @@ test('workflow.run: start/end разрешают режим ревью из пр
   assert.equal(noReviewEnded.reviewMode, 'none')
   assert.equal(noReviewEnded.reviewReason, 'explicit')
   assert.equal(noReviewEnded.run.review, false)
+
+  const startNone = board(t)
+  seedExecutor(startNone.db, { id: 'developer', skills: ['dev'], runSize: 3 })
+  const startNoneCard = seedCard(startNone.db, {
+    phase: 'task',
+    status: 'ready',
+    skill: 'dev',
+    needsMerge: false,
+    position: 1,
+  })
+  const startNoneRun = workflow.startRun(startNone.db, startNone.root, {
+    executorId: 'developer',
+    cardIds: [startNoneCard.id],
+    noReview: true,
+  })
+  assert.equal(startNoneRun.reviewMode, 'none')
+  const startNoneEnded = workflow.endRun(startNone.db, startNone.root, {
+    executorId: 'developer',
+  })
+  assert.equal(startNoneEnded.reviewMode, 'none')
+  assert.equal(startNoneEnded.run.review, false)
+
+  const forcedEnd = board(t)
+  seedExecutor(forcedEnd.db, { id: 'developer', skills: ['dev'], runSize: 3 })
+  updateSettings(forcedEnd.root, {
+    review: { profile: 'custom' },
+    runReview: { mode: 'none' },
+  })
+  const forcedCard = seedCard(forcedEnd.db, {
+    phase: 'task',
+    status: 'ready',
+    skill: 'dev',
+    needsMerge: false,
+    position: 1,
+  })
+  workflow.startRun(forcedEnd.db, forcedEnd.root, {
+    executorId: 'developer',
+    cardIds: [forcedCard.id],
+  })
+  const forcedEnded = workflow.endRun(forcedEnd.db, forcedEnd.root, {
+    executorId: 'developer',
+    review: true,
+  })
+  assert.equal(forcedEnded.reviewMode, 'self')
+  assert.equal(forcedEnded.reviewReason, 'no-reviewer-model')
+  assert.equal(forcedEnded.run.review, true)
+
+  const heavyNoModel = board(t)
+  seedExecutor(heavyNoModel.db, { id: 'developer', skills: ['dev'], runSize: 3 })
+  const heavyNoModelCards = [1, 2, 3].map((n) =>
+    seedCard(heavyNoModel.db, {
+      phase: 'task',
+      status: 'ready',
+      skill: 'dev',
+      needsMerge: false,
+      position: n,
+    }),
+  )
+  workflow.startRun(heavyNoModel.db, heavyNoModel.root, {
+    executorId: 'developer',
+    cardIds: heavyNoModelCards.map((card) => card.id),
+  })
+  const heavyNoModelEnded = workflow.endRun(heavyNoModel.db, heavyNoModel.root, {
+    executorId: 'developer',
+  })
+  assert.equal(heavyNoModelEnded.reviewMode, 'self')
+  assert.equal(heavyNoModelEnded.reviewReason, 'heavy-run')
+  assert.equal(heavyNoModelEnded.run.review, true)
 })
 
 test('workflow.finishCard: forceReview забега и обычная приёмка', (t) => {
@@ -432,6 +593,28 @@ test('workflow.finishCard: forceReview забега и обычная приём
     summary: 'готово',
   })
   assert.equal(accepted.status, 'acceptance')
+
+  const third = board(t)
+  seedExecutor(third.db, { id: 'developer', skills: ['dev'], runSize: 3 })
+  const doneCard = seedCard(third.db, {
+    phase: 'task',
+    status: 'ready',
+    skill: 'dev',
+    needsMerge: false,
+    position: 1,
+  })
+  workflow.startRun(third.db, third.root, {
+    executorId: 'developer',
+    cardIds: [doneCard.id],
+    noReview: true,
+  })
+  workflow.takeCard(third.db, third.root, { id: doneCard.id, actor: 'developer' })
+  const done = workflow.finishCard(third.db, third.root, {
+    id: doneCard.id,
+    actor: 'developer',
+    summary: 'готово',
+  })
+  assert.equal(done.status, 'done')
 })
 
 test('workflow.submitVerdict: лимит реревью из профиля и режим из забега', (t) => {
