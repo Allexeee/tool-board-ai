@@ -1,28 +1,20 @@
 ﻿import {
   addToRun,
   dropFromRun,
-  endRun,
   getActiveRun,
-  isLightRun,
   listRunCards,
   listRuns,
   nextCard,
   noteRun,
   reclaimExpired,
   releaseRun,
-  startRun,
   suggestVariantRuns,
 } from '../../core/runs.ts'
 import { getCard } from '../../core/cards.ts'
-import {
-  effectiveReviewerModel,
-  modelContext,
-  profileRunMode,
-  resolveRunReviewMode,
-} from '../../core/review-policy.ts'
 import { runSession, type SessionContext } from '../../core/session.ts'
 import { RUN_VARIANTS } from '../../core/tags.ts'
-import type { Run, RunReviewMode } from '../../core/types.ts'
+import type { Run } from '../../core/types.ts'
+import * as workflow from '../../core/workflow.ts'
 import {
   boolFlag,
   numberFlag,
@@ -47,8 +39,7 @@ export default async function command(args: ParsedArgs) {
 }
 
 async function execute(args: ParsedArgs, ctx: SessionContext) {
-  const { db, project, settings, root } = ctx
-  const context = modelContext(process.env)
+  const { db, project } = ctx
 
   // Любая команда забега снимает просроченные lease (§8.5).
   reclaimExpired(db)
@@ -91,13 +82,12 @@ async function execute(args: ParsedArgs, ctx: SessionContext) {
       cardIds = cardFlags
     }
 
-    let reviewMode: RunReviewMode = profileRunMode(settings, context)
-    if (boolFlag(args, 'no-review')) {
-      reviewMode = 'none'
-    } else if (boolFlag(args, 'review')) {
-      reviewMode = effectiveReviewerModel(settings, context) ? 'subagent' : 'self'
-    }
-    const run = startRun(db, { executorId, cardIds, actor: executorId, reviewMode })
+    const run = workflow.startRun(db, project.root, {
+      executorId,
+      cardIds,
+      review: boolFlag(args, 'review'),
+      noReview: boolFlag(args, 'no-review'),
+    })
     ok(run, `${run.id} · ${run.executorId} · ${cardIds.join(', ')}`)
     return 0
   }
@@ -160,54 +150,19 @@ async function execute(args: ParsedArgs, ctx: SessionContext) {
       throw new UserError(3, 'укажите только один флаг: --review или --no-review')
     }
 
-    let reviewMode: RunReviewMode
-    let reviewReason: string
-    if (noReviewFlag) {
-      reviewMode = 'none'
-      reviewReason = 'explicit'
-    } else if (reviewFlag) {
-      const forced = {
-        ...settings,
-        runReview: {
-          mode: settings.runReview.mode === 'none' ? ('auto' as const) : settings.runReview.mode,
-        },
-      }
-      const resolution = resolveRunReviewMode({ settings: forced, context })
-      reviewMode = resolution.mode
-      reviewReason = resolution.reason
-    } else {
-      const resolution = resolveRunReviewMode({ settings, context })
-      reviewMode = run.reviewMode ?? resolution.mode
-      reviewReason = run.reviewMode ? 'explicit' : resolution.reason
-    }
-
-    if (reviewMode === 'auto') {
-      reviewMode = isLightRun(db, run, project.root) ? 'self' : 'subagent'
-      reviewReason = reviewMode === 'self' ? 'light-run' : 'heavy-run'
-      if (reviewMode === 'subagent' && effectiveReviewerModel(settings, context) === null) {
-        reviewMode = 'self'
-      }
-    }
-
-    if (reviewMode === 'subagent' && effectiveReviewerModel(settings, context) === null) {
-      throw new UserError(
-        2,
-        'run review требует субагента, но reviewer.model не задан: board setup --reviewer-model или выберите self',
-      )
-    }
-
-    const ended = endRun(db, { executorId, actor: executorId, reviewMode })
-    const reviewCards = listRunCards(db, run.id).filter(
-      (row) => row.status === 'review' || getCard(db, row.cardId)?.status === 'review',
-    ).length
-
+    const result = workflow.endRun(db, project.root, {
+      executorId,
+      review: reviewFlag,
+      noReview: noReviewFlag,
+    })
+    const reviewCards = result.reviewCards
     const human = [
-      `${ended.id} закрыт · карточек ${count}`,
-      ended.review
-        ? `ревью: ${reviewMode} · карточек на ревью: ${reviewCards}`
+      `${result.run.id} закрыт · карточек ${count}`,
+      result.run.review
+        ? `ревью: ${result.reviewMode} · карточек на ревью: ${reviewCards}`
         : 'ревью после забега выключено',
     ].join('\n')
-    ok({ ...ended, reviewCards, reviewReason }, human)
+    ok({ ...result.run, reviewCards, reviewReason: result.reviewReason }, human)
     ctx.markMutated()
     return 0
   }

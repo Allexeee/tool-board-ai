@@ -1,8 +1,6 @@
 ﻿import type { DatabaseSync } from 'node:sqlite'
 import { readFileSync } from 'node:fs'
-import { createCard, editCard, getCard, listCards, resolveCardId, type CardFilter, type CardPatch } from '../../core/cards.ts'
-import { recalculateAcceptance } from '../../core/acceptance.ts'
-import { tx } from '../../core/db.ts'
+import { getCard, listCards, resolveCardId, type CardFilter } from '../../core/cards.ts'
 import { addDep, isSatisfied, listDeps, removeDep } from '../../core/deps.ts'
 import { listDiscussion, type Discussion } from '../../core/discussion.ts'
 import { listEvents, type EventRecord } from '../../core/events.ts'
@@ -10,8 +8,6 @@ import {
   acceptCard,
   rejectAcceptance,
   amendCard,
-  applyShapeFile,
-  approveCard,
   cancelCard,
   deferCard,
   freezeCard,
@@ -22,31 +18,15 @@ import {
   reopenCard,
   resumeCard,
   rollbackCard,
-  shapeCard,
-  submitCard,
   type ShapeFile,
 } from '../../core/lifecycle.ts'
-import { reorderQueue } from '../../core/queue.ts'
 import { formatBasis } from '../../core/authority.ts'
 import { listGroups, normalizeGroupPrefix } from '../../core/groups.ts'
-import { insertIntoQueue } from '../../core/queue.ts'
 import { addRef, listRefs, removeRef, type Ref } from '../../core/refs.ts'
-import { submitVerdict, waiveReview } from '../../core/review.ts'
-import {
-  modelContext,
-  resolveReviewProfile,
-  resolveSpecReviewMode,
-  reviewReopensLimit,
-} from '../../core/review-policy.ts'
-import { getRun } from '../../core/runs.ts'
 import { runSession, type SessionContext } from '../../core/session.ts'
 import { assertKnownTags } from '../../core/tags.ts'
-import {
-  latestSpecReview,
-  listReviews,
-  recordSpecReview,
-  type SpecReviewGate,
-} from '../../core/spec-review.ts'
+import { latestSpecReview, listReviews } from '../../core/spec-review.ts'
+import * as workflow from '../../core/workflow.ts'
 import {
   addStep,
   doneStep,
@@ -56,20 +36,10 @@ import {
   type Step,
 } from '../../core/steps.ts'
 import type { Card, CardPhase, CardStatus } from '../../core/types.ts'
-import type { Basis } from '../../core/events.ts'
 import { boolFlag, numberFlag, stringFlag, stringsFlag, type ParsedArgs } from '../args.ts'
 import { actorFlag, authorityFlags, instructionFlag } from '../authority.ts'
 import { UserError } from '../errors.ts'
 import { ok } from '../output.ts'
-
-/** --no-review для мержа — решение владельца с причиной; иначе waiver не записать. */
-function requireNoReview(args: ParsedArgs): string {
-  const reason = stringFlag(args, 'reason')
-  if (!reason) {
-    throw new UserError(3, '--no-review требует --reason «почему без ревью»')
-  }
-  return reason
-}
 
 export const session = true
 
@@ -78,24 +48,7 @@ export default async function command(args: ParsedArgs) {
 }
 
 async function execute(args: ParsedArgs, ctx: SessionContext) {
-  const { db, project, settings, root } = ctx
-  const reviewContext = modelContext(process.env)
-
-  const specGate = (card: Card): { gate: SpecReviewGate; resolution: ReturnType<typeof resolveSpecReviewMode> } => {
-    const resolution = resolveSpecReviewMode({
-      settings,
-      specLength: card.body.length + card.acceptance.length,
-      specText: `${card.body}\n${card.acceptance}`,
-      context: reviewContext,
-    })
-    return {
-      gate: { mode: resolution.mode, reviewerModel: resolution.reviewerModel },
-      resolution,
-    }
-  }
-
-  const autoAcceptance = (card: Card): Card =>
-    recalculateAcceptance(db, project.root, card, settings)
+  const { db, project } = ctx
 
   const add = (args: ParsedArgs): number => {
     const groups = listGroups(db)
@@ -140,70 +93,24 @@ async function execute(args: ParsedArgs, ctx: SessionContext) {
     }
 
     const actor = actorFlag(args, 'board card add <P> <title> --skill dev --as <исполнитель>')
-    const created = tx(db, () => {
-      const card = createCard(db, {
-        group,
-        title,
-        body: stringFlag(args, 'spec') ?? stringFlag(args, 'body'),
-        acceptance: stringsFlag(args, 'acceptance'),
-        tags: assertKnownTags(db, stringsFlag(args, 'tag')),
-        skill,
-        author: actor,
-        needsMerge: settings.git ? undefined : false,
-      })
-      const patch: CardPatch = {}
-      if (importance !== undefined) patch.importance = importance
-      if (urgency !== undefined) patch.urgency = urgency
-      const scope = stringsFlag(args, 'scope')
-      if (scope.length > 0) patch.scope = scope
-      const reviewFlag = switchFlag(args, 'review', 'no-review')
-      const needsMergeFlag = switchFlag(args, 'needs-merge', 'no-needs-merge')
-      const acceptanceFlag = switchFlag(args, 'owner-acceptance', 'no-owner-acceptance')
-      if (acceptanceFlag !== undefined) {
-        patch.ownerAcceptance = acceptanceFlag
-        patch.ownerAcceptanceManual = true
-      }
-      const effectiveNeedsMerge = needsMergeFlag ?? (skill !== 'owner' && settings.git)
-      const profile = resolveReviewProfile(settings, reviewContext)
-      const reviewDefault =
-        profile.profile.card === 'always'
-          ? true
-          : profile.profile.card === 'never'
-            ? false
-            : effectiveNeedsMerge
-      let waiverReason: string | null = null
-      let waiverBasis: Basis | undefined
-      if (reviewFlag === undefined) {
-        if (reviewDefault) patch.reviewRequired = true
-        else if (profile.profile.card === 'never' && effectiveNeedsMerge) {
-          waiverReason = `профиль ${profile.name}`
-          waiverBasis = { kind: 'standing-rule', text: waiverReason }
-        }
-      } else if (reviewFlag === false && effectiveNeedsMerge) {
-        waiverReason = requireNoReview(args)
-        waiverBasis = instructionFlag(args)
-        patch.reviewRequired = false
-      } else {
-        patch.reviewRequired = reviewFlag
-      }
-      if (needsMergeFlag !== undefined) patch.needsMerge = needsMergeFlag
-      const note = stringFlag(args, 'note')
-      if (note !== undefined) patch.note = note
-      if (Object.keys(patch).length > 0) {
-        editCard(db, { id: card.id, actor, patch })
-      }
-      if (waiverReason) {
-        waiveReview(db, {
-          cardId: card.id,
-          actor,
-          reason: waiverReason,
-          basis: waiverBasis,
-        })
-      }
-      insertIntoQueue(db, card.id, { bubble: true })
-      let applied = getCard(db, card.id)!
-      if (acceptanceFlag === undefined) applied = autoAcceptance(applied)
-      return applied
+    const scope = stringsFlag(args, 'scope')
+    const created = workflow.addCard(db, project.root, {
+      group,
+      title,
+      body: stringFlag(args, 'spec') ?? stringFlag(args, 'body'),
+      acceptance: stringsFlag(args, 'acceptance'),
+      tags: assertKnownTags(db, stringsFlag(args, 'tag')),
+      skill,
+      actor,
+      importance,
+      urgency,
+      scope: scope.length > 0 ? scope : undefined,
+      note: stringFlag(args, 'note'),
+      needsMerge: switchFlag(args, 'needs-merge', 'no-needs-merge'),
+      review: switchFlag(args, 'review', 'no-review'),
+      noReviewReason: stringFlag(args, 'reason'),
+      instruction: instructionFlag(args),
+      ownerAcceptance: switchFlag(args, 'owner-acceptance', 'no-owner-acceptance'),
     })
     ok(created, `${created.id} создана: ${created.title}`)
     return 0
@@ -254,31 +161,17 @@ async function execute(args: ParsedArgs, ctx: SessionContext) {
     }
     const name = assertKnownTags(db, [rawTag ?? ''])[0]
     const actor = actorFlag(args, 'board card tag add|remove <ID> <тег> --as <исполнитель>')
-    if (action === 'add') {
-      if (card.tags.includes(name)) {
-        ok(card, `${card.id}: тег ${name} уже стоит`)
-        return 0
-      }
-      const updated = editCard(db, {
-        id: card.id,
-        actor,
-        patch: { tags: [...card.tags, name] },
-      })
-      const after = autoAcceptance(updated)
-      ok(after, `${card.id}: + ${name}`)
-      return 0
-    }
-    if (!card.tags.includes(name)) {
-      ok(card, `${card.id}: тега ${name} нет`)
-      return 0
-    }
-    const updated = editCard(db, {
+    const result = workflow.changeCardTag(db, project.root, {
       id: card.id,
       actor,
-      patch: { tags: card.tags.filter((tagName) => tagName !== name) },
+      action,
+      tag: name,
     })
-    const after = autoAcceptance(updated)
-    ok(after, `${card.id}: − ${name}`)
+    if (!result.changed) {
+      ok(card, `${card.id}: ${action === 'add' ? 'тег' : 'тега'} ${name} ${action === 'add' ? 'уже стоит' : 'нет'}`)
+      return 0
+    }
+    ok(result.card, `${result.card.id}: ${action === 'add' ? '+' : '−'} ${name}`)
     return 0
   }
 
@@ -287,7 +180,7 @@ async function execute(args: ParsedArgs, ctx: SessionContext) {
     if (!rawId) throw new UserError(3, 'использование: board card show UI-1')
     const card = requireCard(resolveCardId(db, rawId) ?? rawId, 'board card show UI-1')
     const steps = listSteps(db, card.id)
-    const { resolution } = specGate(card)
+    const { resolution } = workflow.cardReviewInfo(project.root, card)
     // События — только по запросу: в каждом полный снимок before/after.
     const withEvents = args.flags['events'] === true
     const limit = numberFlag(args, 'limit') ?? 5
@@ -330,83 +223,29 @@ async function execute(args: ParsedArgs, ctx: SessionContext) {
     if (!id) throw new UserError(3, 'использование: board card edit UI-1 --title «...»')
     const actor = actorFlag(args, 'board card edit UI-1 --as <исполнитель>')
 
-    const patch: CardPatch = {}
-
-    const title = stringFlag(args, 'title')
-    if (title !== undefined) patch.title = title
-    const body = stringFlag(args, 'spec') ?? stringFlag(args, 'body')
-    if (body !== undefined) patch.body = body
-    if (args.flags['acceptance'] !== undefined) patch.acceptance = stringsFlag(args, 'acceptance')
-    const skill = stringFlag(args, 'skill')
-    if (skill !== undefined) patch.skill = skill
-
-    const importance = numberFlag(args, 'importance')
-    if (importance !== undefined) patch.importance = importance
-    const urgency = numberFlag(args, 'urgency')
-    if (urgency !== undefined) patch.urgency = urgency
-
-    const needsMerge = switchFlag(args, 'needs-merge', 'no-needs-merge')
-    const reviewRequired = switchFlag(args, 'review', 'no-review')
-    const acceptanceFlag = switchFlag(args, 'owner-acceptance', 'no-owner-acceptance')
-    const confirmationFlag = switchFlag(args, 'needs-confirmation', 'no-needs-confirmation')
-    const existing = requireCard(id, 'board card edit UI-1')
-    const effectiveNeedsMerge = needsMerge ?? existing.needsMerge
-    const profile = resolveReviewProfile(settings, reviewContext)
-    const reviewDefault =
-      profile.profile.card === 'always'
-        ? true
-        : profile.profile.card === 'never'
-          ? false
-          : effectiveNeedsMerge
-    let waiverReason: string | null = null
-    let waiverBasis: Basis | undefined
-    if (reviewRequired === undefined) {
-      if (needsMerge !== undefined) {
-        patch.reviewRequired = reviewDefault
-        if (!reviewDefault && profile.profile.card === 'never' && effectiveNeedsMerge) {
-          waiverReason = `профиль ${profile.name}`
-          waiverBasis = { kind: 'standing-rule', text: waiverReason }
-        }
-      }
-    } else if (reviewRequired === false && effectiveNeedsMerge) {
-      waiverReason = requireNoReview(args)
-      waiverBasis = instructionFlag(args)
-      patch.reviewRequired = false
-    } else {
-      patch.reviewRequired = reviewRequired
-    }
-    if (needsMerge !== undefined) patch.needsMerge = needsMerge
-    if (acceptanceFlag !== undefined) {
-      patch.ownerAcceptance = acceptanceFlag
-      patch.ownerAcceptanceManual = true
-    }
-    if (confirmationFlag !== undefined) patch.needsConfirmation = confirmationFlag
-
-    if (args.flags['scope'] !== undefined) patch.scope = stringsFlag(args, 'scope')
-    if (args.flags.tag !== undefined) patch.tags = assertKnownTags(db, stringsFlag(args, 'tag'))
-    if (args.flags['clear-tags'] !== undefined) patch.tags = []
-
-    const note = stringFlag(args, 'note')
-    if (note !== undefined) patch.note = note
-
-    if (Object.keys(patch).length === 0) {
-      throw new UserError(3, 'нечего менять: укажите хотя бы одно поле карточки')
-    }
-
-    const updated = tx(db, () => {
-      const card = editCard(db, { id, actor, patch })
-      if (patch.skill !== undefined && patch.skill.trim() !== existing.skill) {
-        reorderQueue(db)
-      }
-      if (waiverReason) {
-        waiveReview(db, {
-          cardId: card.id,
-          actor,
-          reason: waiverReason,
-          basis: waiverBasis,
-        })
-      }
-      return acceptanceFlag === undefined ? autoAcceptance(card) : card
+    const updated = workflow.editCard(db, project.root, {
+      id,
+      actor,
+      title: stringFlag(args, 'title'),
+      body: stringFlag(args, 'spec') ?? stringFlag(args, 'body'),
+      acceptance:
+        args.flags['acceptance'] !== undefined ? stringsFlag(args, 'acceptance') : undefined,
+      skill: stringFlag(args, 'skill'),
+      importance: numberFlag(args, 'importance'),
+      urgency: numberFlag(args, 'urgency'),
+      needsMerge: switchFlag(args, 'needs-merge', 'no-needs-merge'),
+      review: switchFlag(args, 'review', 'no-review'),
+      noReviewReason: stringFlag(args, 'reason'),
+      instruction: instructionFlag(args),
+      ownerAcceptance: switchFlag(args, 'owner-acceptance', 'no-owner-acceptance'),
+      needsConfirmation: switchFlag(args, 'needs-confirmation', 'no-needs-confirmation'),
+      scope: args.flags['scope'] !== undefined ? stringsFlag(args, 'scope') : undefined,
+      tags:
+        args.flags.tag !== undefined
+          ? assertKnownTags(db, stringsFlag(args, 'tag'))
+          : undefined,
+      clearTags: args.flags['clear-tags'] !== undefined,
+      note: stringFlag(args, 'note'),
     })
     ok(updated, `${updated.id} изменена: ${updated.title}`)
     return 0
@@ -588,16 +427,11 @@ async function execute(args: ParsedArgs, ctx: SessionContext) {
 
     // shape + apply — одна транзакция: ошибка внутри applyShapeFile
     // откатывает и переход в shaping.
-    const result = tx(db, () => {
-      const shaped = shapeCard(db, { id, actor })
-      const applied = file
-        ? applyShapeFile(db, { id, actor, file })
-        : { card: shaped, newCards: [] as Card[] }
-      if (tags.length > 0) {
-        applied.card = editCard(db, { id, actor, patch: { tags } })
-      }
-      applied.card = autoAcceptance(applied.card)
-      return applied
+    const result = workflow.shapeCard(db, project.root, {
+      id,
+      actor,
+      file,
+      tags,
     })
 
     if (file) {
@@ -618,10 +452,8 @@ async function execute(args: ParsedArgs, ctx: SessionContext) {
     const actor = stringFlag(args, 'as')
     if (!actor) throw new UserError(3, 'нужен --as <исполнитель>')
 
-    const existing = requireCard(id, 'board card submit UI-1 --as developer')
-    const { gate } = specGate(existing)
     const noDecisions = boolFlag(args, 'no-decisions')
-    const card = submitCard(db, { id, actor, requiredSpecReview: gate, noDecisions })
+    const card = workflow.submitCard(db, project.root, { id, actor, noDecisions })
     ok(
       card,
       noDecisions
@@ -650,17 +482,8 @@ async function execute(args: ParsedArgs, ctx: SessionContext) {
       throw new UserError(3, 'нужен --verdict done|reopen')
     }
 
-    const card = requireCard(id, 'board card spec-review UI-1 --as developer --mode self --verdict done')
-    const { gate } = specGate(card)
-    if (gate.mode === 'subagent' && mode !== 'subagent') {
-      throw new UserError(2, `spec review для ${id} требует субагента`)
-    }
-    if (gate.mode === 'subagent' && gate.reviewerModel === null) {
-      throw new UserError(2, 'reviewer.model не задан: board setup --reviewer-model или выберите self')
-    }
-
-    const review = recordSpecReview(db, {
-      cardId: id,
+    const review = workflow.recordSpecReview(db, project.root, {
+      id,
       reviewer: actor,
       mode,
       verdict,
@@ -673,19 +496,13 @@ async function execute(args: ParsedArgs, ctx: SessionContext) {
   const approve = (args: ParsedArgs): number => {
     const id = args.positionals[0]
     if (!id) throw new UserError(3, 'использование: board card approve UI-1 --as <исполнитель> --on-instruction «…»')
+    requireCard(id, 'board card approve UI-1')
 
-    const existing = requireCard(id, 'board card approve UI-1')
-    const { gate } = specGate(existing)
     const { actor, basis } = authorityFlags(
       args,
       'board card approve UI-1 --as <исполнитель> --on-instruction «…»',
     )
-    const card = approveCard(db, {
-      id,
-      actor,
-      basis,
-      requiredSpecReview: gate,
-    })
+    const card = workflow.approveCard(db, project.root, { id, actor, basis })
     ok(card, `${card.id} утверждена: ${card.status}`)
     return 0
   }
@@ -866,13 +683,8 @@ async function execute(args: ParsedArgs, ctx: SessionContext) {
     if (requestedMode !== undefined && requestedMode !== 'self' && requestedMode !== 'subagent') {
       throw new UserError(3, '--mode self|subagent')
     }
-    const card = requireCard(id, 'board card verdict UI-1 --plan done --done --as reviewer-1')
-    const run = card.runId ? getRun(db, card.runId) : null
-    const mode =
-      (requestedMode as 'self' | 'subagent' | undefined) ??
-      (run?.reviewMode === 'self' || run?.reviewMode === 'subagent' ? run.reviewMode : undefined)
 
-    const result = submitVerdict(db, {
+    const result = workflow.submitVerdict(db, project.root, {
       cardId: id,
       reviewer,
       actor: reviewer,
@@ -881,8 +693,7 @@ async function execute(args: ParsedArgs, ctx: SessionContext) {
       note: stringFlag(args, 'note') ?? '',
       planCompliance,
       acceptance: acceptance as 'done' | 'failed' | undefined,
-      reopensLimit: reviewReopensLimit(settings, reviewContext),
-      mode,
+      mode: requestedMode as 'self' | 'subagent' | undefined,
     })
     ok(result, `${id} ${result.card.status} · plan ${planCompliance}`)
     return 0

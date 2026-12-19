@@ -184,3 +184,10 @@ test('executor add — owner-действие', (t) => {
   ])
   assert.equal(allowed.code, 0, allowed.err)
 })
+
+test('card approve отсутствующей карточки без --as сначала сообщает, что её нет', (t) => {
+  const dir = project(t)
+  const result = run(dir, ['card', 'approve', 'UI-999'])
+  assert.equal(result.code, 3)
+  assert.match(result.err, /карточка UI-999 не найдена/)
+})
