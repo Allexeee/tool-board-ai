@@ -1,8 +1,5 @@
-import { getCard } from '../../core/cards.ts'
-import { finishCard } from '../../core/lifecycle.ts'
-import { modelContext, resolveRunReviewMode } from '../../core/review-policy.ts'
-import { getRun } from '../../core/runs.ts'
 import { runSession, type SessionContext } from '../../core/session.ts'
+import * as workflow from '../../core/workflow.ts'
 import { boolFlag, stringFlag, type ParsedArgs } from '../args.ts'
 import { authorityFlags } from '../authority.ts'
 import { UserError } from '../errors.ts'
@@ -15,7 +12,7 @@ export default async function command(args: ParsedArgs) {
 }
 
 async function execute(args: ParsedArgs, ctx: SessionContext) {
-  const { db, project, settings, root } = ctx
+  const { db, project } = ctx
   const id = args.positionals[0]
   const { actor, basis } = authorityFlags(
     args,
@@ -25,25 +22,14 @@ async function execute(args: ParsedArgs, ctx: SessionContext) {
     throw new UserError(3, 'использование: board finish UI-1 --as developer --summary «...» [--no-review --on-instruction «…»]')
   }
 
-  const existing = getCard(db, id)
-  if (!existing) throw new UserError(3, `карточка ${id} не найдена`)
-  const run = existing.runId ? getRun(db, existing.runId) : null
-  const resolvedMode = run?.reviewMode ?? resolveRunReviewMode({
-    settings,
-    context: modelContext(process.env),
-  }).mode
-  const forceReview = run !== null && resolvedMode !== 'none' && resolvedMode !== 'auto'
-
-  const card = finishCard(db, {
+  const card = workflow.finishCard(db, project.root, {
     id,
     actor,
     summary: stringFlag(args, 'summary') ?? '',
-    root: project.root,
     noMerge: boolFlag(args, 'no-merge'),
     mergeCommit: stringFlag(args, 'merge-commit'),
     noReview: boolFlag(args, 'no-review'),
     basis,
-    forceReview,
   })
   ctx.markMutated()
   const state =
