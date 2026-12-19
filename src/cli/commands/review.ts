@@ -2,23 +2,20 @@
 import { readFileSync } from 'node:fs'
 import { runSession, type SessionContext } from '../../core/session.ts'
 import { resolve } from 'node:path'
-import { getCard } from '../../core/cards.ts'
 import { listDiscussion } from '../../core/discussion.ts'
-import { modelContext, reviewReopensLimit } from '../../core/review-policy.ts'
 import { listRefs, type Ref } from '../../core/refs.ts'
 import {
   addFinding,
   collectPackage,
   listReviewCards,
   submitPackage,
-  submitVerdict,
   waiveReview,
   type FindingInput,
   type PackageCard,
 } from '../../core/review.ts'
-import { getRun } from '../../core/runs.ts'
 import { listSteps, type Step } from '../../core/steps.ts'
 import type { Card, Severity } from '../../core/types.ts'
+import * as workflow from '../../core/workflow.ts'
 import { boolFlag, packageSelectors, stringFlag, type ParsedArgs } from '../args.ts'
 import { actorFlag, instructionFlag } from '../authority.ts'
 import { UserError } from '../errors.ts'
@@ -282,16 +279,10 @@ async function execute(args: ParsedArgs, ctx: SessionContext) {
     if (requestedMode !== undefined && requestedMode !== 'self' && requestedMode !== 'subagent') {
       throw new UserError(3, '--mode self|subagent')
     }
-    const card = getCard(db, cardId)
-    const run = card?.runId ? getRun(db, card.runId) : null
-    const mode =
-      (requestedMode as 'self' | 'subagent' | undefined) ??
-      (run?.reviewMode === 'self' || run?.reviewMode === 'subagent' ? run.reviewMode : undefined)
-
     const findingsPath = stringFlag(args, 'findings')
     const findings = findingsPath ? parseFindings(findingsPath) : undefined
 
-    const result = submitVerdict(db, {
+    const result = workflow.submitVerdict(db, project.root, {
       cardId,
       reviewer,
       actor,
@@ -301,8 +292,7 @@ async function execute(args: ParsedArgs, ctx: SessionContext) {
       findings,
       planCompliance,
       acceptance,
-      reopensLimit: reviewReopensLimit(ctx.settings, modelContext(process.env)),
-      mode,
+      mode: requestedMode as 'self' | 'subagent' | undefined,
     })
     ok(
       result,

@@ -347,6 +347,8 @@ CLI-команды — адаптеры модуля `src/core/session.ts`: фа
 
 Мутация считается по явному `markMutated()` и фактической ревизии базы; для read-only и упавших команд отправка сверяет hash/pending. Синхронизация, ручной sync и init/upgrade проходят через сессию. Отдельный реестр mutation удалён: источник истины — handler и фактическое изменение базы.
 
+Review-политику действий с карточками и забегами (spec review, профиль, waiver, режим и лимит реревью) считает workflow доски (`src/core/workflow.ts`): он сам читает настройки и контекст модели и владеет композицией add/edit/shape/tag, submit/approve/take/finish, start/end забега и вердикта (waiver, очередь, автоприёмка, события). CLI-команды `card`, `take`, `finish`, `run`, `review submit` только разбирают флаги и рендерят результат; `lifecycle.ts`, `review.ts`, `runs.ts` и `spec-review.ts` остаются доменными операциями. Контрактный тест не даёт CLI-адаптеру обойти workflow через прямой `review-policy` или гейтованные операции.
+
 ## Доска
 
 ```bash
