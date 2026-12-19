@@ -496,6 +496,7 @@ async function execute(args: ParsedArgs, ctx: SessionContext) {
   const approve = (args: ParsedArgs): number => {
     const id = args.positionals[0]
     if (!id) throw new UserError(3, 'использование: board card approve UI-1 --as <исполнитель> --on-instruction «…»')
+    requireCard(id, 'board card approve UI-1')
 
     const { actor, basis } = authorityFlags(
       args,
