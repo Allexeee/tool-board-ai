@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.18.1 — 19.12.2026
+
+Workflow доски владеет review-политикой; команды стали тоньше.
+
+- Новый модуль `src/core/workflow.ts`: сам читает настройки и `modelContext`, владеет профилем, spec-гейтом, waiver, очередью, автоприёмкой, режимом и лимитом реревью, `start`/`end` забега и `submitVerdict`.
+- CLI-команды `card`, `take`, `finish`, `run`, `review submit` только разбирают флаги и рендерят результат; прямой `review-policy` и гейтованные операции из них убраны, граница защищена контрактным тестом. Поведение, вывод, JSON и коды выхода сохранены.
+- `lifecycle.ts`, `review.ts`, `runs.ts`, `spec-review.ts` остаются доменными операциями; тесты workflow покрывают add/edit/shape/tag, submit/approve/take/show, start/end забега, finish, verdict и ошибки; README, AGENTS и терминология дополнены термином «Workflow доски».
+
 ## v1.18.0 — 18.12.2026
 
 Единая сессия доски и бэклог из рабочего пространства актора.
